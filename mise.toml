@@ -1,0 +1,5 @@
+# `mise install` puts the model checker on PATH. Check and Verify run it as
+# `everystate`; keep this pin equal to modelcheck.Version.
+[tools]
+go = "1.27.5"
+"github:mattzcarey/everystate" = "0.4.6"

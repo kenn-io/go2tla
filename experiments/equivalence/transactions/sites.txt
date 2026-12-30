@@ -1,0 +1,6 @@
+# Name in the Sites module, then the step comment GoFlow writes above it:
+# the Go position and the call.
+SiteLockFirst bank.go:32:2 k.rows[first].mu.Lock
+SiteLockSecond bank.go:34:2 k.rows[second].mu.Lock
+SiteUnlockSecond bank.go:35:8 k.rows[second].mu.Unlock
+SiteUnlockFirst bank.go:33:8 k.rows[first].mu.Unlock

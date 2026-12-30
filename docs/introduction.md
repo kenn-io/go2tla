@@ -1,0 +1,241 @@
+# Introduction to go2tla
+
+The concurrency bugs that hurt most in Go services usually aren't data races. You lock and unlock every mutex cleanly, you run every SQL query inside a transaction, `go test -race` comes back clean, and your whole test suite passes. Production still breaks when two requests interleave in the one order nobody ever tested: a billing worker whose lease expired still sends a pricing update to Stripe, a merge queue's background worker enqueues a pull request after a user already merged it, or a proxy counts a new tunnel on a lease that was just revoked.
+
+Bugs like these cost a lot because they hide behind rare timing. You almost never hit them on your laptop or in CI, you can't easily reproduce them from logs, and customers usually find them first.
+
+We built `go2tla` to catch them inside an ordinary `go test`. You write a `Scenario` in plain Go: setup, concurrent callers, and the rule they can't break. It checks your real Go functions across every interleaving of those callers and, if any order breaks your rule, fails the test with the exact Go lines that caused it.
+
+You write Go, and it checks your real Go. You don't need to learn a new language.
+
+## See it work in 30 seconds
+
+Two nodes campaigning for leadership should never both think they lead the same term. Here's the full leader election from [`examples/leaderelection/election.go`](../examples/leaderelection/election.go). Every read and write happens under `e.mu.Lock()`, so `go test -race` stays quiet even when a bug lets split brain happen.
+
+```go
+type election struct {
+	mu     sync.Mutex
+	term   int
+	leader string
+}
+
+type candidate struct {
+	id       string
+	election *election
+
+	// leading and term are what this node believes: that it leads term.
+	leading bool
+	term    int
+}
+
+func newCandidate(id string, e *election) *candidate {
+	return &candidate{id: id, election: e}
+}
+
+func (e *election) read() (int, string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.term, e.leader
+}
+
+func (e *election) claim(read, next int, id string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.term != read {
+		return false
+	}
+	e.term = next
+	e.leader = id
+	return true
+}
+
+func (c *candidate) campaign() {
+	e := c.election
+	term, leader := e.read()
+	if leader != "" {
+		return // someone already leads; follow them
+	}
+	next := term + 1
+	if e.claim(term, next, c.id) {
+		c.leading = true
+		c.term = next
+	}
+}
+```
+
+Next, here's the check in [`examples/leaderelection/election_test.go`](../examples/leaderelection/election_test.go): the setup function, the two rules, the `rules` map, and the test itself.
+
+```go
+func newElection() *election { return &election{} }
+
+func noSplitBrain(e *election) bool {
+	for _, a := range modelcheck.All[*candidate]() {
+		for _, b := range modelcheck.All[*candidate]() {
+			if a != b && a.leading && b.leading && a.term == b.term {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func someoneLeads(e *election) bool {
+	if !(modelcheck.Done("a") && modelcheck.Done("b") && modelcheck.Done("c")) {
+		return true
+	}
+	for _, c := range modelcheck.All[*candidate]() {
+		if c.leading {
+			return true
+		}
+	}
+	return false
+}
+
+var rules = map[string]func(*election) bool{
+	"NoSplitBrain": noSplitBrain,
+	"SomeoneLeads": someoneLeads,
+}
+
+func TestNoSplitBrain(t *testing.T) {
+	modelcheck.Scenario[*election]{
+		Setup: newElection,
+		Actors: map[string]func(*election){
+			"a": func(e *election) { newCandidate("a", e).campaign() },
+			"b": func(e *election) { newCandidate("b", e).campaign() },
+			"c": func(e *election) { newCandidate("c", e).campaign() },
+		},
+		Rules: rules,
+	}.Verify(t, "")
+}
+```
+
+Here's what each piece does:
+
+- `Setup` builds the shared `*election` each run starts from (`newElection`).
+- `Actors` are the concurrent callers (`a`, `b`, and `c`), each running your real Go code.
+- `Rules` are named Go functions (`NoSplitBrain` and `SomeoneLeads`) that must return `true` in every state the checker reaches.
+- `Verify(t, "")` runs the check. The second argument is only for an optional contract file; leave it empty when your rules are in Go.
+- `modelcheck.All[*candidate]()` returns every `*candidate` created so far in the run. The rules use it because `election` doesn't hold pointers back to the candidates, so `noSplitBrain` and `someoneLeads` need a way to inspect each candidate's `leading` and `term`.
+- `modelcheck.Done("a")` is `true` once caller `a` has returned. Without `SomeoneLeads`, an election that nobody ever wins would still pass `NoSplitBrain`.
+
+To prove the check actually catches a bug, [`examples/leaderelection/election_test.go`](../examples/leaderelection/election_test.go) also defines a control: `campaignWithoutRecheck` calls `claimAnyway`, which drops the `if e.term != read` recheck while still locking `e.mu`. `TestSplitBrainWithoutRecheck` runs three callers on it, uses `ExpectViolation(t, "", "NoSplitBrain")` to require a failure on `NoSplitBrain`, and logs the returned trace with a small `logSteps` helper in the same file.
+
+```go
+func (e *election) claimAnyway(next int, id string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.term = next
+	e.leader = id
+}
+
+func (c *candidate) campaignWithoutRecheck() {
+	e := c.election
+	term, leader := e.read()
+	if leader != "" {
+		return
+	}
+	next := term + 1
+	e.claimAnyway(next, c.id)
+	c.leading = true
+	c.term = next
+}
+
+func TestSplitBrainWithoutRecheck(t *testing.T) {
+	failure := modelcheck.Scenario[*election]{
+		Setup: newElection,
+		Actors: map[string]func(*election){
+			"a": func(e *election) { newCandidate("a", e).campaignWithoutRecheck() },
+			"b": func(e *election) { newCandidate("b", e).campaignWithoutRecheck() },
+			"c": func(e *election) { newCandidate("c", e).campaignWithoutRecheck() },
+		},
+		Rules: rules,
+	}.ExpectViolation(t, "", "NoSplitBrain")
+	logSteps(t, failure)
+}
+```
+
+Because `read` lives in `election.go` and `claimAnyway` lives in `election_test.go`, steps 2 through 5 in the trace point at `election.go` and steps 6 through 9 point at `election_test.go`. To see both pass and fail in your terminal, run `mise install` from the root of this repo and run the package tests:
+
+```sh
+go test -count=1 -v ./examples/leaderelection
+```
+
+Here's the real output (the third test and the raw final heap line are trimmed for space):
+
+```text
+=== RUN   TestNoSplitBrain
+--- PASS: TestNoSplitBrain (0.18s)
+=== RUN   TestSplitBrainWithoutRecheck
+    election_test.go:96: invariant NoSplitBrain violated after 9 steps
+           0  Initial state
+           1  a  election_test.go:90:9  starts; b  election_test.go:91:9  starts; c  election_test.go:92:9  starts
+           2  a  election.go:31:2  e.mu.Lock
+           3  a  election.go:32:8  e.mu.Unlock
+           4  b  election.go:31:2  e.mu.Lock
+           5  b  election.go:32:8  e.mu.Unlock
+           6  a  election_test.go:64:2  e.mu.Lock
+           7  a  election_test.go:65:8  e.mu.Unlock
+           8  b  election_test.go:64:2  e.mu.Lock
+           9  b  election_test.go:65:8  e.mu.Unlock
+        ... (final heap state trimmed)
+--- PASS: TestSplitBrainWithoutRecheck (0.01s)
+```
+
+Here's what happened in those 9 steps:
+
+1. `a` locks `e.mu`, reads term 0 with no leader, and unlocks (`election.go`, steps 2 and 3).
+2. `b` locks `e.mu`, reads that same term 0 with no leader, and unlocks (`election.go`, steps 4 and 5).
+3. `a` locks `e.mu`, claims term 1 without rechecking, unlocks, and sets `a.leading = true` (`election_test.go`, steps 6 and 7).
+4. `b` locks `e.mu`, overwrites the leader for term 1, unlocks, and sets `b.leading = true` (`election_test.go`, steps 8 and 9).
+
+Both `a` and `b` end up with `leading = true` and `term = 1`, breaking `NoSplitBrain`. The checker found that exact schedule in 0.01 seconds, with no sleeps, no barrier channels, and no lucky timing.
+
+## What problems it solves
+
+Anytime two goroutines, workers, or requests share a lock, a lease, or a database row, each step can look fine on its own while the interleaving between steps breaks a rule you depend on. Here are four kinds of bugs we use `go2tla` for:
+
+- **Check-then-act gaps around locks.** You check a flag or map entry, drop a lock (or check before taking it), and then update shared state assuming nothing changed in between. In [`TestQueuedWorker`](../verify_test.go), moving a single `if deferred && r.superseded` guard outside the lock lets a background worker enqueue a pull request after an immediate merge has already been accepted.
+- **Goroutines, channels, and lock order.** Two transfers locking rows in opposite orders deadlock ([`examples/transactions`](../examples/transactions/README.md)). A buffered channel that's off by one lets three holders into a two-slot semaphore ([`examples/semaphore`](../examples/semaphore/README.md)). An optimistic compare-and-swap loop loses an update when it writes blindly ([`examples/stm`](../examples/stm/README.md)).
+- **Leases and ownership fencing.** A worker holds a lease, stalls while another worker takes over, and wakes up to call an external API. In a proxy that hands out leases for tunnels, lease revocation, an expiry sweep, and opening a new tunnel race on the same lease. When we seeded three real bugs into that package, a missing unlock deadlocked in 4 steps, moving the lease lookup before the lock failed in 7 steps, and dropping the lock between the lookup and the tunnel count failed in 9 steps.
+- **Database-backed state machines.** In a billing service that publishes prices to Stripe, five `Scenario` checks run the real production code on both sides of each race (lease fencing before calling Stripe, archiving a price against assigning it, unique assignment generations, provisioning each Stripe object once, and keeping a Checkout quote pinned across retries). Small in-memory fakes stand in only for PostgreSQL and Stripe. When we deleted the lease recheck right before sending to Stripe, the lease check failed after 32 steps. When we deleted the archive lock during assignment, the archive-order check failed after 14 steps.
+
+## Why regular tests miss these bugs
+
+You probably already run unit tests, integration tests, and `go test -race`. They're great at what they do, and they still miss logic races for three reasons.
+
+**A test only runs one schedule.** When you start two goroutines in a test, Go's scheduler picks one order. Usually goroutine A finishes before goroutine B even hits the critical line, so the test stays green on your laptop and in CI for months. The bug hides in the schedule where goroutine A pauses right between two calls. Adding `time.Sleep` or `-count=100` just rolls the dice more times.
+
+**`go test -race` catches data races, not logic races.** Go's race detector looks for unsynchronized memory access. In `campaignWithoutRecheck` above, every read and write to `e.term` and `e.leader` happens under `e.mu.Lock()`. There's no data race, so `go test -race` passes without a peep while two nodes both think they lead term 1. Same thing for an expired lease that still calls Stripe, or a `SELECT` followed by an `UPDATE` outside a transaction.
+
+**Forced-order tests only check bugs you already thought of.** You can wire channels and barriers into a test to pause goroutine A at line 42 while goroutine B runs. That's a solid regression test once you already know a bug exists. It won't find the interleaving you didn't imagine, and it can quietly stop triggering after a refactor shifts where the work happens.
+
+## Why not write a separate spec or simulator?
+
+Teams sometimes model a protocol in a standalone spec language, or write a custom state-machine simulator in tests. Both run into the same trap: **the model drifts from the code.**
+
+Six months later, someone refactors a handler, extracts a helper, or moves a guard above a lock to tidy up a function. The separate spec never sees that change. CI stays green while production ships a race.
+
+`go2tla` avoids drift by reading your real Go source files every time you run `go test`. Under the hood, it turns your Go code into a TLA+ model (a precise description of every state a system can reach, which a model checker explores exhaustively), runs [Everystate](https://github.com/mattzcarey/everystate) in a subprocess, and maps any counterexample back to your actor names and Go file and line numbers.
+
+You don't write or maintain that model by hand. Move a guard outside a lock in your Go file, and the very next `go test` checks the moved guard and fails.
+
+## What a passing check does and doesn't prove
+
+A green test can give you false confidence if you assume it proved more than you asked it to check. Passing means your rule holds across every explored interleaving of the callers you named, starting from your setup, under the model's assumptions. That's strong evidence, not a complete proof.
+
+Keep five boundaries in mind:
+
+- **You're checking a bounded scenario.** If your test runs two workers on one lease, it doesn't say what happens with three workers, two leases, or a third handler you left out.
+- **A `Scenario` assumes no data races.** To keep the state space small, `Scenario` switches callers only at synchronization points like locks, atomics, and channels. Under Go's memory model, that's sound only when your code has no data races. Keep running `go test -race` on real concurrent runs.
+- **Fakes only check what you wrote in them.** When test code stands in for PostgreSQL or Stripe, you're checking your Go code against that fake's rules. Keep your real database and integration tests to check SQL queries, advisory locks, and wire behavior.
+- **Outside calls have explicit limits.** When your code calls an outside package the checker can't follow safely, it refuses loudly with the file and line; see [When a scenario refuses a function](refusals.md) (where you can stand in for a call with a small Go stub or wrap it). Other library calls return a small sample of values (for example, signed integers sample `-1`, `0`, and `1`), and the checker can miss stored callbacks or panics inside skipped callbacks. Read [What a passing check does not prove](reference.md#what-a-passing-check-does-not-prove) before you rely on a green check.
+- **Always pair a check with a control.** A broken setup that skips the code you care about passes just like a real pass. Add an `ExpectViolation` control that drops or moves the guard and requires the check to fail on the right rule.
+
+If a function is too large or too tangled for a `Scenario`, there's a lower-level [`Model`](reference.md#type-model) API that binds selected calls to a small hand-written TLA+ contract. See the [reference](reference.md#type-model).
+
+## Where to go next
+
+- **[Write your first check](getting-started.md):** install Everystate, walk through a counterexample trace, and set up the optional `golangci-lint` plugin.
+- **[Add a check to a repository you already have](adopting.md):** run `modelcheck scan`, `inspect`, and `init` to find lock-taking functions, generate starter files, and wire checks into pre-commit hooks and CI.
+- **[When a scenario refuses a function](refusals.md):** read refusal messages and see how to handle calls the checker won't follow.
+- **[API and supported Go syntax](reference.md):** look up every option for `Scenario`, sync types, and what a passing check does not prove.

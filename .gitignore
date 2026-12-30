@@ -1,0 +1,5 @@
+# roborev snapshots
+/.roborev/
+
+# Output of `go build` in the ordering experiment
+/experiments/ordering/ackordering

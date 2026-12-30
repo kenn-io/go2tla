@@ -1,0 +1,6 @@
+# Name in the Sites module, then the step comment GoFlow writes above it:
+# the Go position and the call.
+SiteReadLock election.go:31:2 e.mu.Lock
+SiteReadUnlock election.go:32:8 e.mu.Unlock
+SiteClaimLock election.go:39:2 e.mu.Lock
+SiteClaimUnlock election.go:40:8 e.mu.Unlock

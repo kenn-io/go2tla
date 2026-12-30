@@ -1,0 +1,4 @@
+{"state":{"open":false,"hasDraft":false}}
+{"action":"OpenForm","state":{"open":true,"hasDraft":false}}
+{"action":"TypeDraft","state":{"open":true,"hasDraft":true}}
+{"action":"Refresh","state":{"open":false,"hasDraft":false}}

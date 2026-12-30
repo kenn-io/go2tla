@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  # Manual recovery for a branch whose checks need to be rerun.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # Naming the shell turns on pipefail, so a failed `go test` still fails
+    # the step when its output is piped to `tee`.
+    shell: bash
+
+env:
+  # "|" falls back to the source repo on any proxy error, including HTTP/2 stream resets mid-download.
+  GOPROXY: https://proxy.golang.org|direct
+
+jobs:
+  test:
+    name: Go checks
+    runs-on: namespace-profile-linux-4cpu
+    timeout-minutes: 15
+    env:
+      # The tests in examples/t3code read Forge's Go source at commits they
+      # name. Forge squashed those commits when it merged pull request 2239,
+      # so they are not on Forge's main. They stay reachable from that pull
+      # request's last commit, which is this one. The test in examples/forge
+      # reads the files of this commit.
+      FORGE_REF: 1f2464e6f1f15885095569716a5317738ef927e8
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # mise.toml pins Go and Everystate, the model checker. With CI set, a
+      # test that needs the checker fails when it is missing instead of
+      # skipping, so the tests cannot pass without this step.
+      - name: Install mise tools
+        uses: jdx/mise-action@v5.2.7
+        with:
+          cache: true
+          install: true
+
+      - uses: kenn-io/kit/.github/actions/kit-retry@v0.66.0
+
+      - name: Download modules
+        run: kit-retry 3 5 go mod download
+
+      - name: Check go.mod is tidy
+        run: go mod tidy -diff
+
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt would change these files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Run go vet
+        run: go vet ./...
+
+      # experiments/ordering is a module of its own, so `./...` leaves it
+      # out. It has no tests. Vet compiles it.
+      - name: Vet the ordering experiment
+        run: go -C experiments/ordering vet ./...
+
+      # Fails when the installed checker is not the release that
+      # modelcheck.Version names, so the mise pin and the package agree.
+      - name: Check the checker version
+        run: go run ./cmd/modelcheck doctor
+
+      # Forge is a public repository, so the fetch needs no credential. The
+      # examples read its source as text and never build or run it. The fetch
+      # brings every file of every commit, so the tests read Forge without the
+      # network. A test that cannot read a file skips, and a skip fails the
+      # job.
+      - name: Fetch the Forge source the examples read
+        run: |
+          forge="$RUNNER_TEMP/forge"
+          git init --quiet "$forge"
+          git -C "$forge" remote add origin https://github.com/kenn-io/forge
+          git -C "$forge" sparse-checkout set internal/server/pullapi
+          kit-retry 3 5 git -C "$forge" fetch --quiet origin "$FORGE_REF"
+          git -C "$forge" checkout --quiet --detach FETCH_HEAD
+          echo "FORGE_DIR=$forge" >> "$GITHUB_ENV"
+
+      - name: Run tests
+        run: go test -count=1 -v ./... 2>&1 | tee "$RUNNER_TEMP/go-test.log"
+
+      # The steps above give every test what it needs, so no test has a
+      # reason to skip here. A skip means a model check stopped running, for
+      # example because a Forge commit an example names can no longer be
+      # fetched.
+      - name: Require that no test skipped
+        run: |
+          if grep -E '^[[:space:]]*--- SKIP' "$RUNNER_TEMP/go-test.log"; then
+            echo "::error::The tests above skipped. In CI every test must run."
+            exit 1
+          fi

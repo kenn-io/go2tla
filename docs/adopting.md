@@ -1,0 +1,170 @@
+# Add a check to a repository you already have
+
+A check lives beside the code it reads: a Go test, a TLA+ contract and a three-line config in the package directory. The Go source stays as it is. You do not annotate it, split functions, or rewrite loops to suit the tool.
+
+Two callers ask an empty cache for a value. Can both run the loader? Try the steps below with [cache.go](../testdata/cache/cache.go), then use the same commands on a function in your own module.
+
+## 1. Install the checker and the command
+
+The check runs [Everystate](https://github.com/mattzcarey/everystate) as a subprocess. Pin it where the repository pins its other tools. With mise, add one line under `[tools]` in `mise.toml` and run `mise install`.
+
+```toml
+"github:mattzcarey/everystate" = "0.4.6"
+```
+
+If you are following the walkthrough in this checkout, skip to step 2. In another Go module, point Go at a local checkout before adding the command. Leave the replacement out of commits.
+
+```sh
+go mod edit -replace go.kenn.io/go2tla=/absolute/path/to/go2tla
+go get -tool go.kenn.io/go2tla/cmd/modelcheck
+go tool modelcheck doctor
+```
+
+`doctor` prints the checker's version and path, and fails when the version differs from the one this package is tested against.
+
+## 2. Find a function and inspect it
+
+For this walkthrough, start at the root of a clean go2tla checkout with the mise tools installed. Build the command locally and copy the fixture into a new package so you can run its tests directly. In your own module use `go tool modelcheck` from step 1 in place of `./modelcheck`.
+
+```sh
+go build -o ./modelcheck ./cmd/modelcheck
+mkdir demo
+cp testdata/cache/cache.go demo/
+./modelcheck scan ./demo
+```
+
+```text
+demo/cache.go:14  cache.get  locks c.mu (sync.Mutex)
+```
+
+There are two methods named `get` in this file. Select the one on `cache`.
+
+```sh
+./modelcheck inspect demo/cache.go cache.get
+```
+
+Look for the call to `load` on line 18, the assignment to `c.loaded` on line 19 and the condition `!c.loaded` on line 17. The mutex already has a meaning in the model. You supply the meaning of the call, assignment and condition.
+
+## 3. Write the starter files
+
+```sh
+./modelcheck init -contract LoadCheck demo/cache.go cache.get
+go test -count=1 -run '^TestModelcheckLoadCheck$' ./demo
+```
+
+The starter deliberately fails before either caller takes a step.
+
+```text
+modelcheck: invariant-init RuleNotWrittenYet violated after 0 steps
+```
+
+## 4. Count loads
+
+Replace the contents of `demo/LoadCheck.tla` with the following contract. The rule needs a count and a flag. The value returned by the loader can be any string without affecting either one.
+
+```tla
+---- MODULE LoadCheck ----
+\* Contract for cache.get in cache.go. Callers that arrive together must not
+\* both load the value. The test declares c.mu a sync.Mutex in Model.Sync, so
+\* the lock is not modeled here.
+EXTENDS Naturals
+
+VARIABLES loaded, loads
+vars == <<loaded, loads>>
+Init == loaded = FALSE /\ loads = 0
+
+Load(self) == loads' = loads + 1 /\ UNCHANGED loaded
+\* c.loaded = true
+MarkLoaded(self) == loaded' = TRUE /\ UNCHANGED loads
+
+AtMostOneLoad == loads <= 1
+====
+```
+
+In `demo/LoadCheck.cfg`, change the last line to `INVARIANT AtMostOneLoad`. In `demo/load_check_modelcheck_test.go`, fill in the three maps below and keep the generated `Sync` entry for `c.mu`.
+
+```go
+Calls:      map[string][]string{"load": {"Load"}},
+Assigns:    map[string][]string{"c.loaded": {"MarkLoaded"}},
+Conditions: map[string]string{"c.loaded": "loaded"},
+```
+
+Binding `c.loaded` lets the generator apply the negation in `!c.loaded`. When the first caller marks the cache loaded and unlocks, the second skips the load.
+
+## 5. Check that the lock matters
+
+Keep the generated call to `Verify`. Add these lines immediately after it, inside the test. The control asks what would happen if the model ignored the mutex. The Go code stays unchanged.
+
+```go
+model.Sync = nil
+t.Log(modelcheck.ExpectViolation(t, model, "LoadCheck.tla", "AtMostOneLoad"))
+```
+
+```sh
+go test -count=1 -v -run '^TestModelcheck' ./demo/...
+```
+
+Both callers see an empty cache before either loads the value. The test passes because the control breaks the named rule.
+
+```text
+    load_check_modelcheck_test.go:42: modelcheck: invariant AtMostOneLoad violated after 4 steps
+           0  Initial state
+           1  First  cache.go:17:6  c.loaded
+           2  Second  cache.go:17:6  c.loaded
+           3  First  cache.go:18:3  load / Load  [loads: 0 -> 1]
+           4  Second  cache.go:18:3  load / Load  [loads: 1 -> 2]
+        final state: loaded=FALSE loads=2
+--- PASS: TestModelcheckLoadCheck (0.14s)
+```
+
+[The repository test](../verify_test.go) runs this check as `TestLoadOnce`. To follow calls into helpers, see [Followed calls](reference.md#followed-calls). For a check that reads the data directly from Go, see [the lease example](../examples/leasetunnel).
+
+## 6. Run it on every change
+
+Commit the test, contract and config alongside the source. The generated model is temporary. The test reads the Go source and builds the model each time it runs, so a refactor that moves a guard changes the model on the next run. A `Calls`, `Assigns` or `Sync` entry that no longer matches any code fails the test, and for a call the error names the call the code makes now. A `Sync` entry also fails when the value's Go type changes, say from `sync.Mutex` to `sync.RWMutex`. A `Conditions` key that no longer matches is ignored, which leaves that branch explored both ways.
+
+The checks are ordinary tests, so `go test ./...` already runs them. Name them `TestModelcheck...`, as `init` does, to run them alone.
+
+```sh
+go test -count=1 -run '^TestModelcheck' ./demo/...
+```
+
+A prek or pre-commit hook can run that command when a Go file, contract or config in a checked package changes.
+
+```toml
+{
+  id = "modelcheck",
+  name = "Race checks against TLA+ contracts",
+  language = "system",
+  entry = "go test -count=1 -run ^TestModelcheck ./demo/...",
+  files = "^demo/.*\\.(go|tla|cfg)$",
+  pass_filenames = false,
+}
+```
+
+Without the checker on `PATH`, `Verify` and `ExpectViolation` skip the test on a developer's machine and say how to install it. They fail when the `CI` or `MODELCHECK_REQUIRE_EVERYSTATE` environment variable is set, so a job that gates a merge cannot pass without checking anything. The CI job that runs the Go tests must therefore install the mise tools.
+
+## Channels and goroutines
+
+[The signing-key example](../examples/jwks) binds a channel receive and close in a `Model`. [The idle timer example](../examples/idleclose) uses a Go `Scenario` to check a request that waits for a close. See [channel operations](reference.md#channel-operations) and [Go statements](reference.md#go-statements) for how to bind these operations.
+
+## What the generator cannot read yet
+
+For a Go `Scenario`, see [how to read a refusal and choose a stub, a helper or a Go test](refusals.md).
+
+`scan` and `inspect` report these, and `init` refuses a function that has one.
+
+- **`goto`, `panic` and `recover`.** A deferred function literal that calls `recover` keeps its function out.
+- **Type switches, and `select {}` with no cases.**
+
+Three more limits do not reject a function.
+
+- **Only a mutex and a `Once` have a built-in meaning, and only at a fixed place.** A `sync.Mutex`, `sync.RWMutex` or `sync.Once` must be a package variable, or a field held by value behind a pointer receiver or pointer parameter. A function made by `sync.OnceFunc` must be held in a package variable or a local that is only called. `Sync` works in the function each actor runs and in methods it calls on its own receiver; through any other followed call it is refused. Anything else, and `atomic.Bool`, singleflight, `sync.WaitGroup` and `errgroup`, are bound like any call. [The reference](reference.md#where-a-value-must-be) lists each shape with the reason.
+- **A call or a receive inside a `select` case cannot be bound.** In `case <-ctx.Done():` bind the channel, `"ctx.Done()"`.
+- **A wait is reported only when every caller is stuck or has returned.** A caller that waits for ever beside one that never stops passes.
+
+Following a call has two limits of its own. A function that calls itself is followed once, from the function that calls it first. And the model does not carry what a followed function returns back to its caller, so bind the condition that tests the result.
+
+A loop runs any number of times unless you bind its condition, so a contract that counts without a limit can give the checker an endless search. The check stops such a search once it has found more than 100,000 states, and fails with a list of the loops and which of them are unbound. Bind the loop, or stop a counter at the first value the rule forbids.
+
+[The reference](reference.md) lists every binding rule.

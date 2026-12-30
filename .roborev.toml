@@ -1,0 +1,68 @@
+review_guidelines = """
+go2tla reads Go, writes TLA+ and runs `everystate` from `go test`.
+AGENTS.md describes the layout.
+
+## What matters most
+
+A passing check is believed. For each path the change starts to read,
+try the same small Go program on the base and the head. Start where the
+base refused it or returned `Unfinished`. Check which guards the usual
+path applies. Follow what a copy still shares.
+
+Reserve HIGH for a check that can pass despite a broken rule or pass
+without reading the code or running the checker. Give the Go program,
+what the base did, what Go does and what the head proves. For example,
+a helper given a struct by value runs `b.Counts[0]++`. Go leaves 1 in
+the caller's slice and the model proves 0. For a race, show the missing
+interleaving and the rule it breaks. `scenariotest.AsGo` checks a
+deterministic result and its opposite.
+
+A needless refusal or `Unfinished` costs coverage and is at most Medium.
+The model explores extra behaviors by design. Report them only if they
+make a real check unusable.
+
+## What to report
+
+Read the PR body and comments first. Do not repeat a finding the author
+declined with reasons unless the new head changed that code. Say when
+the base already had the behavior so the author can decide where to fix it.
+
+Skip cases written to fool the checker or that no real program would use,
+such as comparing pointers to zero-size values, using a context as another
+context's key or editing a dependency partway through a test run.
+
+When a narrow allowlist keeps missing ways to alias or forward a value,
+name the assumption they break and suggest refusing the whole form.
+Avoid patching one more spelling. Report needless complexity at Medium
+and name what to delete. Prefer the smallest fix.
+
+## Tests
+
+Fixtures often have a race or unsupported Go on purpose. Report a new
+check with no control or one whose control fails for the wrong reason.
+A violation must name the rule the control breaks.
+
+Local tests may skip without the checker or Forge. CI supplies both and
+fails on any skip. Leave build errors to CI. It runs `gofmt`, `go vet` and
+`go test` on Go 1.27, which accepts `new(expr)` and generic methods.
+
+## Trusted input and the checker
+
+Trust the developer's files, contract, config and checker selected by
+`PATH` or `EVERYSTATE_BIN`. Claims about flags, statuses or JSON need
+`everystate -help` output from the pinned release or its source at
+https://github.com/mattzcarey/everystate/tree/v0.4.6.
+
+## Workflows
+
+`.github/workflows/actions.lock` pins action tags to commits. Report
+a change from `pull_request` to `pull_request_target`.
+
+## Git in tests
+
+Treat as CRITICAL a new or changed test that runs Git without the
+isolation in `isolatedGit` in `cmd/modelcheck/main_test.go`. Drop inherited
+`GIT_` variables, use a scratch global config, set `GIT_CONFIG_NOSYSTEM=1`
+and create the repository in `t.TempDir()`. A hook sets `GIT_DIR`, so the
+test could change the repository being committed or pushed.
+"""
