@@ -222,9 +222,10 @@ type flowStep struct {
 	by     flowConst
 	// left is set where the constant is the left operand.
 	left bool
-	// kind is the type of a min or max.
-	kind types.BasicKind
-	n    int
+	// kind is the type a min, a max or a conversion gives, and from the type it
+	// converts.
+	kind, from types.BasicKind
+	n          int
 }
 
 // lengthOf is len of a text, a step with no constant.
@@ -236,10 +237,19 @@ const (
 	largerOf  = token.GTR
 )
 
+// convertedTo is a conversion to a type that does not hold every number of the other.
+const convertedTo = token.TYPE
+
 // maxFlowSteps bounds the steps, which a loop would add to without end.
 const maxFlowSteps = 4
 
 func (f *flow) step(s flowStep) *flowStep {
+	if s.op == convertedTo && s.before != nil {
+		least, most := bounds(types.Typ[s.kind])
+		if from, to := s.before.within(types.Typ[s.from]); least <= from && to <= most {
+			return s.before // It changes no number, as byte(int(b)).
+		}
+	}
 	s.n = 1
 	if s.before != nil {
 		s.n = s.before.n + 1
@@ -266,7 +276,7 @@ func (f *flow) changed(refs []flowRef, s flowStep) []flowRef {
 	out := slices.Clone(refs)
 	for i, r := range out {
 		switch {
-		case r.either && !s.bounds():
+		case r.either && !s.bounds() && s.op != convertedTo:
 			out[i].steps, out[i].computed = nil, true
 		case !r.computed:
 			out[i].steps = f.after(r.steps, &s)
@@ -284,6 +294,10 @@ func (s *flowStep) apply(v flowConst) (flowConst, bool) {
 	v, ok := s.before.apply(v)
 	if !ok {
 		return v, false
+	}
+	if s.op == convertedTo {
+		least, most := bounds(types.Typ[s.kind])
+		return v, !v.isText && least <= v.number && v.number <= most
 	}
 	if s.op == lengthOf {
 		return flowConst{number: int64(len(v.text))}, v.isText
@@ -334,7 +348,7 @@ func (s *flowStep) added() (int64, bool) {
 	for ; s != nil; s = s.before {
 		by := s.by.number
 		switch {
-		case s.op == smallerOf || s.op == largerOf:
+		case s.bounds() || s.op == convertedTo:
 		case s.by.isText || by > math.MaxInt32 || by < math.MinInt32:
 			return 0, false
 		case s.op == token.ADD:
@@ -508,12 +522,13 @@ type flowMade struct {
 	madeUp
 	steps    *flowStep
 	computed bool
+	either   bool
 }
 
 // equal compares them as sets: they are found in no order.
 func (x flowOrigins) equal(y flowOrigins) bool {
 	same := func(a, b flowMade) bool {
-		return a.madeUp == b.madeUp && a.computed == b.computed && a.steps.equal(b.steps)
+		return a.madeUp == b.madeUp && a.computed == b.computed && a.either == b.either && a.steps.equal(b.steps)
 	}
 	within := func(x, y flowOrigins) bool {
 		return !slices.ContainsFunc(x.consts, func(c flowConst) bool { return !slices.Contains(y.consts, c) }) &&
@@ -528,7 +543,7 @@ func (s *flowStep) equal(other *flowStep) bool {
 	if s == nil || other == nil {
 		return s == other
 	}
-	return s.op == other.op && s.by == other.by && s.left == other.left && s.kind == other.kind && s.before.equal(other.before)
+	return s.op == other.op && s.by == other.by && s.left == other.left && s.kind == other.kind && s.from == other.from && s.before.equal(other.before)
 }
 
 func (x flowOrigins) meets(op token.Token, y flowOrigins, demands map[madeUp]demand) {
@@ -602,7 +617,7 @@ func (f *flow) origins(refs []flowRef) flowOrigins {
 				continue
 			}
 			// Bytes of a text may stand beside others, so their length is not the text's.
-			out.made = append(out.made, flowMade{from, r.steps, r.computed || r.size})
+			out.made = append(out.made, flowMade{from, r.steps, r.computed || r.size, r.either})
 			continue
 		case *types.Var:
 			// A field nothing gives a value holds zero.
@@ -876,7 +891,7 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 		if from, to := f.info.TypeOf(call.Args[0]), f.info.TypeOf(call); from != nil && to != nil && isString(from) != isString(to) && !isInterface(from) && !isInterface(to) {
 			return computed(refs) // The code may change the bytes between.
 		}
-		return refs
+		return f.converted(refs, f.info.TypeOf(call.Args[0]), f.info.TypeOf(call))
 	}
 	id := idOf(call)
 	var out []flowRef
@@ -995,11 +1010,30 @@ func (f *flow) chosen(call *ast.CallExpr, op token.Token) []flowRef {
 	return refs
 }
 
+// converted adds the conversion of a number that may wrap.
+func (f *flow) converted(refs []flowRef, from, to types.Type) []flowRef {
+	if from == nil || to == nil {
+		return refs
+	}
+	x, ok := from.Underlying().(*types.Basic)
+	y, basic := to.Underlying().(*types.Basic)
+	if !ok || !basic || !isInteger(x) || !isInteger(y) {
+		return refs
+	}
+	least, most := bounds(x)
+	if low, high := bounds(y); low <= least && most <= high {
+		return refs
+	}
+	return f.changed(refs, flowStep{op: convertedTo, from: x.Kind(), kind: y.Kind()})
+}
+
 // bounds reports a step that is min or max.
 func (s *flowStep) bounds() bool { return s.op == smallerOf || s.op == largerOf }
 
-// moves reports a step that is not.
-func (s *flowStep) moves() bool { return s != nil && (!s.bounds() || s.before.moves()) }
+// moves reports a step that is neither that nor a conversion.
+func (s *flowStep) moves() bool {
+	return s != nil && (!s.bounds() && s.op != convertedTo || s.before.moves())
+}
 
 // within gives the least and the largest number of the type t the steps come to. A
 // bound counts where t holds all it leaves, since a conversion may wrap the rest.
@@ -1008,13 +1042,23 @@ func (s *flowStep) within(t types.Type) (least, most int64) {
 	if b, ok := t.Underlying().(*types.Basic); ok && b.Kind() != types.Invalid {
 		least, most = bounds(b)
 	}
-	if s == nil || !s.bounds() {
+	if s == nil {
 		return least, most
 	}
-	from, to := s.before.within(types.Typ[s.kind])
-	if s.op == smallerOf {
+	from, to := least, most
+	switch s.op {
+	case lengthOf:
+		from, to = 0, math.MaxInt64
+	case convertedTo:
+		from, to = s.before.within(types.Typ[s.from])
+		if low, high := bounds(types.Typ[s.kind]); from < low || to > high {
+			from, to = low, high
+		}
+	case smallerOf:
+		from, to = s.before.within(types.Typ[s.kind])
 		from, to = min(from, s.by.number), min(to, s.by.number)
-	} else {
+	case largerOf:
+		from, to = s.before.within(types.Typ[s.kind])
 		from, to = max(from, s.by.number), max(to, s.by.number)
 	}
 	if from < least || to > most {

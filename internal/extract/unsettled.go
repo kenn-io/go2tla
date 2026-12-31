@@ -135,7 +135,7 @@ func (l *lowerer) unsettled(node ast.Node, t types.Type, a, b string) (cond, why
 				elements := made.madeUp == other.madeUp && seen.facts.own[made.madeUp].array
 				if elements || !slices.ContainsFunc(against, func(v flowConst) bool { return splits(values, op, v) }) &&
 					!slices.ContainsFunc(values, func(v flowConst) bool { return splits(against, flipped(op), v) }) {
-					add(made, values, "("+l.among(t, a, values)+" /\\ "+l.among(t, b, against)+")")
+					add(made, values, "("+l.reached(made, values, t, a)+" /\\ "+l.reached(other, against, t, b)+")")
 				}
 			}
 			if known && len(y.consts) == 0 && !y.other {
@@ -187,6 +187,16 @@ func (v flowConst) shown() string {
 	return fmt.Sprint(v.number)
 }
 
+// reached gives the condition that a is one of values, those of made. A min or max
+// may give another operand in its place, and a number the check does not try comes
+// through there.
+func (l *lowerer) reached(made flowMade, values []flowConst, t types.Type, a string) string {
+	if made.either {
+		return "TRUE"
+	}
+	return l.among(t, a, values)
+}
+
 // settles gives the condition that a is one of values, those of made, and that
 // a op b has one answer for all of them, or "" where that never holds.
 func (l *lowerer) settles(made flowMade, values []flowConst, t types.Type, op token.Token, y flowOrigins, a, b string) string {
@@ -204,14 +214,14 @@ func (l *lowerer) settles(made flowMade, values []flowConst, t types.Type, op to
 		if len(open) == 0 {
 			return ""
 		}
-		return "(" + l.among(t, a, values) + " /\\ " + l.among(t, b, open) + ")"
+		return "(" + l.reached(made, values, t, a) + " /\\ " + l.among(t, b, open) + ")"
 	}
 	holds := l.same(t, "goTried", b)
 	if op != token.EQL && op != token.NEQ {
 		holds = l.inOrder(t, op, "goTried", b)
 	}
 	set := literals(values)
-	return "(" + l.among(t, a, values) + " /\\ ~((\\E goTried \\in " + set + " : " + holds + ") /\\ (\\E goTried \\in " + set + " : ~(" + holds + "))))"
+	return "(" + l.reached(made, values, t, a) + " /\\ ~((\\E goTried \\in " + set + " : " + holds + ") /\\ (\\E goTried \\in " + set + " : ~(" + holds + "))))"
 }
 
 func literals(values []flowConst) string {

@@ -494,6 +494,31 @@ func (b *box) clampedRest() {
 // narrowed wraps a number past the bound below zero.
 func (b *box) narrowed() { b.setHit(int8(max(number(b.in), 0)) < 0) }
 
+// widest compares with the largest uint32, which only a large number reaches.
+func (b *box) widest() {
+	var c struct{ N int64 }
+	_ = json.Unmarshal([]byte(b.in), &c)
+	v := int64(uint32(max(c.N, one(1))))
+	b.setHit(v == 4294967295)
+}
+
+func one(n int64) int64 { return n }
+
+// widened wraps in the same way before it is an int again.
+func (b *box) widened() { b.setHit(int(int8(max(number(b.in), 0))) < 0) }
+
+// hidden keeps the bound for each number the check tries.
+func (b *box) hidden() {
+	floor := 20
+	b.setHit(max(number(b.in)*10, floor) > 25)
+}
+
+// overBound compares the larger of two with one of them.
+func (b *box) overBound() {
+	floor := number(b.other) + 100
+	b.setHit(max(number(b.in), floor) > floor)
+}
+
 // peaked keeps the largest of two, which has a value on each side of 5.
 func (b *box) peaked() {
 	peak := number(b.other)
@@ -505,6 +530,12 @@ func (b *box) peaked() {
 func (b *box) ranged() {
 	b.n = min(max(number(b.in), 0), 100)
 	b.setHit(b.n < 0 || b.n > 100)
+}
+
+// sized is never below zero.
+func (b *box) sized() {
+	b.n = len(strings.TrimSpace(b.in))
+	b.setHit(b.n < 0)
 }
 
 // named has a String of the package, which fmt calls.
