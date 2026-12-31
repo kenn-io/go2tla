@@ -31,7 +31,7 @@ func TestAStoreIntoAnElementReadsAsGo(t *testing.T) {
 
 // A store past the end stops the program, as in Go.
 func TestAStorePastTheEndStops(t *testing.T) {
-	scenariotest.Panic(t, scenariotest.One(fresh, (*box).outOfRange, "Any", func(b *box) bool { return true }), "",
+	scenariotest.Panic(t, scenariotest.One(fresh, (*box).outOfRange, "Any", func(b *box) bool { return true }),
 		"index out of range [5] with length 2")
 }
 

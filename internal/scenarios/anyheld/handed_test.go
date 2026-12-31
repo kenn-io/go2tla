@@ -23,7 +23,7 @@ func TestAskingForACauseTheCodeGaveStops(t *testing.T) {
 			if f := scenariotest.Run(t, breaks, run); f.n != 1 {
 				t.Fatalf("Go counts %d", f.n)
 			}
-			scenariotest.UnfinishedBecause(t, scenariotest.One(breaks, run, "Unasked", unasked), "",
+			scenariotest.UnfinishedBecause(t, scenariotest.One(breaks, run, "Unasked", unasked),
 				"the check does not know which one context.Cause gives back: add a stub for context.Cause")
 		})
 	}
@@ -55,7 +55,7 @@ func TestAnErrorThatWritesStopsWhereAPanicIsRecovered(t *testing.T) {
 			if f := scenariotest.Run(t, breaks, form.run); f.n != 1 {
 				t.Fatalf("Go runs the method %d times", f.n)
 			}
-			scenariotest.UnfinishedBecause(t, scenariotest.One(breaks, form.run, "Unasked", unasked), "", form.want)
+			scenariotest.UnfinishedBecause(t, scenariotest.One(breaks, form.run, "Unasked", unasked), form.want)
 			// The same calls read with an error that only reads.
 			scenariotest.Verify(t, reads, form.run, "Unasked", unasked)
 			scenariotest.Breaks(t, reads, form.run, "Undone", undone)
@@ -70,7 +70,7 @@ func TestATextThatWritesStopsWhereAPanicIsRecovered(t *testing.T) {
 			if f := scenariotest.Run(t, reads, run); f.n != 1 {
 				t.Fatalf("Go runs the method %d times", f.n)
 			}
-			scenariotest.UnfinishedBecause(t, scenariotest.One(reads, run, "Unasked", unasked), "",
+			scenariotest.UnfinishedBecause(t, scenariotest.One(reads, run, "Unasked", unasked),
 				"the panic holds a value of type word. The code that recovers the panic may run word.String, which stores into words")
 		})
 	}
@@ -91,7 +91,7 @@ func TestAnErrorGivenToAFunctionOfAnotherPackageIsJudged(t *testing.T) {
 	if f := scenariotest.Run(t, reads, (*failing).report); f.n != 1 {
 		t.Fatalf("Go runs the method %d times", f.n)
 	}
-	scenariotest.UnfinishedBecause(t, scenariotest.One(reads, (*failing).report, "Unasked", unasked), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(reads, (*failing).report, "Unasked", unasked),
 		"which may run the Error of what it is given", "a loud, which stores into words")
 	scenariotest.Verify(t, reads, (*failing).reportFlat, "Unasked", unasked)
 	scenariotest.Breaks(t, reads, (*failing).reportFlat, "Undone", undone)
@@ -100,11 +100,11 @@ func TestAnErrorGivenToAFunctionOfAnotherPackageIsJudged(t *testing.T) {
 // Go reads what a cause is made of where it is given.
 func TestMakingACauseMayStopTheProgram(t *testing.T) {
 	message := scenariotest.GoPanic(t, reads(), (*failing).noText)
-	scenariotest.PanicWithPrefix(t, scenariotest.One(reads, (*failing).noText, "Unasked", unasked), "", message[:len("panic: runtime error: invalid memory address")])
+	scenariotest.PanicWithPrefix(t, scenariotest.One(reads, (*failing).noText, "Unasked", unasked), message[:len("panic: runtime error: invalid memory address")])
 }
 
 // Nothing gets back the value of a panic that stops the program, so the check
 // still reports the crash.
 func TestAPanicNothingRecoversIsStillReported(t *testing.T) {
-	scenariotest.PanicContaining(t, scenariotest.One(breaks, (*failing).crash, "Unasked", unasked), "", "panic: ")
+	scenariotest.PanicContaining(t, scenariotest.One(breaks, (*failing).crash, "Unasked", unasked), "panic: ")
 }

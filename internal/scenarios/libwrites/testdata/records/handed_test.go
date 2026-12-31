@@ -126,7 +126,7 @@ func TestAWriteByAnotherWay(t *testing.T) {
 				t.Fatal("Go did not change the value")
 			}
 			for _, follow := range modes {
-				if err := scenario(follow, apart, run, samePart).Check(t.Context(), ""); err == nil {
+				if err := scenario(follow, apart, run, samePart).Check(t.Context()); err == nil {
 					t.Errorf("following %v: the check proved what Go does not do", follow)
 				}
 			}

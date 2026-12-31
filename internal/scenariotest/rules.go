@@ -26,13 +26,13 @@ func Pair[T any](setup func() T, run func(T), name string, rule func(T) bool) go
 // Verify requires the actor to keep the named rule.
 func Verify[T any](t *testing.T, setup func() T, run func(T), name string, rule func(T) bool) {
 	t.Helper()
-	One(setup, run, name, rule).Verify(t, "")
+	One(setup, run, name, rule).Verify(t)
 }
 
 // Breaks requires a counterexample to the named rule.
 func Breaks[T any](t *testing.T, setup func() T, run func(T), name string, rule func(T) bool) {
 	t.Helper()
-	One(setup, run, name, rule).ExpectViolation(t, "", name)
+	One(setup, run, name, rule).ExpectViolation(t, name)
 }
 
 type RuleCase[T any] = struct {

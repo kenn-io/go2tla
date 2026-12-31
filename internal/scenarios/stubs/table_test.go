@@ -6,8 +6,8 @@ import (
 )
 
 func TestPackageSliceInVariadicInterface(t *testing.T) {
-	one((*box).passSlice, nil, "Okay", okay).Verify(t, "")
-	one((*box).passSlice, nil, "NotOkay", notOk).ExpectViolation(t, "", "NotOkay")
+	one((*box).passSlice, nil, "Okay", okay).Verify(t)
+	one((*box).passSlice, nil, "NotOkay", notOk).ExpectViolation(t, "NotOkay")
 }
 
 func TestChangedBeforeSetup(t *testing.T) {
@@ -25,6 +25,6 @@ func TestChangedBeforeSetup(t *testing.T) {
 }
 
 func TestImportedSliceAfterSetup(t *testing.T) {
-	one((*box).closeAfterSetup, nil, "Closed", okay).Verify(t, "")
-	one((*box).closeAfterSetup, nil, "Open", notOk).ExpectViolation(t, "", "Open")
+	one((*box).closeAfterSetup, nil, "Closed", okay).Verify(t)
+	one((*box).closeAfterSetup, nil, "Open", notOk).ExpectViolation(t, "Open")
 }

@@ -80,7 +80,7 @@ func TestTimesComparedThroughOtherValues(t *testing.T) {
 			if !b.ok {
 				t.Fatal("Go did not distinguish the times")
 			}
-			stopped := scenariotest.Unfinished(t, check(test.run), "")
+			stopped := scenariotest.Unfinished(t, check(test.run))
 			if !strings.Contains(stopped.Reason, test.reason) {
 				t.Fatal(stopped.Reason)
 			}

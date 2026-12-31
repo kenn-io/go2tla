@@ -412,13 +412,13 @@ func TestScenarioReadsAnUnexportedSentinel(t *testing.T) {
 	dir := writeModules(t, "package caller\n\nimport \"example.org/dep\"\n\ntype box struct{ ok bool }\n\nfunc fresh() *box { return &box{} }\n\nfunc read(b *box) { b.ok = dep.ErrGone.Error() == \"gone\" }\n")
 	s := SourceScenario{File: filepath.Join(dir, "caller.go"), Setup: "fresh", Actors: map[string]string{"a": "read"}}
 	for name, want := range map[string]string{"Text": "TRUE", "Control": "FALSE"} {
-		contract := filepath.Join(dir, name+".tla")
-		WriteTestFile(t, contract, "---- MODULE "+name+" ----\nEXTENDS GoData\nSeen == GoDone(\"a\") => goHeap[goRoot][\"ok\"] = "+want+"\n====\n", 0o644)
+		s.Contract = filepath.Join(dir, name+".tla")
+		WriteTestFile(t, s.Contract, "---- MODULE "+name+" ----\nEXTENDS GoData\nSeen == GoDone(\"a\") => goHeap[goRoot][\"ok\"] = "+want+"\n====\n", 0o644)
 		WriteTestFile(t, filepath.Join(dir, name+".cfg"), "INIT GoInit\nNEXT GoNext\nINVARIANT Seen\n", 0o644)
 		if name == "Text" {
-			s.Verify(t, contract)
+			s.Verify(t)
 		} else {
-			s.ExpectViolation(t, contract, "Seen")
+			s.ExpectViolation(t, "Seen")
 		}
 	}
 }

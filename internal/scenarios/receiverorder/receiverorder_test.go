@@ -76,11 +76,11 @@ func TestAMethodRunsOnWhatACallAmongItsArgumentsLeft(t *testing.T) {
 			if test.want == before {
 				holds, broken = kept, left
 			}
-			on(test.run, nil, holds.name, holds.method).Verify(t, "")
-			on(test.run, nil, broken.name, broken.method).ExpectViolation(t, "", broken.name)
+			on(test.run, nil, holds.name, holds.method).Verify(t)
+			on(test.run, nil, broken.name, broken.method).ExpectViolation(t, broken.name)
 			if test.stub {
-				on(test.run, stubs, holds.name, holds.stub).Verify(t, "")
-				on(test.run, stubs, broken.name, broken.stub).ExpectViolation(t, "", broken.name)
+				on(test.run, stubs, holds.name, holds.stub).Verify(t)
+				on(test.run, stubs, broken.name, broken.stub).ExpectViolation(t, broken.name)
 			}
 		})
 	}

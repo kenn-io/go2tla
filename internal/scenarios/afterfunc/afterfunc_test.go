@@ -56,7 +56,7 @@ func TestResetOnAPendingTimerKeepsOneRun(t *testing.T) {
 // A Reset that would start more goroutines than the check allows for one
 // AfterFunc ends the check, with the reason.
 func TestTooManyResetsStop(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).resetMany, "Any", func(b *box) bool { return b.n >= 0 }), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).resetMany, "Any", func(b *box) bool { return b.n >= 0 }),
 		"this timer's Reset would start more than 4 goroutines")
 }
 
@@ -84,7 +84,7 @@ func TestAStopFromAnEmbeddedTimerIsRefused(t *testing.T) {
 
 // Stop on a nil timer stops the program, as Go's does.
 func TestStopOnANilTimerStops(t *testing.T) {
-	scenariotest.PanicContaining(t, scenariotest.One(fresh, (*box).stopNil, "Any", func(b *box) bool { return b.n >= 0 }), "",
+	scenariotest.PanicContaining(t, scenariotest.One(fresh, (*box).stopNil, "Any", func(b *box) bool { return b.n >= 0 }),
 		"nil pointer dereference")
 }
 
@@ -108,7 +108,7 @@ func TestAZeroTimerStopsTheProgram(t *testing.T) {
 				}()
 				test.run(fresh())
 			}()
-			scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, test.run, "Any", func(b *box) bool { return b.n >= 0 }), "", "panic: "+test.want)
+			scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, test.run, "Any", func(b *box) bool { return b.n >= 0 }), "panic: "+test.want)
 		})
 	}
 }

@@ -26,6 +26,6 @@ func TestASyscallErrnoComparesAsGo(t *testing.T) {
 // An errno asked whether it is an error of io/fs runs Errno's own Is,
 // which the check does not, so the check stops there.
 func TestASyscallErrnoAgainstAnFSErrorStops(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).notExist, "OK", isOK), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).notExist, "OK", isOK),
 		"errors.Is meets an error with an Is or Unwrap method of its own")
 }

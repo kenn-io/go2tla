@@ -26,7 +26,7 @@ func TestAComparisonWithALargeConstantHasGosAnswer(t *testing.T) {
 // The other side is still read, with its checks, and the constant in
 // arithmetic is refused where it is read.
 func TestTheOtherSideIsReadAndArithmeticIsRefused(t *testing.T) {
-	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*device).nilGeneration, "Any", always), "",
+	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*device).nilGeneration, "Any", always),
 		"panic: runtime error: invalid memory address or nil pointer dereference")
 	scenariotest.Refused(t, scenariotest.One(fresh, (*device).adds, "Any", always),
 		"math.MaxUint64 is above the largest integer the model holds")
@@ -46,6 +46,6 @@ func TestASumThatStopsAtTheTopAddsAsGoDoes(t *testing.T) {
 	}
 	scenariotest.Verify(t, fresh, (*device).saturates, "Saturated", saturated)
 	scenariotest.Breaks(t, fresh, (*device).saturatesControl, "Saturated", saturated)
-	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*device).saturatesNil, "Any", always), "",
+	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*device).saturatesNil, "Any", always),
 		"panic: runtime error: invalid memory address or nil pointer dereference")
 }

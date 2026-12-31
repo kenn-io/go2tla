@@ -30,12 +30,12 @@ func TestRangeOverAMapTakesEveryOrder(t *testing.T) {
 		t.Fatalf("Go produced %q first, and the fixture has the keys a and b", r.first)
 	}
 	check := ranging((*roster).firstKey)
-	check.ExpectViolation(t, ended(t, "AFirst", `Roster["first"] = "a"`), "AFirst")
-	check.ExpectViolation(t, ended(t, "BFirst", `Roster["first"] = "b"`), "BFirst")
-	check.Verify(t, ended(t, "Either", `Roster["first"] \in {"a", "b"}`))
+	scenariotest.WithContract(check, ended(t, "AFirst", `Roster["first"] = "a"`)).ExpectViolation(t, "AFirst")
+	scenariotest.WithContract(check, ended(t, "BFirst", `Roster["first"] = "b"`)).ExpectViolation(t, "BFirst")
+	scenariotest.WithContract(check, ended(t, "Either", `Roster["first"] \in {"a", "b"}`)).Verify(t)
 	// Each key is produced once, with its value, in every order.
-	ranging((*roster).sumValues).Verify(t, ended(t, "Sum", `Roster["n"] = 7`))
-	ranging((*roster).sumValues).ExpectViolation(t, ended(t, "Less", `Roster["n"] = 3`), "Less")
+	scenariotest.WithContract(ranging((*roster).sumValues), ended(t, "Sum", `Roster["n"] = 7`)).Verify(t)
+	scenariotest.WithContract(ranging((*roster).sumValues), ended(t, "Less", `Roster["n"] = 3`)).ExpectViolation(t, "Less")
 }
 
 // A key deleted before the loop reaches it is not produced, as the Go
@@ -49,28 +49,28 @@ func TestAKeyDeletedBeforeItIsReachedIsNotProduced(t *testing.T) {
 		t.Fatalf("Go counts %d and %d turns, and the fixture is written for 1 and 2", r.n, c.n)
 	}
 	one := ended(t, "One", `Roster["n"] = 1`)
-	ranging((*roster).dropOther).Verify(t, one)
+	scenariotest.WithContract(ranging((*roster).dropOther), one).Verify(t)
 	// Control: without the delete the loop has two turns.
-	ranging((*roster).countKeys).ExpectViolation(t, one, "One")
-	ranging((*roster).countKeys).Verify(t, ended(t, "Two", `Roster["n"] = 2`))
+	scenariotest.WithContract(ranging((*roster).countKeys), one).ExpectViolation(t, "One")
+	scenariotest.WithContract(ranging((*roster).countKeys), ended(t, "Two", `Roster["n"] = 2`)).Verify(t)
 }
 
 // Go may produce an entry created during the loop or skip it. The model
 // does not guess: the check ends without a verdict and names the loop.
 func TestAnEntryCreatedDuringARangeEndsTheCheckUnfinished(t *testing.T) {
 	anything := ended(t, "Holds", "TRUE")
-	scenariotest.UnfinishedBecause(t, ranging((*roster).addWhileRanging), anything,
+	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(ranging((*roster).addWhileRanging), anything),
 		"an entry was created in the map while the loop ranged over it", "ranges.go:52:2")
 	// Control: a store under a key the map holds creates nothing, and an
 	// entry created before the loop starts is one of its keys.
-	ranging((*roster).changeWhileRanging).Verify(t, ended(t, "Two", `Roster["n"] = 2`))
-	ranging((*roster).addThenRange).Verify(t, ended(t, "Three", `Roster["n"] = 3`))
+	scenariotest.WithContract(ranging((*roster).changeWhileRanging), ended(t, "Two", `Roster["n"] = 2`)).Verify(t)
+	scenariotest.WithContract(ranging((*roster).addThenRange), ended(t, "Three", `Roster["n"] = 3`)).Verify(t)
 	// A loop left by break has had one turn, and does not watch the map
 	// any more: one turn, and three in the loop after the new entry.
 	four := ended(t, "Four", `Roster["n"] = 4`)
-	ranging((*roster).breakOut).Verify(t, four)
+	scenariotest.WithContract(ranging((*roster).breakOut), four).Verify(t)
 	// Control: without the break the first loop has both its turns.
-	ranging((*roster).stayIn).ExpectViolation(t, four, "Four")
+	scenariotest.WithContract(ranging((*roster).stayIn), four).ExpectViolation(t, "Four")
 }
 
 // The orders of a loop meet again where the body does the same for every
@@ -85,9 +85,9 @@ func TestOrdersThatMeetAreOneState(t *testing.T) {
 	counted := func(n string) string {
 		return scenariotest.Contract(t, "Counted", "EXTENDS GoData, Integers\nCounted == GoDone(\"A\") /\\ GoDone(\"B\") => goHeap[goRoot][\"n\"] = "+n+"\n", "INVARIANT Counted")
 	}
-	check.Verify(t, counted("20"))
+	scenariotest.WithContract(check, counted("20")).Verify(t)
 	// Control: the count is read.
-	check.ExpectViolation(t, counted("19"), "Counted")
+	scenariotest.WithContract(check, counted("19")).ExpectViolation(t, "Counted")
 }
 
 func TestTheModelOfARangeStoresWhatGoStores(t *testing.T) {

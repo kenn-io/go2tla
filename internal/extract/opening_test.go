@@ -38,33 +38,33 @@ func TestOpenedHeap(t *testing.T) {
 			if !scenariotest.Run(t, rings.Fresh, run).OK {
 				t.Fatal("Go does not set OK")
 			}
-			ringCheck(rings.Fresh, run, rings.Observed).Verify(t, "")
-			ringCheck(rings.Fresh, run, rings.Opposite).ExpectViolation(t, "", "Rings")
+			ringCheck(rings.Fresh, run, rings.Observed).Verify(t)
+			ringCheck(rings.Fresh, run, rings.Opposite).ExpectViolation(t, "Rings")
 		})
 	}
 	// A ring of two keeps the first key.
 	if scenariotest.Run(t, rings.Fresh, rings.Wide).OK {
 		t.Fatal("Go dropped a key of a ring of two")
 	}
-	ringCheck(rings.Fresh, rings.Wide, rings.Observed).ExpectViolation(t, "", "Rings")
+	ringCheck(rings.Fresh, rings.Wide, rings.Observed).ExpectViolation(t, "Rings")
 }
 
 func TestOpenedAllocationOrder(t *testing.T) {
 	openRings(t)
 	s := ringCheck(rings.Fresh, rings.Forth, rings.Both)
 	s.Actors["b"] = rings.Back
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules["Rings"] = rings.Neither
-	s.ExpectViolation(t, "", "Rings")
+	s.ExpectViolation(t, "Rings")
 }
 
 // A rule reads the field by the representation the actors use.
 func TestOpenedInRule(t *testing.T) {
 	openRings(t)
-	ringCheck(rings.Shared, rings.Evicts, rings.Kept).Verify(t, "")
-	ringCheck(rings.Shared, rings.Evicts, rings.Lost).ExpectViolation(t, "", "Rings")
-	ringCheck(rings.Shared, rings.Alias, rings.Listed).Verify(t, "")
-	ringCheck(rings.Shared, rings.Alias, rings.Unlisted).ExpectViolation(t, "", "Rings")
+	ringCheck(rings.Shared, rings.Evicts, rings.Kept).Verify(t)
+	ringCheck(rings.Shared, rings.Evicts, rings.Lost).ExpectViolation(t, "Rings")
+	ringCheck(rings.Shared, rings.Alias, rings.Listed).Verify(t)
+	ringCheck(rings.Shared, rings.Alias, rings.Unlisted).ExpectViolation(t, "Rings")
 }
 
 func TestOpenedEdges(t *testing.T) {
@@ -72,12 +72,12 @@ func TestOpenedEdges(t *testing.T) {
 	s := ringCheck(rings.Fresh, rings.Counted, rings.Observed)
 	scenariotest.Refused(t, checked{s}, `add a stub for it, "ring.Ring[int, string].Count"`)
 	s.Stubs = map[string]any{"ring.Ring[int, string].Count": rings.NoneCounted}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules["Rings"] = rings.Opposite
-	s.ExpectViolation(t, "", "Rings")
+	s.ExpectViolation(t, "Rings")
 	// A ring that is not opened stays sampled, so either answer is there.
-	ringCheck(rings.Fresh, rings.Floats, rings.Observed).ExpectViolation(t, "", "Rings")
-	ringCheck(rings.Fresh, rings.Floats, rings.Opposite).ExpectViolation(t, "", "Rings")
+	ringCheck(rings.Fresh, rings.Floats, rings.Observed).ExpectViolation(t, "Rings")
+	ringCheck(rings.Fresh, rings.Floats, rings.Opposite).ExpectViolation(t, "Rings")
 }
 
 // What needs a fact about the library's package refuses the check.
@@ -119,5 +119,5 @@ func TestOpenedRefusals(t *testing.T) {
 type checked struct{ go2tla.Scenario[*box] }
 
 func (c checked) Generate(string) (string, error) {
-	return "", c.Check(context.Background(), "")
+	return "", c.Check(context.Background())
 }

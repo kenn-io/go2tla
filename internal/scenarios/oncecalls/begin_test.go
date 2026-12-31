@@ -26,7 +26,7 @@ func TestADatabaseWhoseBeginWritesStops(t *testing.T) {
 			if s := scenariotest.Run(t, countingStore, form.run); s.begun != 1 {
 				t.Fatalf("Go begins %d transactions", s.begun)
 			}
-			scenariotest.UnfinishedBecause(t, scenariotest.One(countingStore, form.run, "NeverBegun", neverBegun), "",
+			scenariotest.UnfinishedBecause(t, scenariotest.One(countingStore, form.run, "NeverBegun", neverBegun),
 				"s.db holds a value of type countingDB. pgx."+name+" may run countingDB."+form.method+", which ")
 		})
 	}

@@ -31,24 +31,24 @@ func check(a, b func(*counter), name string, rule func(*counter) bool) go2tla.Sc
 // a store in two steps lose an add.
 func TestAnAtomicAddIsOneStep(t *testing.T) {
 	t.Chdir(t.TempDir()) // Source lookup must still find the test package under -trimpath.
-	check((*counter).add, (*counter).add, "TwoAdded", twoAdded).Verify(t, "")
-	check((*counter).loadStore, (*counter).loadStore, "TwoAdded", twoAdded).ExpectViolation(t, "", "TwoAdded")
-	check((*counter).addPlain, (*counter).addPlain, "TwoPlain", twoPlain).Verify(t, "")
-	check((*counter).loadStorePlain, (*counter).loadStorePlain, "TwoPlain", twoPlain).ExpectViolation(t, "", "TwoPlain")
+	check((*counter).add, (*counter).add, "TwoAdded", twoAdded).Verify(t)
+	check((*counter).loadStore, (*counter).loadStore, "TwoAdded", twoAdded).ExpectViolation(t, "TwoAdded")
+	check((*counter).addPlain, (*counter).addPlain, "TwoPlain", twoPlain).Verify(t)
+	check((*counter).loadStorePlain, (*counter).loadStorePlain, "TwoPlain", twoPlain).ExpectViolation(t, "TwoPlain")
 }
 
 // A compare-and-swap loop retries until its swap works, and loses nothing.
 func TestACompareAndSwapLoopLosesNothing(t *testing.T) {
-	check((*counter).casOne, (*counter).casTwo, "ThreeAdded", threeAdded).Verify(t, "")
+	check((*counter).casOne, (*counter).casTwo, "ThreeAdded", threeAdded).Verify(t)
 	// Control: the loops end, with 3: a rule that forbids it fails.
-	check((*counter).casOne, (*counter).casTwo, "NotThree", notThree).ExpectViolation(t, "", "NotThree")
+	check((*counter).casOne, (*counter).casTwo, "NotThree", notThree).ExpectViolation(t, "NotThree")
 }
 
 // A compare-and-swap of a flag lets one caller win. A load and a store let
 // both.
 func TestACompareAndSwapOfAFlagHasOneWinner(t *testing.T) {
-	check((*counter).claim, (*counter).claim, "OneWinner", oneWinner).Verify(t, "")
-	check((*counter).claimLoadStore, (*counter).claimLoadStore, "OneWinner", oneWinner).ExpectViolation(t, "", "OneWinner")
+	check((*counter).claim, (*counter).claim, "OneWinner", oneWinner).Verify(t)
+	check((*counter).claimLoadStore, (*counter).claimLoadStore, "OneWinner", oneWinner).ExpectViolation(t, "OneWinner")
 }
 
 // Add gives the new value and Swap the old, as Go does.
@@ -58,8 +58,8 @@ func TestAddAndSwapGiveWhatGoGives(t *testing.T) {
 	if c.got != 58 {
 		t.Fatalf("Go keeps %d, and the fixture is written for 58", c.got)
 	}
-	check((*counter).results, (*counter).idle, "Kept", kept).Verify(t, "")
-	check((*counter).results, (*counter).idle, "Wrong", wrong).ExpectViolation(t, "", "Wrong")
+	check((*counter).results, (*counter).idle, "Kept", kept).Verify(t)
+	check((*counter).results, (*counter).idle, "Wrong", wrong).ExpectViolation(t, "Wrong")
 }
 
 func kept(c *counter) bool  { return !go2tla.Done("a") || c.got == 58 }
@@ -85,7 +85,7 @@ func TestACopyOfAnAtomicIsRefused(t *testing.T) {
 
 // A compare-and-swap that can win does win: a rule that nobody wins fails.
 func TestACompareAndSwapCanSucceed(t *testing.T) {
-	check((*counter).claim, (*counter).idle, "NoWinner", noWinner).ExpectViolation(t, "", "NoWinner")
+	check((*counter).claim, (*counter).idle, "NoWinner", noWinner).ExpectViolation(t, "NoWinner")
 }
 
 func noWinner(c *counter) bool { return c.winners == 0 }
@@ -108,7 +108,7 @@ func wrongEvery(w *widths) bool { return !go2tla.Done("a") || w.got == -2544 }
 // A sum that leaves what the model holds ends the check unfinished, as any
 // integer that does, and is never a wrong value.
 func TestAnAtomicAddPastItsRangeEndsTheCheck(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.One(freshWidths, (*widths).overflow, "Any", anyWidths), "", "uint64")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(freshWidths, (*widths).overflow, "Any", anyWidths), "uint64")
 }
 
 func anyWidths(w *widths) bool { return true }
@@ -123,8 +123,8 @@ func six(w *widths) bool { return !go2tla.Done("a") || w.n.Load() == 6 }
 
 // A deferred atomic call runs when its function returns.
 func TestADeferredAtomicCallRunsOnReturn(t *testing.T) {
-	scenariotest.Pair(freshWidths, (*widths).inflight, "AllOut", allOut).Verify(t, "")
-	scenariotest.Pair(freshWidths, (*widths).inflightLeaky, "AllOut", allOut).ExpectViolation(t, "", "AllOut")
+	scenariotest.Pair(freshWidths, (*widths).inflight, "AllOut", allOut).Verify(t)
+	scenariotest.Pair(freshWidths, (*widths).inflightLeaky, "AllOut", allOut).ExpectViolation(t, "AllOut")
 }
 
 func allOut(w *widths) bool {
@@ -137,8 +137,8 @@ func TestAPointerToAnAtomicPointerIsACell(t *testing.T) {
 	run := func(other func(*pointers)) go2tla.Scenario[*pointers] {
 		return go2tla.Scenario[*pointers]{Setup: freshPointers, Actors: map[string]func(*pointers){"a": (*pointers).add, "b": other}, Rules: map[string]func(*pointers) bool{"Stored": stored}}
 	}
-	run((*pointers).idle).Verify(t, "")
-	run((*pointers).clear).ExpectViolation(t, "", "Stored")
+	run((*pointers).idle).Verify(t)
+	run((*pointers).clear).ExpectViolation(t, "Stored")
 	slice := go2tla.SourceScenario{File: "testdata/copy/copy.go", Setup: "fresh", Actors: map[string]string{"A": "copyIntoSlice"}}
 	scenariotest.Refused(t, slice, "which Go says not to copy")
 }
@@ -154,8 +154,8 @@ func notThree(c *counter) bool {
 
 // A deferred atomic function on a field runs on return too.
 func TestADeferredAtomicFunctionRunsOnReturn(t *testing.T) {
-	scenariotest.Pair(freshWidths, (*widths).inflightPlain, "AllOut", plainOut).Verify(t, "")
-	scenariotest.Pair(freshWidths, (*widths).inflightPlainLeaky, "AllOut", plainOut).ExpectViolation(t, "", "AllOut")
+	scenariotest.Pair(freshWidths, (*widths).inflightPlain, "AllOut", plainOut).Verify(t)
+	scenariotest.Pair(freshWidths, (*widths).inflightPlainLeaky, "AllOut", plainOut).ExpectViolation(t, "AllOut")
 }
 
 func plainOut(w *widths) bool {
@@ -182,10 +182,10 @@ func TestAnAtomicPointerPublishesOnce(t *testing.T) {
 	if r.published != 1 {
 		t.Fatalf("Go publishes %d times", r.published)
 	}
-	onRegistry(freshRegistry, (*registry).publish, (*registry).publish, "OnePublished", onePublished).Verify(t, "")
-	onRegistry(freshRegistry, (*registry).publishLoadStore, (*registry).publishLoadStore, "OnePublished", onePublished).ExpectViolation(t, "", "OnePublished")
+	onRegistry(freshRegistry, (*registry).publish, (*registry).publish, "OnePublished", onePublished).Verify(t)
+	onRegistry(freshRegistry, (*registry).publishLoadStore, (*registry).publishLoadStore, "OnePublished", onePublished).ExpectViolation(t, "OnePublished")
 	// Control: the swap does publish, so a rule that none does fails.
-	onRegistry(freshRegistry, (*registry).publish, nil, "NonePublished", func(r *registry) bool { return r.published == 0 }).ExpectViolation(t, "", "NonePublished")
+	onRegistry(freshRegistry, (*registry).publish, nil, "NonePublished", func(r *registry) bool { return r.published == 0 }).ExpectViolation(t, "NonePublished")
 }
 
 // Load gives the object Setup stored, or nil where it stored none, and
@@ -198,8 +198,8 @@ func TestAnAtomicPointerGivesWhatWasStored(t *testing.T) {
 			if !r.ok {
 				t.Fatalf("Go leaves ok false")
 			}
-			onRegistry(running, run, nil, "Done", done).Verify(t, "")
-			onRegistry(freshRegistry, run, nil, "Done", done).ExpectViolation(t, "", "Done")
+			onRegistry(running, run, nil, "Done", done).Verify(t)
+			onRegistry(freshRegistry, run, nil, "Done", done).ExpectViolation(t, "Done")
 		})
 	}
 }
@@ -259,16 +259,16 @@ func TestPointersTheCheckCannotTellApartAreNotCompared(t *testing.T) {
 	differ := func(run func(*patterns)) go2tla.Scenario[*patterns] {
 		return scenariotest.One(freshPatterns, run, "Differ", func(p *patterns) bool { return !go2tla.Done("a") || !p.ok })
 	}
-	differ((*patterns).samePattern).Verify(t, "")
-	differ((*patterns).samePatternControl).ExpectViolation(t, "", "Differ")
-	err := scenariotest.One(freshPatterns, (*patterns).idle, "Same", samePatterns).Check(context.Background(), "")
+	differ((*patterns).samePattern).Verify(t)
+	differ((*patterns).samePatternControl).ExpectViolation(t, "Differ")
+	err := scenariotest.One(freshPatterns, (*patterns).idle, "Same", samePatterns).Check(context.Background())
 	if want := "a rule compares *regexp.Regexp with nil only"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("want %q, got: %v", want, err)
 	}
 	scenariotest.Verify(t, freshPatterns, (*patterns).stored, "Stored", storedPattern)
 	scenariotest.Breaks(t, freshPatterns, (*patterns).idle, "Stored", storedPattern)
-	onRegistry(freshRegistry, (*registry).same, nil, "Done", done).Verify(t, "")
-	onRegistry(freshRegistry, (*registry).other, nil, "Done", done).ExpectViolation(t, "", "Done")
+	onRegistry(freshRegistry, (*registry).same, nil, "Done", done).Verify(t)
+	onRegistry(freshRegistry, (*registry).other, nil, "Done", done).ExpectViolation(t, "Done")
 }
 
 func samePatterns(p *patterns) bool  { return p.first == p.first }
@@ -294,15 +294,15 @@ func TestAPointerToAnAtomicIsShared(t *testing.T) {
 			t.Fatalf("Go has %d winners, and the fixture is written for 1", d.winners)
 		}
 	}
-	onDesk((*desk).take, (*desk).take, "One", oneOnDesk).Verify(t, "")
-	onDesk((*desk).takeLoadStore, (*desk).takeLoadStore, "One", oneOnDesk).ExpectViolation(t, "", "One")
-	onDesk((*desk).count, (*desk).count, "One", oneOnDesk).Verify(t, "")
-	onDesk((*desk).countLoadStore, (*desk).countLoadStore, "One", oneOnDesk).ExpectViolation(t, "", "One")
+	onDesk((*desk).take, (*desk).take, "One", oneOnDesk).Verify(t)
+	onDesk((*desk).takeLoadStore, (*desk).takeLoadStore, "One", oneOnDesk).ExpectViolation(t, "One")
+	onDesk((*desk).count, (*desk).count, "One", oneOnDesk).Verify(t)
+	onDesk((*desk).countLoadStore, (*desk).countLoadStore, "One", oneOnDesk).ExpectViolation(t, "One")
 }
 
 // A method called on a nil pointer to an atomic stops the program.
 func TestANilPointerToAnAtomicStopsTheProgram(t *testing.T) {
-	scenariotest.PanicContaining(t, onDesk((*desk).takeNil, (*desk).take, "Any", func(d *desk) bool { return true }), "",
+	scenariotest.PanicContaining(t, onDesk((*desk).takeNil, (*desk).take, "Any", func(d *desk) bool { return true }),
 		"panic: runtime error: invalid memory address or nil pointer dereference")
 }
 
@@ -317,10 +317,10 @@ func TestAnAtomicThroughAPointerInARuleAndALiteral(t *testing.T) {
 	if d.counted.Load() != 2 || d.winners != 2 {
 		t.Fatalf("Go gives %d, %d", d.counted.Load(), d.winners)
 	}
-	onDesk((*desk).count, (*desk).count, "Two", countedTwo).Verify(t, "")
-	onDesk((*desk).count, (*desk).count, "One", countedOne).ExpectViolation(t, "", "One")
-	onDesk((*desk).takeFlag, (*desk).takeFlag, "One", oneOnDesk).Verify(t, "")
-	onDesk((*desk).takeFlag, (*desk).takeFlag, "None", noneOnDesk).ExpectViolation(t, "", "None")
+	onDesk((*desk).count, (*desk).count, "Two", countedTwo).Verify(t)
+	onDesk((*desk).count, (*desk).count, "One", countedOne).ExpectViolation(t, "One")
+	onDesk((*desk).takeFlag, (*desk).takeFlag, "One", oneOnDesk).Verify(t)
+	onDesk((*desk).takeFlag, (*desk).takeFlag, "None", noneOnDesk).ExpectViolation(t, "None")
 }
 
 func countedTwo(d *desk) bool {

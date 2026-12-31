@@ -86,9 +86,9 @@ func TestAContractReadsAKeptFieldFromItsCell(t *testing.T) {
 	field := go2tla.Scenario[*Keeper]{Setup: NewKeeper, Actors: map[string]func(*Keeper){"a": (*Keeper).Field}}
 	for _, read := range []string{`goHeap[goRoot]["Box"]["N"]`, `goHeap[goRoot].Box.N`, "goHeap[goRoot][ \"Box\" ]\n  [\"N\"]"} {
 		stale := scenariotest.Contract(t, "Stale", "EXTENDS GoData, Integers\nStale == GoDone(\"a\") => "+read+" = 0\n", "INVARIANT Stale")
-		err := field.Check(t.Context(), stale)
+		err := scenariotest.WithContract(field, stale).Check(t.Context())
 		if errors.Is(err, go2tla.ErrNoChecker) {
-			field.Verify(t, stale)
+			scenariotest.WithContract(field, stale).Verify(t)
 		}
 		// The checker says so in its words for a function, or a record.
 		if err == nil || !strings.Contains(err.Error(), `to argument "N", which is not in the domain of the function`) && !strings.Contains(err.Error(), "nonexistent field 'N'") {
@@ -100,10 +100,10 @@ func TestAContractReadsAKeptFieldFromItsCell(t *testing.T) {
 		"Dot":      `goHeap[goRoot \o "/Box.N"].v`,
 		"Pointer":  `goHeap[goHeap[goRoot]["P"]]["v"]`,
 	} {
-		field.Verify(t, scenariotest.Contract(t, name, "EXTENDS GoData, Integers, Sequences\n"+name+" == GoDone(\"a\") => "+read+" = 5\n", "INVARIANT "+name))
-		field.ExpectViolation(t, scenariotest.Contract(t, name+"Zero", "EXTENDS GoData, Integers, Sequences\n"+name+"Zero == GoDone(\"a\") => "+read+" = 0\n", "INVARIANT "+name+"Zero"), name+"Zero")
+		scenariotest.WithContract(field, scenariotest.Contract(t, name, "EXTENDS GoData, Integers, Sequences\n"+name+" == GoDone(\"a\") => "+read+" = 5\n", "INVARIANT "+name)).Verify(t)
+		scenariotest.WithContract(field, scenariotest.Contract(t, name+"Zero", "EXTENDS GoData, Integers, Sequences\n"+name+"Zero == GoDone(\"a\") => "+read+" = 0\n", "INVARIANT "+name+"Zero")).ExpectViolation(t, name+"Zero")
 	}
 	// Go's A is {B: 22, C: ""}, but its record leaves B out.
 	table := go2tla.Scenario[*Keeper]{Setup: NewKeeper, Actors: map[string]func(*Keeper){"a": (*Keeper).Table}}
-	table.ExpectViolation(t, scenariotest.Contract(t, "Whole", "EXTENDS GoData, Integers\nWhole == GoDone(\"a\") => goHeap[goRoot][\"Box\"][\"A\"] = [B |-> 22, C |-> \"\"]\n", "INVARIANT Whole"), "Whole")
+	scenariotest.WithContract(table, scenariotest.Contract(t, "Whole", "EXTENDS GoData, Integers\nWhole == GoDone(\"a\") => goHeap[goRoot][\"Box\"][\"A\"] = [B |-> 22, C |-> \"\"]\n", "INVARIANT Whole")).ExpectViolation(t, "Whole")
 }

@@ -37,15 +37,15 @@ func TestAContractReadsTheTypeAnInterfaceHolds(t *testing.T) {
 	rule := func(want string) string {
 		return scenariotest.Contract(t, "Held", "EXTENDS GoData\nHeld == GoDone(\"A\") => GoTypeOf(goHeap[goRoot][\"err\"]) = \""+want+"\"\n", "INVARIANT Held")
 	}
-	scenariotest.Actor(fresh, (*box).samePointer).Verify(t, rule(name))
-	scenariotest.Actor(fresh, (*box).samePointer).ExpectViolation(t, rule("*interfaces.other"), "Held")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), rule(name)).Verify(t)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), rule("*interfaces.other")).ExpectViolation(t, "Held")
 	// The whole value, as the reference writes it.
 	whole := func(want string) string {
 		return scenariotest.Contract(t, "Whole", "EXTENDS GoData\nWhole == GoDone(\"A\") => goHeap[goRoot][\"err\"] = "+want+"\n", "INVARIANT Whole")
 	}
-	scenariotest.Actor(fresh, (*box).samePointer).Verify(t, whole(`<<"*interfaces.fault", "fault@interfaces.go:50#A.1">>`))
-	scenariotest.Actor(fresh, (*box).samePointer).ExpectViolation(t, whole(`<<"*interfaces.fault", "fault@interfaces.go:59#A.1">>`), "Whole")
-	scenariotest.Actor(fresh, (*box).nilErrorControl).Verify(t, whole(`<<"", "">>`))
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), whole(`<<"*interfaces.fault", "fault@interfaces.go:50#A.1">>`)).Verify(t)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), whole(`<<"*interfaces.fault", "fault@interfaces.go:59#A.1">>`)).ExpectViolation(t, "Whole")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).nilErrorControl), whole(`<<"", "">>`)).Verify(t)
 }
 
 // Comparing two interfaces that hold values Go cannot compare stops the
@@ -58,7 +58,7 @@ func TestComparingInterfacesThatHoldASliceStopsTheProgram(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			want := scenariotest.GoPanic(t, fresh(), run) + " at interfaces.go:"
-			scenariotest.PanicWithPrefix(t, scenariotest.Actor(fresh, run), scenariotest.Stored(t, 0), want)
+			scenariotest.PanicWithPrefix(t, scenariotest.WithContract(scenariotest.Actor(fresh, run), scenariotest.Stored(t, 0)), want)
 		})
 	}
 }
@@ -73,8 +73,8 @@ func TestATypeIsNamedAsGoPrintsIt(t *testing.T) {
 			rule := func(want string) string {
 				return scenariotest.Contract(t, "Named", "EXTENDS GoData\nNamed == GoDone(\"A\") => GoTypeOf(goHeap[goRoot][\"kept\"]) = \""+want+"\"\n", "INVARIANT Named")
 			}
-			scenariotest.Actor(fresh, run).Verify(t, rule(name))
-			scenariotest.Actor(fresh, run).ExpectViolation(t, rule(name+"x"), "Named")
+			scenariotest.WithContract(scenariotest.Actor(fresh, run), rule(name)).Verify(t)
+			scenariotest.WithContract(scenariotest.Actor(fresh, run), rule(name+"x")).ExpectViolation(t, "Named")
 		})
 	}
 }
@@ -89,23 +89,23 @@ func TestAStructThatHoldsAnInterfaceInAnInterface(t *testing.T) {
 		if want != 42 {
 			t.Fatalf("Go stores %d, and the fixture is written to store 42", want)
 		}
-		scenariotest.Actor(fresh, run).Verify(t, scenariotest.Stored(t, 42))
-		scenariotest.Actor(fresh, run).ExpectViolation(t, scenariotest.Stored(t, 41), "Stored")
+		scenariotest.WithContract(scenariotest.Actor(fresh, run), scenariotest.Stored(t, 42)).Verify(t)
+		scenariotest.WithContract(scenariotest.Actor(fresh, run), scenariotest.Stored(t, 41)).ExpectViolation(t, "Stored")
 	}
 	want := scenariotest.GoPanic(t, fresh(), (*box).boxedSlicesCompared) + " at interfaces.go:"
-	scenariotest.PanicWithPrefix(t, scenariotest.Actor(fresh, (*box).boxedSlicesCompared), scenariotest.Stored(t, 0), want)
+	scenariotest.PanicWithPrefix(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).boxedSlicesCompared), scenariotest.Stored(t, 0)), want)
 }
 
 // Two structs in interfaces whose fields hold errors another package
 // returned compare errors whose identity the check does not know, which
 // ends the check.
 func TestStructsThatHoldOutsideErrorsEndTheCheck(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, (*box).boxedErrorsCompared), scenariotest.Contract(t, "Holds", "EXTENDS GoData\nHolds == TRUE\n", "INVARIANT Holds"),
+	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).boxedErrorsCompared), scenariotest.Contract(t, "Holds", "EXTENDS GoData\nHolds == TRUE\n", "INVARIANT Holds")),
 		"compares structs in interfaces whose fields hold an error")
 	// Where a field before the errors differs, Go stops there, and so does
 	// the check.
-	scenariotest.Actor(fresh, (*box).boxedErrorsDiffer).Verify(t, scenariotest.Stored(t, 42))
-	scenariotest.Actor(fresh, (*box).boxedErrorsDiffer).ExpectViolation(t, scenariotest.Stored(t, 41), "Stored")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).boxedErrorsDiffer), scenariotest.Stored(t, 42)).Verify(t)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).boxedErrorsDiffer), scenariotest.Stored(t, 41)).ExpectViolation(t, "Stored")
 }
 
 // A type that is not a named type, a pointer to one, a basic type, a struct
@@ -127,7 +127,7 @@ func TestWhatAnInterfaceDoesNotHoldIsRefused(t *testing.T) {
 	if b.out != 42 {
 		t.Fatalf("Go stores %d, and the fixture is written to store 42", b.out)
 	}
-	scenariotest.Actor(fresh, (*box).fieldsCompared).Verify(t, scenariotest.Stored(t, 42))
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).fieldsCompared), scenariotest.Stored(t, 42)).Verify(t)
 }
 
 // A function value is not put in an interface. A function value in a field
@@ -144,8 +144,8 @@ func TestAFunctionValueInAnInterfaceIsRefused(t *testing.T) {
 // methods. The fixtures of internal/scenarios/ifaceasserts hold the
 // controls.
 func TestATypeAssertionToAnInterfaceIsRead(t *testing.T) {
-	scenariotest.Actor(fresh, (*box).assertedInterface).Verify(t, scenariotest.Stored(t, 42))
-	scenariotest.Actor(fresh, (*box).assertedInterface).ExpectViolation(t, scenariotest.Stored(t, 0), "Stored")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).assertedInterface), scenariotest.Stored(t, 42)).Verify(t)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).assertedInterface), scenariotest.Stored(t, 0)).ExpectViolation(t, "Stored")
 }
 
 // A type assertion with one result is refused.

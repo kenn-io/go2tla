@@ -81,7 +81,7 @@ func TestWhatStopsAGoProgramStopsTheModel(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			want := scenariotest.GoPanic(t, fresh(), test.run) + " at " + test.at
-			failure := scenariotest.Panic(t, scenariotest.Actor(fresh, test.run), scenariotest.Stored(t, 42))
+			failure := scenariotest.Panic(t, scenariotest.WithContract(scenariotest.Actor(fresh, test.run), scenariotest.Stored(t, 42)))
 			if got := failure.State["fatal error"]; got != want {
 				t.Errorf("fatal error %q, want %q", got, want)
 			}
@@ -112,7 +112,7 @@ func TestAnIntegerOutOfRangeEndsTheCheckUnfinished(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			// Go runs the function to its end: the value wrapped around.
 			scenariotest.Run(t, fresh, test.run)
-			stopped := scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, test.run), scenariotest.Stored(t, 42),
+			stopped := scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, test.run), scenariotest.Stored(t, 42)),
 				test.want...)
 			if !strings.Contains(stopped.Error(), "Nothing was proven") {
 				t.Errorf("the error does not say that nothing was proven: %v", stopped)
@@ -128,9 +128,9 @@ func TestGoObjectsListsWhatWasMade(t *testing.T) {
 			"EXTENDS GoData, FiniteSets\nMade == GoDone(\"A\") => Cardinality(GoObjects(\"node\")) = "+n+"\n", "INVARIANT Made")
 	}
 	// twoObjects makes two nodes at one place, and its control makes one.
-	scenariotest.Actor(fresh, (*box).twoObjects).Verify(t, made("2"))
-	scenariotest.Actor(fresh, (*box).twoObjectsControl).ExpectViolation(t, made("2"), "Made")
-	scenariotest.Actor(fresh, (*box).twoObjectsControl).Verify(t, made("1"))
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).twoObjects), made("2")).Verify(t)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).twoObjectsControl), made("2")).ExpectViolation(t, "Made")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).twoObjectsControl), made("1")).Verify(t)
 }
 
 // A statement that reads a place and writes it evaluates the place once. An
@@ -138,8 +138,8 @@ func TestGoObjectsListsWhatWasMade(t *testing.T) {
 func TestAPlaceReadAndWrittenIsEvaluatedOnce(t *testing.T) {
 	one := scenariotest.Contract(t, "One",
 		"EXTENDS GoData, FiniteSets\nOne == GoDone(\"A\") => Cardinality(GoObjects(\"node\")) = 1\n", "INVARIANT One")
-	scenariotest.Actor(fresh, (*box).incrementsANewObject).Verify(t, one)
-	scenariotest.Actor(fresh, (*box).addsToANewObject).Verify(t, one)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).incrementsANewObject), one).Verify(t)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).addsToANewObject), one).Verify(t)
 	// Control: a function that makes two fails the rule.
-	scenariotest.Actor(fresh, (*box).twoObjects).ExpectViolation(t, one, "One")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).twoObjects), one).ExpectViolation(t, "One")
 }

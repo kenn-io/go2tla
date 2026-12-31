@@ -105,8 +105,8 @@ func TestAQueryReadsASliceOfAFieldsArray(t *testing.T) {
 	if l.reserved != 1 || l.conflict != 1 || m.reserved != 2 || m.conflict != 0 {
 		t.Fatalf("Go grants %d and refuses %d, and with the array both hold %d and %d", l.reserved, l.conflict, m.reserved, m.conflict)
 	}
-	check(map[string]func(*ledger){"first": (*ledger).first, "second": (*ledger).second}, "OneOwner", oneOwner).Verify(t, "")
-	check(map[string]func(*ledger){"first": (*ledger).firstOther, "second": (*ledger).secondOther}, "OneOwner", oneOwner).ExpectViolation(t, "", "OneOwner")
+	check(map[string]func(*ledger){"first": (*ledger).first, "second": (*ledger).second}, "OneOwner", oneOwner).Verify(t)
+	check(map[string]func(*ledger){"first": (*ledger).firstOther, "second": (*ledger).secondOther}, "OneOwner", oneOwner).ExpectViolation(t, "OneOwner")
 }
 
 func stamped(l *ledger) bool  { return !go2tla.Done("a") || l.seen == 7 }
@@ -144,13 +144,13 @@ func stayed(l *ledger) bool  { return !go2tla.Done("a") || l.seen == 0 }
 // array: the byte read is one the policy makes up, so it is not always the
 // zero the array started with.
 func TestAFillThroughTheSliceReachesTheField(t *testing.T) {
-	one((*ledger).filled, "Sampled", sampled).Verify(t, "")
-	one((*ledger).filled, "Stayed", stayed).ExpectViolation(t, "", "Stayed")
+	one((*ledger).filled, "Sampled", sampled).Verify(t)
+	one((*ledger).filled, "Stayed", stayed).ExpectViolation(t, "Stayed")
 }
 
 // A slice of the array behind a nil pointer stops the program, as in Go.
 func TestASliceOfANilPointerStops(t *testing.T) {
-	scenariotest.Panic(t, one((*ledger).absent, "Any", func(l *ledger) bool { return true }), "",
+	scenariotest.Panic(t, one((*ledger).absent, "Any", func(l *ledger) bool { return true }),
 		"invalid memory address or nil pointer dereference")
 }
 

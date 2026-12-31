@@ -237,36 +237,36 @@ func scenario(actors map[string]func(*box)) go2tla.Scenario[*box] {
 }
 
 func TestViolated(t *testing.T) {
-	scenario(map[string]func(*box){"A": (*box).add}).Verify(t, "")
+	scenario(map[string]func(*box){"A": (*box).add}).Verify(t)
 }
 
 func TestDeadlock(t *testing.T) {
-	scenario(map[string]func(*box){"A": (*box).forward, "B": (*box).backward}).Verify(t, "")
+	scenario(map[string]func(*box){"A": (*box).forward, "B": (*box).backward}).Verify(t)
 }
 
 func TestStopped(t *testing.T) {
-	scenario(map[string]func(*box){"A": (*box).twice}).Verify(t, "")
+	scenario(map[string]func(*box){"A": (*box).twice}).Verify(t)
 }
 
 func TestControlPasses(t *testing.T) {
-	scenario(map[string]func(*box){"A": (*box).forward}).ExpectViolation(t, "", "Zero")
+	scenario(map[string]func(*box){"A": (*box).forward}).ExpectViolation(t, "Zero")
 }
 
 func TestRefused(t *testing.T) {
-	scenario(map[string]func(*box){"A": (*box).reversed}).Verify(t, "")
+	scenario(map[string]func(*box){"A": (*box).reversed}).Verify(t)
 }
 
 func TestRefusedVariadic(t *testing.T) {
-	scenario(map[string]func(*box){"A": (*box).replaced}).Verify(t, "")
+	scenario(map[string]func(*box){"A": (*box).replaced}).Verify(t)
 }
 
 func TestStates(t *testing.T) {
 	check := scenario(map[string]func(*box){"A": (*box).forever})
 	check.Rules = map[string]func(*box) bool{"Any": func(b *box) bool { return b.n >= 0 }}
-	check.Verify(t, "")
+	check.Verify(t)
 }
 
 func TestInstructions(t *testing.T) {
-	scenario(map[string]func(*box){"A": (*box).long}).Verify(t, "")
+	scenario(map[string]func(*box){"A": (*box).long}).Verify(t)
 }
 `

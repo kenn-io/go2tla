@@ -61,7 +61,7 @@ func TestWithdraw(t *testing.T) {
 		Rules: map[string]func(*account) bool{
 			"NeverOverdrawn": func(a *account) bool { return a.balance >= 0 },
 		},
-	}.Verify(t, "")
+	}.Verify(t)
 }
 
 func TestWithdrawControl(t *testing.T) {
@@ -74,7 +74,7 @@ func TestWithdrawControl(t *testing.T) {
 		Rules: map[string]func(*account) bool{
 			"NeverOverdrawn": func(a *account) bool { return a.balance >= 0 },
 		},
-	}.ExpectViolation(t, "", "NeverOverdrawn")
+	}.ExpectViolation(t, "NeverOverdrawn")
 	t.Log(v)
 }
 ```
@@ -111,7 +111,7 @@ Requires Go 1.27.5 or later.
     go get go.kenn.io/go2tla
     ```
 
-2. Write a `Scenario` in a `*_test.go` file inside the package under test (not an external `_test` package), with `Setup`, `Actors`, `Rules`, and a control calling `ExpectViolation`. When your rules are in Go, pass `""` as the contract.
+2. Write a `Scenario` in a `*_test.go` file inside the package under test (not an external `_test` package), with `Setup`, `Actors`, `Rules`, and a control calling `ExpectViolation`.
 
 3. Run `go test`.
 

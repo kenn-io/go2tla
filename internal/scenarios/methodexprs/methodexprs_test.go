@@ -43,8 +43,8 @@ func TestAMethodExpressionRunsTheMethod(t *testing.T) {
 		"kept in a local": {fresh, fresh, (*box).throughLocal, (*box).throughLocalRacy},
 	} {
 		t.Run(name, func(t *testing.T) {
-			both(test.setup, test.run).Verify(t, "")
-			both(test.control, test.racy).ExpectViolation(t, "", "Two")
+			both(test.setup, test.run).Verify(t)
+			both(test.control, test.racy).ExpectViolation(t, "Two")
 		})
 	}
 }
@@ -88,7 +88,7 @@ func TestAnOutsideMethodExpressionFollowsThePolicy(t *testing.T) {
 	scenariotest.Breaks(t, withApply, (*box).valid, "Never", never)
 	stubbed := scenariotest.One(withApply, (*box).valid, "Never", never)
 	stubbed.Stubs = map[string]any{"netip.Addr.IsValid": func(netip.Addr) bool { return false }}
-	stubbed.Verify(t, "")
+	stubbed.Verify(t)
 }
 
 // A method expression kept as a value is refused, naming it, where the

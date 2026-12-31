@@ -72,8 +72,8 @@ func TestACopyGivenToACallThatReads(t *testing.T) {
 // callers that count under it both count, and two that read before they
 // lock lose one.
 func TestAnElementUnderALock(t *testing.T) {
-	scenariotest.Pair(fresh, (*box).bump, "Both", both).Verify(t, "")
-	scenariotest.Pair(fresh, (*box).bumpRacy, "Both", both).ExpectViolation(t, "", "Both")
+	scenariotest.Pair(fresh, (*box).bump, "Both", both).Verify(t)
+	scenariotest.Pair(fresh, (*box).bumpRacy, "Both", both).ExpectViolation(t, "Both")
 }
 
 // An index or a slice past the end stops the program with Go's message.
@@ -85,7 +85,7 @@ func TestPastTheEndStops(t *testing.T) {
 		{(*box).outOfRange, "index out of range [5] with length 4"},
 		{(*box).sliceOutOfRange, "slice bounds out of range [:5] with length 4"},
 	} {
-		scenariotest.Panic(t, scenariotest.One(fresh, test.run, "Any", func(b *box) bool { return true }), "", test.want)
+		scenariotest.Panic(t, scenariotest.One(fresh, test.run, "Any", func(b *box) bool { return true }), test.want)
 	}
 }
 

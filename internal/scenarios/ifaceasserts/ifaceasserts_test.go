@@ -15,8 +15,8 @@ func checkStored(t *testing.T, rows []scenariotest.StoreCase[*box]) {
 				t.Fatalf("the control stores %d in Go, as the run does", want)
 			}
 			contract := scenariotest.Stored(t, want)
-			scenariotest.Actor(fresh, r.Run).Verify(t, contract)
-			scenariotest.Actor(fresh, r.Control).ExpectViolation(t, contract, "Stored")
+			scenariotest.WithContract(scenariotest.Actor(fresh, r.Run), contract).Verify(t)
+			scenariotest.WithContract(scenariotest.Actor(fresh, r.Control), contract).ExpectViolation(t, "Stored")
 		})
 	}
 }
@@ -62,10 +62,10 @@ func TestATypeSwitchCaseOfAnInterfaceType(t *testing.T) {
 // not know, so asking it for a method ends the check, as asking it for a
 // type does. Every error is an error, so asking for that does not.
 func TestAnOutsideValueEndsTheCheckUnlessEveryValueAnswers(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, (*box).outside), scenariotest.Stored(t, 0),
+	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).outside), scenariotest.Stored(t, 0)),
 		"this type assertion asks whether a value of another package has the methods of interface{Unwrap() error}, and the check does not know its type")
-	scenariotest.Actor(fresh, (*box).outsideError).Verify(t, scenariotest.Stored(t, 13))
-	scenariotest.Actor(fresh, (*box).outsideError).ExpectViolation(t, scenariotest.Stored(t, 0), "Stored")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).outsideError), scenariotest.Stored(t, 13)).Verify(t)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).outsideError), scenariotest.Stored(t, 0)).ExpectViolation(t, "Stored")
 }
 
 // fmt.Errorf's error with no %w has no Unwrap method in Go, and one with a
@@ -75,7 +75,7 @@ func TestAnErrorfWithNothingWrappedEndsTheCheck(t *testing.T) {
 	if got := scenariotest.Run(t, fresh, (*box).printed).out; got != 5 {
 		t.Fatalf("Go stores %d", got)
 	}
-	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, (*box).printed), scenariotest.Stored(t, 5),
+	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).printed), scenariotest.Stored(t, 5)),
 		"whether an error fmt.Errorf made with no %w, or with a nil one, has the methods of interface{Unwrap() error}")
 }
 
@@ -85,7 +85,7 @@ func TestUnwrapOfAJoinEndsTheCheck(t *testing.T) {
 	if got := scenariotest.Run(t, fresh, (*box).unwrapJoined).out; got != 2 {
 		t.Fatalf("Go stores %d", got)
 	}
-	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, (*box).unwrapJoined), scenariotest.Stored(t, 2),
+	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).unwrapJoined), scenariotest.Stored(t, 2)),
 		"is called on an error errors.New, fmt.Errorf or errors.Join made, which the check does not run")
 }
 
@@ -97,6 +97,6 @@ func TestAStubStandsInForUnwrapOfAJoin(t *testing.T) {
 	}
 	stubbed := scenariotest.Actor(fresh, (*box).stubbedJoin)
 	stubbed.Stubs = map[string]any{"causes.Unwrap": func(c causes) []error { return []error{nil, nil} }}
-	stubbed.Verify(t, scenariotest.Stored(t, 2))
-	stubbed.ExpectViolation(t, scenariotest.Stored(t, 3), "Stored")
+	scenariotest.WithContract(stubbed, scenariotest.Stored(t, 2)).Verify(t)
+	scenariotest.WithContract(stubbed, scenariotest.Stored(t, 3)).ExpectViolation(t, "Stored")
 }

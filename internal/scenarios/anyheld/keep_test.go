@@ -35,7 +35,7 @@ func TestAResultThatKeepsWhatItsFunctionWasGivenStops(t *testing.T) {
 			if n := count(form.setup, form.run); n != 1 {
 				t.Fatalf("Go runs the method %d times", n)
 			}
-			scenariotest.UnfinishedBecause(t, scenariotest.One(form.setup, form.run, "Never", never), "",
+			scenariotest.UnfinishedBecause(t, scenariotest.One(form.setup, form.run, "Never", never),
 				", "+form.given+" holds a value another package of the module made, which may keep a pointer it was given. fmt.Sprint may run a method that writes through it",
 				"Give the function that made it a stub, or call fmt.Sprint from a function of the package with fixed parameters and give that function a stub")
 		})
@@ -62,7 +62,7 @@ func TestAResultThatKeepsItWhereTheCheckMakesNothingUpStops(t *testing.T) {
 				t.Fatalf("Go runs the method %d times", n)
 			}
 			want := form.callee + " may keep a pointer it was given in " + form.where + ", which the check does not make up, and a library may run a method that writes through it. Give " + form.callee + " a stub, at keep.go:"
-			scenariotest.UnfinishedBecause(t, scenariotest.One(reading, form.run, "Never", never), "", want)
+			scenariotest.UnfinishedBecause(t, scenariotest.One(reading, form.run, "Never", never), want)
 		})
 	}
 	// Where no library is given an interface, none runs a method.

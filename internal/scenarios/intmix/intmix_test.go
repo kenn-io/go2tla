@@ -63,7 +63,7 @@ func inGo(p program) (holds bool, panicked any) {
 func check(t *testing.T, p program, rule func(*state) bool) (verdict, why string) {
 	err := go2tla.Scenario[*state]{
 		Setup: fresh, Actors: map[string]func(*state){"a": p.run}, Rules: map[string]func(*state) bool{"Rule": rule},
-	}.Check(t.Context(), "")
+	}.Check(t.Context())
 	if v, ok := errors.AsType[*go2tla.Violation](err); ok {
 		if v.Status == "panic" {
 			return "panic", ""
@@ -96,7 +96,7 @@ func TestTheModelComputesWithIntegersAsGoDoes(t *testing.T) {
 	// The check comes first, so the test skips or fails where there is none.
 	go2tla.Scenario[*state]{
 		Setup: fresh, Actors: map[string]func(*state){"a": func(b *state) { b.ok = true }}, Rules: map[string]func(*state) bool{"Rule": always},
-	}.Verify(t, "")
+	}.Verify(t)
 	var mu sync.Mutex
 	verdicts, reasons := map[string]int{}, map[string]int{}
 	t.Run("programs", func(t *testing.T) {

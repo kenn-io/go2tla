@@ -117,7 +117,7 @@ func check(t *testing.T, p program, rule func(*state) bool) (verdict, message st
 	if p.stubs {
 		scenario.Stubs = stubs
 	}
-	err := scenario.Check(t.Context(), "")
+	err := scenario.Check(t.Context())
 	switch {
 	case err == nil:
 		return "pass", ""
@@ -143,7 +143,7 @@ type result struct {
 func needChecker(t *testing.T) {
 	go2tla.Scenario[*state]{
 		Setup: fresh, Actors: map[string]func(*state){"a": idle}, Rules: map[string]func(*state) bool{"Rule": func(b *state) bool { return b.ok }},
-	}.Verify(t, "")
+	}.Verify(t)
 }
 
 func TestNoCheckPassesWhereGoFails(t *testing.T) {

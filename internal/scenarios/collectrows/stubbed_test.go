@@ -56,8 +56,8 @@ func TestAStubForARowFunctionIsRefused(t *testing.T) {
 			}
 		})
 	}
-	stubbed((*database).listNames, nil).Verify(t, "")
-	stubbed((*database).listOwnerships, nil).Verify(t, "")
+	stubbed((*database).listNames, nil).Verify(t)
+	stubbed((*database).listOwnerships, nil).Verify(t)
 }
 
 // A function the check does not run on each row is refused: a variable that
@@ -81,9 +81,9 @@ func TestARowFunctionTheCheckDoesNotRun(t *testing.T) {
 // gives. The check then reads no call of pgx.CollectRows, so a stub for
 // pgx.RowTo in the same map, as one other scenarios share, is kept.
 func TestAStubForTheFunctionThatCollects(t *testing.T) {
-	stubbed((*database).listNames, map[string]any{"ownerNamesTx": noNames, "pgx.RowTo": noName}).ExpectViolation(t, "", "NoError")
-	stubbed((*database).listHeld, map[string]any{"heldNamesTx": noNames}).ExpectViolation(t, "", "NoError")
-	stubbed((*database).listNamed, map[string]any{"namedOwnershipsTx": noOwnerships, "scanOwnership": noOwnership}).ExpectViolation(t, "", "NoError")
+	stubbed((*database).listNames, map[string]any{"ownerNamesTx": noNames, "pgx.RowTo": noName}).ExpectViolation(t, "NoError")
+	stubbed((*database).listHeld, map[string]any{"heldNamesTx": noNames}).ExpectViolation(t, "NoError")
+	stubbed((*database).listNamed, map[string]any{"namedOwnershipsTx": noOwnerships, "scanOwnership": noOwnership}).ExpectViolation(t, "NoError")
 }
 
 // The check runs an actor itself, so a stub for an actor that makes the call
@@ -94,5 +94,5 @@ func TestAnActorThatCollects(t *testing.T) {
 	if want := "make this call in a function of the package that an actor or Setup calls, and give that function a stub"; err == nil || !strings.HasSuffix(err.Error(), want) {
 		t.Errorf("want %q, got: %v", want, err)
 	}
-	stubbed((*database).listByNameApart, map[string]any{"database.ownersByName": noOwners}).ExpectViolation(t, "", "NoError")
+	stubbed((*database).listByNameApart, map[string]any{"database.ownersByName": noOwners}).ExpectViolation(t, "NoError")
 }

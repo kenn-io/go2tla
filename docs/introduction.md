@@ -105,7 +105,7 @@ func TestNoSplitBrain(t *testing.T) {
 			"c": func(e *election) { newCandidate("c", e).campaign() },
 		},
 		Rules: rules,
-	}.Verify(t, "")
+	}.Verify(t)
 }
 ```
 
@@ -114,11 +114,11 @@ Here's what each piece does:
 - `Setup` builds the shared `*election` each run starts from (`newElection`).
 - `Actors` are the concurrent callers (`a`, `b`, and `c`), each running your real Go code.
 - `Rules` are named Go functions (`NoSplitBrain` and `SomeoneLeads`) that must return `true` in every state the checker reaches.
-- `Verify(t, "")` runs the check. The second argument is only for an optional contract file; leave it empty when your rules are in Go.
+- `Verify(t)` runs the check.
 - `go2tla.All[*candidate]()` returns every `*candidate` created so far in the run. The rules use it because `election` doesn't hold pointers back to the candidates, so `noSplitBrain` and `someoneLeads` need a way to inspect each candidate's `leading` and `term`.
 - `go2tla.Done("a")` is `true` once caller `a` has returned. Without `SomeoneLeads`, an election that nobody ever wins would still pass `NoSplitBrain`.
 
-To prove the check actually catches a bug, [`examples/leaderelection/election_test.go`](../examples/leaderelection/election_test.go) also defines a control: `campaignWithoutRecheck` calls `claimAnyway`, which drops the `if e.term != read` recheck while still locking `e.mu`. `TestSplitBrainWithoutRecheck` runs three callers on it, uses `ExpectViolation(t, "", "NoSplitBrain")` to require a failure on `NoSplitBrain`, and logs the returned trace with a small `logSteps` helper in the same file.
+To prove the check actually catches a bug, [`examples/leaderelection/election_test.go`](../examples/leaderelection/election_test.go) also defines a control: `campaignWithoutRecheck` calls `claimAnyway`, which drops the `if e.term != read` recheck while still locking `e.mu`. `TestSplitBrainWithoutRecheck` runs three callers on it, uses `ExpectViolation(t, "NoSplitBrain")` to require a failure on `NoSplitBrain`, and logs the returned trace with a small `logSteps` helper in the same file.
 
 ```go
 func (e *election) claimAnyway(next int, id string) {
@@ -149,7 +149,7 @@ func TestSplitBrainWithoutRecheck(t *testing.T) {
 			"c": func(e *election) { newCandidate("c", e).campaignWithoutRecheck() },
 		},
 		Rules: rules,
-	}.ExpectViolation(t, "", "NoSplitBrain")
+	}.ExpectViolation(t, "NoSplitBrain")
 	logSteps(t, failure)
 }
 ```

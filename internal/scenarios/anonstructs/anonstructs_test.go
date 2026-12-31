@@ -61,8 +61,8 @@ func TestAStructWithNoNameInAnInterface(t *testing.T) {
 	if !filled(e) || c.ok {
 		t.Fatalf("Go gives %q %v and %v", e.text, e.ok, c.ok)
 	}
-	enveloped((*envelope).fill).Verify(t, "")
-	enveloped((*envelope).fillControl).ExpectViolation(t, "", "Filled")
+	enveloped((*envelope).fill).Verify(t)
+	enveloped((*envelope).fillControl).ExpectViolation(t, "Filled")
 }
 
 func emptyNil(e *envelope) bool { return !e.done || e.ok && e.text == "*struct {}" }

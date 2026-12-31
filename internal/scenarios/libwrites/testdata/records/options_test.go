@@ -49,7 +49,7 @@ func eachTried(t *testing.T, cases map[string]tried) {
 				t.Fatal("Go did not change the value")
 			}
 			for _, follow := range modes {
-				if err := scenario(follow, gauging, test.writes, sameOf).Check(t.Context(), ""); err == nil {
+				if err := scenario(follow, gauging, test.writes, sameOf).Check(t.Context()); err == nil {
 					t.Fatalf("following %v: the check proved what Go does not do", follow)
 				}
 			}

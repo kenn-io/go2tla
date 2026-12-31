@@ -27,7 +27,7 @@ func TestNoLostUpdate(t *testing.T) {
 			"b": func(c *cell) { c.add(2) },
 		},
 		Rules: rules,
-	}.Verify(t, "")
+	}.Verify(t)
 }
 
 // addBlindly stores what it computed, whatever the value is now.
@@ -46,5 +46,5 @@ func TestAStoreWithoutTheCompareLosesAnUpdate(t *testing.T) {
 			"b": func(c *cell) { c.addBlindly(2) },
 		},
 		Rules: rules,
-	}.ExpectViolation(t, "", "NoLostUpdate")
+	}.ExpectViolation(t, "NoLostUpdate")
 }

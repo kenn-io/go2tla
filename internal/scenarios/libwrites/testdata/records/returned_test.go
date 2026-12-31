@@ -97,13 +97,13 @@ func TestAFunctionALibraryGaveMayWrite(t *testing.T) {
 				if name == "a function" {
 					asks = "call it from a function of the package, and give that function a stub"
 				}
-				if err := s.Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), asks) {
+				if err := s.Check(t.Context()); err == nil || !strings.Contains(err.Error(), asks) {
 					t.Fatalf("following %v: want a refusal that says %q, got %v", follow, asks, err)
 				}
 				s.Stubs = map[string]any{tc.name: tc.stub}
-				s.ExpectViolation(t, "", "Same")
+				s.ExpectViolation(t, "Same")
 				s.Rules = map[string]func(*loan) bool{"Same": changedLoan}
-				s.Verify(t, "")
+				s.Verify(t)
 			}
 		})
 	}
@@ -119,8 +119,8 @@ func TestAFunctionALibraryGaveMayWrite(t *testing.T) {
 		"new memory": func(l *loan) { set := dep.Setter(1); set(&dep.Row{}); l.same = l.row.N == 0 },
 	} {
 		t.Run(name, func(t *testing.T) {
-			scenario(false, lent, run, sameLoan).Verify(t, "")
-			scenario(false, lent, run, changedLoan).ExpectViolation(t, "", "Same")
+			scenario(false, lent, run, sameLoan).Verify(t)
+			scenario(false, lent, run, changedLoan).ExpectViolation(t, "Same")
 		})
 	}
 }
@@ -137,13 +137,13 @@ func TestAFunctionALibraryGaveThatIsNotHeld(t *testing.T) {
 	if run(l); !l.same {
 		t.Fatal("Go changed the value")
 	}
-	scenario(false, lent, run, sameLoan).Verify(t, "")
-	scenario(false, lent, run, changedLoan).ExpectViolation(t, "", "Same")
+	scenario(false, lent, run, sameLoan).Verify(t)
+	scenario(false, lent, run, changedLoan).ExpectViolation(t, "Same")
 	// So does a hook the scenario leaves nil, and not one that it sets.
 	hook := func(l *loan) { l.callHook(); l.same = l.row.N == 0 }
-	scenario(false, lent, hook, sameLoan).Verify(t, "")
-	scenario(false, lent, hook, changedLoan).ExpectViolation(t, "", "Same")
-	if err := scenario(false, hooked, hook, sameLoan).Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "dep.Setter") {
+	scenario(false, lent, hook, sameLoan).Verify(t)
+	scenario(false, lent, hook, changedLoan).ExpectViolation(t, "Same")
+	if err := scenario(false, hooked, hook, sameLoan).Check(t.Context()); err == nil || !strings.Contains(err.Error(), "dep.Setter") {
 		t.Fatalf("want the check to end at the hook, got %v", err)
 	}
 	// Where it may be the one held, the check ends there.
@@ -155,7 +155,7 @@ func TestAFunctionALibraryGaveThatIsNotHeld(t *testing.T) {
 		set(l.row)
 		l.same = l.row.N == 0
 	}
-	if err := scenario(false, lent, either, sameLoan).Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "dep.Setter") {
+	if err := scenario(false, lent, either, sameLoan).Check(t.Context()); err == nil || !strings.Contains(err.Error(), "dep.Setter") {
 		t.Fatalf("want the check to end at the call, got %v", err)
 	}
 }
@@ -190,13 +190,13 @@ func TestAStubThatCallsAMethodOfAValue(t *testing.T) {
 				t.Fatal("Go did not change the value")
 			}
 			s := scenario(false, lent, tc.run, sameLoan)
-			if err := s.Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "add a stub for it, \""+tc.name+"\"") {
+			if err := s.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "add a stub for it, \""+tc.name+"\"") {
 				t.Fatalf("want a refusal that asks for a stub of %s, got %v", tc.name, err)
 			}
 			s.Stubs = map[string]any{tc.name: tc.stub}
-			s.ExpectViolation(t, "", "Same")
+			s.ExpectViolation(t, "Same")
 			s.Rules = map[string]func(*loan) bool{"Same": changedLoan}
-			s.Verify(t, "")
+			s.Verify(t)
 		})
 	}
 }
@@ -238,8 +238,8 @@ func TestAValueMethodThroughAPointer(t *testing.T) {
 			if run(l); !l.same {
 				t.Fatal("Go gives another value")
 			}
-			scenario(false, lent, run, sameLoan).Verify(t, "")
-			scenario(false, lent, run, changedLoan).ExpectViolation(t, "", "Same")
+			scenario(false, lent, run, sameLoan).Verify(t)
+			scenario(false, lent, run, changedLoan).ExpectViolation(t, "Same")
 		})
 	}
 }

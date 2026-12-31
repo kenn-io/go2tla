@@ -32,6 +32,13 @@ func Contract(t testing.TB, module, body string, config ...string) string {
 	return path
 }
 
+// WithContract gives a check its rules in the contract at path, for a check
+// that a function builds and several contracts read.
+func WithContract[T any](check go2tla.Scenario[T], path string) go2tla.Scenario[T] {
+	check.Contract = path
+	return check
+}
+
 // StepWith returns the index of the first step, at or after from, that
 // holds every part. It fails the test when no step does.
 func StepWith(t testing.TB, steps []string, from int, parts ...string) int {
@@ -53,11 +60,11 @@ next:
 // next step, and returns that counterexample. Without the checker it skips
 // or fails the test as ExpectViolation does.
 func Deadlock(t testing.TB, check interface {
-	ExpectViolation(t testing.TB, contract, name string, opts ...go2tla.Option) *go2tla.Violation
-}, contract string) *go2tla.Violation {
+	ExpectViolation(t testing.TB, name string, opts ...go2tla.Option) *go2tla.Violation
+}) *go2tla.Violation {
 	t.Helper()
 	// A deadlock is the one counterexample that names no rule.
-	failure := check.ExpectViolation(t, contract, "")
+	failure := check.ExpectViolation(t, "")
 	if failure.Status != "deadlock" {
 		t.Fatalf("want a deadlock, got %v", failure)
 	}
@@ -66,8 +73,8 @@ func Deadlock(t testing.TB, check interface {
 
 // checked is a check whose result a test reads for itself.
 type checked interface {
-	Check(ctx context.Context, contract string, opts ...go2tla.Option) error
-	Verify(t testing.TB, contract string, opts ...go2tla.Option)
+	Check(ctx context.Context, opts ...go2tla.Option) error
+	Verify(t testing.TB, opts ...go2tla.Option)
 }
 
 // Panic requires a check to end with the program stopped, by a panic or by
@@ -75,11 +82,11 @@ type checked interface {
 // rule, whatever rule the stopped state would break, and no ExpectViolation
 // accepts it. Without the checker it skips or fails the test as Verify does.
 // Each supplied fragment must occur in the stopped state's fatal error.
-func Panic(t testing.TB, check checked, contract string, fragments ...string) *go2tla.Violation {
+func Panic(t testing.TB, check checked, fragments ...string) *go2tla.Violation {
 	t.Helper()
-	err := check.Check(t.Context(), contract)
+	err := check.Check(t.Context())
 	if errors.Is(err, go2tla.ErrNoChecker) {
-		check.Verify(t, contract)
+		check.Verify(t)
 	}
 	failure, ok := errors.AsType[*go2tla.Violation](err)
 	if !ok || failure.Status != "panic" {
@@ -97,9 +104,9 @@ func Panic(t testing.TB, check checked, contract string, fragments ...string) *g
 // that breaks the rule of that name, and returns that result. The rule is
 // one about how the program may stop, so that a test can ask whether the
 // program can stop in a state the rule leaves out.
-func StopBreaks(t testing.TB, check checked, contract, rule string) *go2tla.Violation {
+func StopBreaks(t testing.TB, check checked, rule string) *go2tla.Violation {
 	t.Helper()
-	failure := Panic(t, check, contract)
+	failure := Panic(t, check)
 	if failure.Broke != rule {
 		t.Fatalf("want the program stopped in a state that breaks %s, got %v", rule, failure)
 	}
@@ -108,11 +115,11 @@ func StopBreaks(t testing.TB, check checked, contract, rule string) *go2tla.Viol
 
 // Unfinished requires a check to end without a verdict, and returns what
 // stopped it. Without the checker it skips or fails the test as Verify does.
-func Unfinished(t testing.TB, check checked, contract string, opts ...go2tla.Option) *go2tla.Unfinished {
+func Unfinished(t testing.TB, check checked, opts ...go2tla.Option) *go2tla.Unfinished {
 	t.Helper()
-	err := check.Check(t.Context(), contract, opts...)
+	err := check.Check(t.Context(), opts...)
 	if errors.Is(err, go2tla.ErrNoChecker) {
-		check.Verify(t, contract, opts...)
+		check.Verify(t, opts...)
 	}
 	stopped, ok := errors.AsType[*go2tla.Unfinished](err)
 	if !ok {
@@ -122,9 +129,9 @@ func Unfinished(t testing.TB, check checked, contract string, opts ...go2tla.Opt
 }
 
 // UnfinishedBecause checks the reason for stopping, independently of the trace.
-func UnfinishedBecause(t testing.TB, check checked, contract string, reasons ...string) *go2tla.Unfinished {
+func UnfinishedBecause(t testing.TB, check checked, reasons ...string) *go2tla.Unfinished {
 	t.Helper()
-	stopped := Unfinished(t, check, contract)
+	stopped := Unfinished(t, check)
 	for _, want := range reasons {
 		if !strings.Contains(stopped.Reason, want) {
 			t.Errorf("want a reason containing %q, got %q", want, stopped.Reason)
@@ -134,17 +141,17 @@ func UnfinishedBecause(t testing.TB, check checked, contract string, reasons ...
 }
 
 // PanicWithPrefix checks the fatal error in the stopped state.
-func PanicWithPrefix(t testing.TB, check checked, contract, prefix string) {
+func PanicWithPrefix(t testing.TB, check checked, prefix string) {
 	t.Helper()
-	if got := Panic(t, check, contract).State["fatal error"]; !strings.HasPrefix(got, prefix) {
+	if got := Panic(t, check).State["fatal error"]; !strings.HasPrefix(got, prefix) {
 		t.Errorf("want a fatal error starting with %q, got %q", prefix, got)
 	}
 }
 
 // PanicContaining checks the diagnostic the test writer would see.
-func PanicContaining(t testing.TB, check checked, contract, want string) {
+func PanicContaining(t testing.TB, check checked, want string) {
 	t.Helper()
-	if got := Panic(t, check, contract).Error(); !strings.Contains(got, want) {
+	if got := Panic(t, check).Error(); !strings.Contains(got, want) {
 		t.Errorf("want a panic containing %q, got %s", want, got)
 	}
 }

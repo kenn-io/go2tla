@@ -21,16 +21,16 @@ func TestRetirement(t *testing.T) {
 			"ClosingIsIdle":    func(s *slot) bool { return !s.closing || s.users == 0 },
 		},
 	}
-	check.Verify(t, "")
+	check.Verify(t)
 
 	check.Actors["Timer"] = expireEarly
-	t.Log(check.ExpectViolation(t, "", "OpenIsRegistered"))
+	t.Log(check.ExpectViolation(t, "OpenIsRegistered"))
 	check.Actors["Timer"] = (*slot).expire
 	check.Actors["Request"] = claimRegardless
-	t.Log(check.ExpectViolation(t, "", "ClosingIsIdle"))
+	t.Log(check.ExpectViolation(t, "ClosingIsIdle"))
 	check.Actors["Request"] = func(s *slot) { s.claim() }
 	check.Actors["Timer"] = forgetSignal
-	t.Log(check.ExpectViolation(t, "", ""))
+	t.Log(check.ExpectViolation(t, ""))
 }
 
 // Without the wait an open can finish after removal.

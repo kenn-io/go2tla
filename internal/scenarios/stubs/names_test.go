@@ -36,8 +36,8 @@ func reading(actors map[string]func(*reader), stubs map[string]any) go2tla.Scena
 // with another.
 func TestAStubForAMethodOfAGenericType(t *testing.T) {
 	next := map[string]func(*reader){"a": (*reader).next}
-	reading(next, map[string]any{"feed.Stream[event].Recv": recvSeven}).Verify(t, "")
-	reading(next, map[string]any{"feed.Stream[event].Recv": recvEight}).ExpectViolation(t, "", "Seven")
+	reading(next, map[string]any{"feed.Stream[event].Recv": recvSeven}).Verify(t)
+	reading(next, map[string]any{"feed.Stream[event].Recv": recvEight}).ExpectViolation(t, "Seven")
 }
 
 // A method of an interface with no name is named by the interface as Go
@@ -48,12 +48,12 @@ func TestAStubForAMethodOfAGenericType(t *testing.T) {
 func TestAStubForAMethodOfAnInterfaceWithNoName(t *testing.T) {
 	const now = "interface{Now() int}.Now"
 	watched := map[string]func(*reader){"b": (*reader).watched}
-	reading(watched, map[string]any{now: watchFive}).Verify(t, "")
-	reading(watched, map[string]any{now: watchSix}).ExpectViolation(t, "", "Timed")
+	reading(watched, map[string]any{now: watchFive}).Verify(t)
+	reading(watched, map[string]any{now: watchSix}).ExpectViolation(t, "Timed")
 
 	next := map[string]func(*reader){"a": (*reader).next}
-	reading(next, map[string]any{"feed.Stream[event].Recv": recvSeven, now: watchFive}).Verify(t, "")
-	reading(next, map[string]any{"feed.Stream[event].Recv": recvEight, now: watchFive}).ExpectViolation(t, "", "Seven")
+	reading(next, map[string]any{"feed.Stream[event].Recv": recvSeven, now: watchFive}).Verify(t)
+	reading(next, map[string]any{"feed.Stream[event].Recv": recvEight, now: watchFive}).ExpectViolation(t, "Seven")
 }
 
 // A stub under a name no call has is refused, with the name the call has
@@ -107,12 +107,12 @@ func TestAStubAScenarioDoesNotReachIsKept(t *testing.T) {
 	both := map[string]func(*reader){"a": (*reader).next, "b": (*reader).timed}
 	for name, actors := range map[string]map[string]func(*reader){"the stream alone": next, "the clock alone": clock, "one caller each": both} {
 		t.Run(name, func(t *testing.T) {
-			reading(actors, shared(recvSeven, nowFive)).Verify(t, "")
+			reading(actors, shared(recvSeven, nowFive)).Verify(t)
 			if actors["a"] != nil {
-				reading(actors, shared(recvEight, nowFive)).ExpectViolation(t, "", "Seven")
+				reading(actors, shared(recvEight, nowFive)).ExpectViolation(t, "Seven")
 			}
 			if actors["b"] != nil {
-				reading(actors, shared(recvSeven, func(Clock) int { return 6 })).ExpectViolation(t, "", "Timed")
+				reading(actors, shared(recvSeven, func(Clock) int { return 6 })).ExpectViolation(t, "Timed")
 			}
 		})
 	}
@@ -149,9 +149,9 @@ func TestInstanceStubs(t *testing.T) {
 				scenariotest.Refused(t, s, "a stub to run it as a callback")
 			}
 			s.Stubs[test.key] = func(n int) int { return n }
-			s.Verify(t, "")
+			s.Verify(t)
 			s.Stubs[test.key] = func(n int) int { return n + 1 }
-			s.ExpectViolation(t, "", "Seven")
+			s.ExpectViolation(t, "Seven")
 		})
 	}
 }
@@ -169,8 +169,8 @@ func TestStubArgumentsDistinguishIdenticalSignatures(t *testing.T) {
 	for name, run := range map[string]func(*reader){"direct": (*reader).tags, "stored": (*reader).tagValues} {
 		t.Run(name, func(t *testing.T) {
 			actors := map[string]func(*reader){"a": run}
-			reading(actors, map[string]any{"feed.Tag[int]": five, "feed.Tag[string]": two}).Verify(t, "")
-			reading(actors, map[string]any{"feed.Tag[int]": five, "feed.Tag[string]": five}).ExpectViolation(t, "", "Seven")
+			reading(actors, map[string]any{"feed.Tag[int]": five, "feed.Tag[string]": two}).Verify(t)
+			reading(actors, map[string]any{"feed.Tag[int]": five, "feed.Tag[string]": five}).ExpectViolation(t, "Seven")
 		})
 	}
 	direct := map[string]func(*reader){"a": (*reader).tags}
@@ -188,6 +188,6 @@ func TestStoredMethod(t *testing.T) {
 	if r.got != 0 {
 		t.Fatal(r.got)
 	}
-	reading(map[string]func(*reader){"a": (*reader).storedMethod}, nil).Verify(t, "")
-	reading(map[string]func(*reader){"a": (*reader).storedMethodControl}, nil).ExpectViolation(t, "", "Seven")
+	reading(map[string]func(*reader){"a": (*reader).storedMethod}, nil).Verify(t)
+	reading(map[string]func(*reader){"a": (*reader).storedMethodControl}, nil).ExpectViolation(t, "Seven")
 }

@@ -21,6 +21,6 @@ func TestAPlaceThatMakesTooManyObjectsEndsTheCheckUnfinished(t *testing.T) {
 	if got := scenariotest.Run(t, fresh, (*box).seventeen).out; got != 16 {
 		t.Fatalf("Go stores %d, and the fixture is written to store 16", got)
 	}
-	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, (*box).seventeen), scenariotest.Stored(t, 16),
+	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).seventeen), scenariotest.Stored(t, 16)),
 		"this place made 16 objects", "limits.go:7:10")
 }

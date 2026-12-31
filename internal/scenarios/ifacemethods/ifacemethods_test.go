@@ -120,11 +120,11 @@ func TestAnInterfaceThatMayHoldAWritingTypeStops(t *testing.T) {
 		{(*box).printBasicSwitched, "args[0]" + noisy},
 		{(*box).printBasicLogged, "args[0]" + noisy},
 	} {
-		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, test.run, "Any", always), "", test.want)
+		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, test.run, "Any", always), test.want)
 	}
 	limited := scenariotest.One(fresh, (*box).readLimited, "Any", always)
 	limited.Stubs = map[string]any{"io.LimitReader": func(io.Reader, int64) io.Reader { return tallying{} }}
-	scenariotest.UnfinishedBecause(t, limited, "",
+	scenariotest.UnfinishedBecause(t, limited,
 		`io.LimitReader(strings.NewReader("x"), 1) holds a value of type tallying. io.ReadAll may run tallying.Read, which stores into written at ifacemethods.go:`)
 }
 

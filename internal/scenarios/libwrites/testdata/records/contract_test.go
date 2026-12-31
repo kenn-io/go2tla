@@ -48,14 +48,15 @@ func TestAContractReadsWhatTheCodeDoesNot(t *testing.T) {
 			if run(w); dep.LevelOf(w.seen)+dep.ShutLevel(&w.shut) != 1 {
 				t.Fatal("Go did not change the field")
 			}
-			s := go2tla.Scenario[*watched]{Setup: watching, Actors: map[string]func(*watched){"a": run}}
-			refused(t, s.Check(t.Context(), contract(t, level)))
+			s := go2tla.Scenario[*watched]{Setup: watching, Actors: map[string]func(*watched){"a": run}, Contract: contract(t, level)}
+			refused(t, s.Check(t.Context()))
 			if _, err := s.Generate("Watched"); err == nil {
 				t.Fatal("Generate gave a model that hides the write")
 			}
 		})
 	}
-	s := go2tla.Scenario[*watched]{Setup: watching, Actors: map[string]func(*watched){"a": (*watched).onlyRead}}
-	s.Verify(t, contract(t, level))
-	s.ExpectViolation(t, contract(t, `goHeap[goHeap[goRoot]["seen"]]["Level"] = 1`), "Level")
+	s := go2tla.Scenario[*watched]{Setup: watching, Actors: map[string]func(*watched){"a": (*watched).onlyRead}, Contract: contract(t, level)}
+	s.Verify(t)
+	s.Contract = contract(t, `goHeap[goHeap[goRoot]["seen"]]["Level"] = 1`)
+	s.ExpectViolation(t, "Level")
 }

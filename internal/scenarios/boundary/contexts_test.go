@@ -63,9 +63,9 @@ func TestEmptyContexts(t *testing.T) {
 			}
 			s := scenariotest.One(fresh, run, "Empty", observed)
 			s.FollowLibrarySource = true
-			s.Verify(t, "")
+			s.Verify(t)
 			s.Rules["Empty"] = opposite
-			s.ExpectViolation(t, "", "Empty")
+			s.ExpectViolation(t, "Empty")
 		})
 	}
 }
@@ -78,9 +78,9 @@ func TestAStubMakesAnEmptyContext(t *testing.T) {
 	s := scenariotest.One(fresh, run, "Empty", observed)
 	s.FollowLibrarySource = true
 	s.Stubs = map[string]any{"made": func(f func() context.Context) context.Context { return f() }}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules["Empty"] = opposite
-	s.ExpectViolation(t, "", "Empty")
+	s.ExpectViolation(t, "Empty")
 }
 
 func made(f func() context.Context) context.Context { return f() }
@@ -133,7 +133,7 @@ func TestComparingContextsEndsTheCheck(t *testing.T) {
 				for _, rule := range []func(*box) bool{observed, opposite} {
 					s := scenariotest.One(fresh, tc.run, "Same", rule)
 					s.FollowLibrarySource = follow
-					scenariotest.UnfinishedBecause(t, s, "", tc.says)
+					scenariotest.UnfinishedBecause(t, s, tc.says)
 				}
 			}
 		})
@@ -216,8 +216,8 @@ func newTimed() *waiter {
 func TestAContextTheSetupKeeps(t *testing.T) {
 	s := scenariotest.One(newWaiter, (*waiter).wait, "Waited", waited)
 	s.FollowLibrarySource = true
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules["Waited"] = notWaited
-	s.ExpectViolation(t, "", "Waited")
+	s.ExpectViolation(t, "Waited")
 	refusesMixing(t, scenariotest.One(newTimed, (*waiter).wait, "Waited", waited), "context.WithTimeout")
 }

@@ -39,7 +39,7 @@ func TestAPointerCellReadsAsGo(t *testing.T) {
 
 // Reading through a nil pointer stops the program, as in Go.
 func TestANilCellStops(t *testing.T) {
-	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*box).nilRead, "Any", always), "",
+	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*box).nilRead, "Any", always),
 		"panic: runtime error: invalid memory address or nil pointer dereference")
 }
 
@@ -49,7 +49,7 @@ func TestAValueMethodThroughACell(t *testing.T) {
 	six := func(b *box) bool { return !go2tla.Done("a") || b.n == 6 && b.ok }
 	scenariotest.Verify(t, fresh, (*box).methods, "Six", six)
 	scenariotest.Breaks(t, fresh, (*box).methods, "Zero", zero)
-	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*box).nilMethod, "Any", always), "",
+	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*box).nilMethod, "Any", always),
 		"panic: runtime error: invalid memory address or nil pointer dereference")
 }
 

@@ -20,14 +20,14 @@ func TestASortRunsItsComparison(t *testing.T) {
 		if !q.ok {
 			t.Fatalf("Go does not sort")
 		}
-		sorting(run).Verify(t, "")
+		sorting(run).Verify(t)
 	}
 	q := unsorted()
 	q.reversed()
 	if q.ok {
 		t.Fatalf("Go sorts ascending")
 	}
-	sorting((*queue).reversed).ExpectViolation(t, "", "Sorted")
+	sorting((*queue).reversed).ExpectViolation(t, "Sorted")
 }
 
 // A sort of strings keeps every element.
@@ -37,7 +37,7 @@ func TestASortOfStringsKeepsTheElements(t *testing.T) {
 	if !q.ok {
 		t.Fatalf("Go loses an element")
 	}
-	sorting((*queue).byName).Verify(t, "")
+	sorting((*queue).byName).Verify(t)
 }
 
 // Elements that compare equal keep their order.
@@ -47,7 +47,7 @@ func TestASortKeepsEqualElementsInOrder(t *testing.T) {
 	if !q.ok {
 		t.Fatalf("Go reorders equal elements")
 	}
-	sorting((*queue).stable).Verify(t, "")
+	sorting((*queue).stable).Verify(t)
 }
 
 // Strings sort by their bytes, as Go sorts them, so code that branches on
@@ -69,8 +69,8 @@ func TestASortOfStringsOrdersAsGo(t *testing.T) {
 			if !q.ok || c.ok {
 				t.Fatalf("Go gives %v and %v", q.ok, c.ok)
 			}
-			sorting(test.run).Verify(t, "")
-			sorting(test.control).ExpectViolation(t, "", "Sorted")
+			sorting(test.run).Verify(t)
+			sorting(test.control).ExpectViolation(t, "Sorted")
 		})
 	}
 }
@@ -93,7 +93,7 @@ func TestASortTheCheckCannotOrderIsRefused(t *testing.T) {
 }
 
 func TestNamedComparisons(t *testing.T) {
-	sorting((*queue).namedComparisons).Verify(t, "")
-	sorting((*queue).namedComparisonsControl).ExpectViolation(t, "", "Sorted")
-	sorting((*queue).writingComparison).ExpectViolation(t, "", "Sorted")
+	sorting((*queue).namedComparisons).Verify(t)
+	sorting((*queue).namedComparisonsControl).ExpectViolation(t, "Sorted")
+	sorting((*queue).writingComparison).ExpectViolation(t, "Sorted")
 }

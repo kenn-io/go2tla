@@ -7,9 +7,9 @@ import (
 )
 
 func TestInstalledTestStoreRuns(t *testing.T) {
-	one(withMem, "SawOne", sawOne).Verify(t, "")
-	one(withExtra, "SawTwo", sawTwo).Verify(t, "")
-	v := one(withExtra, "SawOne", sawOne).ExpectViolation(t, "", "SawOne")
+	one(withMem, "SawOne", sawOne).Verify(t)
+	one(withExtra, "SawTwo", sawTwo).Verify(t)
+	v := one(withExtra, "SawOne", sawOne).ExpectViolation(t, "SawOne")
 	if !strings.Contains(strings.Join(v.Steps, "\n"), "extra_test.go:") {
 		t.Fatalf("missing test store lock in trace: %v", v.Steps)
 	}
@@ -18,7 +18,7 @@ func TestInstalledTestStoreRuns(t *testing.T) {
 func TestStoreInstalledAfterTheCallSite(t *testing.T) {
 	s := one(withMem, "SawOne", sawOne)
 	s.Actors["a"] = addTwice
-	s.ExpectViolation(t, "", "SawOne")
+	s.ExpectViolation(t, "SawOne")
 }
 
 func getStore(c *counter) Store {

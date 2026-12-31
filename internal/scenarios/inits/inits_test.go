@@ -92,9 +92,9 @@ func TestAStubReadsWhatInitializationGives(t *testing.T) {
 			}
 			check := scenariotest.One(fresh, (*box).viaStub, "Stored", stores42)
 			check.Stubs = map[string]any{"count": test.stub}
-			check.Verify(t, "")
+			check.Verify(t)
 			check.Stubs = map[string]any{"count": test.control}
-			check.ExpectViolation(t, "", "Stored")
+			check.ExpectViolation(t, "Stored")
 		})
 	}
 }
@@ -194,7 +194,7 @@ func TestATestInitializerIsNotThePackages(t *testing.T) {
 func TestInitializationRunsInFileOrder(t *testing.T) {
 	path := scenariotest.Contract(t, "Order",
 		"EXTENDS GoData\nStored == GoDone(\"a\") => goHeap[goRoot][\"out\"] = 42\n", "INVARIANT Stored")
-	check := go2tla.SourceScenario{Setup: "fresh"}
+	check := go2tla.SourceScenario{Setup: "fresh", Contract: path}
 	for _, file := range []string{"order_a.go", "order_z.go"} {
 		abs, err := filepath.Abs(file)
 		if err != nil {
@@ -203,9 +203,9 @@ func TestInitializationRunsInFileOrder(t *testing.T) {
 		for _, name := range []string{file, abs} {
 			check.File = name
 			check.Actors = map[string]string{"a": "orderRead"}
-			check.Verify(t, path)
+			check.Verify(t)
 			check.Actors = map[string]string{"a": "orderReadControl"}
-			check.ExpectViolation(t, path, "Stored")
+			check.ExpectViolation(t, "Stored")
 		}
 	}
 	b, c := fresh(), fresh()
@@ -215,9 +215,9 @@ func TestInitializationRunsInFileOrder(t *testing.T) {
 		t.Fatalf("Go registered in order %d", registrations)
 	}
 	check.Actors = map[string]string{"a": "readRegistrations"}
-	check.Verify(t, path)
+	check.Verify(t)
 	check.Actors = map[string]string{"a": "readReversed"}
-	check.ExpectViolation(t, path, "Stored")
+	check.ExpectViolation(t, "Stored")
 }
 
 // A call through an interface runs the method of the type it holds, not
@@ -233,10 +233,10 @@ func TestAnInterfaceCallReadsTheMethodNotItsStub(t *testing.T) {
 	stub := map[string]any{"clockWait.seconds": func(clockWait) int { return 1 }}
 	check := scenariotest.One(fresh, (*box).readWaiter, "Stored", stores42)
 	check.Stubs = stub
-	check.Verify(t, "")
+	check.Verify(t)
 	control := scenariotest.One(fresh, (*box).readWaiterControl, "Stored", stores42)
 	control.Stubs = stub
-	control.ExpectViolation(t, "", "Stored")
+	control.ExpectViolation(t, "Stored")
 }
 
 // A stub for a function variable of another package runs where code calls
@@ -244,9 +244,9 @@ func TestAnInterfaceCallReadsTheMethodNotItsStub(t *testing.T) {
 func TestAStubForASeamOfAnotherPackageIsRead(t *testing.T) {
 	check := scenariotest.One(fresh, (*box).viaHook, "Stored", stores42)
 	check.Stubs = map[string]any{"hooklib.Hook": func() int { return int(wait / time.Second) }}
-	check.Verify(t, "")
+	check.Verify(t)
 	check.Stubs = map[string]any{"hooklib.Hook": func() int { return int(wait/time.Second) - 1 }}
-	check.ExpectViolation(t, "", "Stored")
+	check.ExpectViolation(t, "Stored")
 }
 
 func TestInitAndCallerBothCallTheFunctionVariable(t *testing.T) {
@@ -279,7 +279,7 @@ func TestInitOnlyReadsASentinel(t *testing.T) {
 		t.Fatalf("Go gives %d", b.out)
 	}
 	check := scenariotest.One(fresh, (*box).readClosed, "Stored", stores42)
-	check.Verify(t, "")
+	check.Verify(t)
 	empty := func(b *box) bool { return !go2tla.Done("a") || b.out == 0 }
 	scenariotest.Breaks(t, fresh, (*box).readClosed, "Empty", empty)
 }

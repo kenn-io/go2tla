@@ -16,7 +16,7 @@ func TestATransactionWhoseCommitWritesStops(t *testing.T) {
 		}
 	}
 	const gives = "; its Begin gives a pgx.Tx, which may hold a countingTx, and countingTx.Commit stores into *t.committed"
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*store).held, "NeverCommitted", neverCommitted), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*store).held, "NeverCommitted", neverCommitted),
 		"s.db holds a value of type fakeDB"+gives)
 	scenariotest.Refused(t, scenariotest.One(fresh, (*store).named, "NeverCommitted", neverCommitted),
 		"is given totalDB{}, a totalDB"+gives)

@@ -66,8 +66,8 @@ func TestAStubRunsForTheInstanceACallIsOn(t *testing.T) {
 		"where another package's constant does":    {(*opener).openSum, "crate[[sha256.Size]byte].get", sevenSum, eightSum},
 	} {
 		t.Run(name, func(t *testing.T) {
-			opening(test.run, map[string]any{test.stub: test.seven}).Verify(t, "")
-			opening(test.run, map[string]any{test.stub: test.eight}).ExpectViolation(t, "", "Seven")
+			opening(test.run, map[string]any{test.stub: test.seven}).Verify(t)
+			opening(test.run, map[string]any{test.stub: test.eight}).ExpectViolation(t, "Seven")
 		})
 	}
 }
@@ -77,10 +77,10 @@ func TestAStubRunsForTheInstanceACallIsOn(t *testing.T) {
 // calls it there runs it.
 func TestAStubInGenericCodeUsesPackageVariables(t *testing.T) {
 	const get = "crate[event].get"
-	opening((*opener).inFunction, map[string]any{get: getWritten}).Verify(t, "")
-	opening((*opener).inFunction, map[string]any{get: getNotWritten}).ExpectViolation(t, "", "Seven")
-	opening((*opener).count, map[string]any{get: countSeven}).Verify(t, "")
-	opening((*opener).count, map[string]any{get: countEight}).ExpectViolation(t, "", "Seven")
+	opening((*opener).inFunction, map[string]any{get: getWritten}).Verify(t)
+	opening((*opener).inFunction, map[string]any{get: getNotWritten}).ExpectViolation(t, "Seven")
+	opening((*opener).count, map[string]any{get: countSeven}).Verify(t)
+	opening((*opener).count, map[string]any{get: countEight}).ExpectViolation(t, "Seven")
 }
 
 func getWritten(*crate[event]) event    { return event{n: written["n"]} }
@@ -103,7 +103,7 @@ func TestAStubInGenericCodeTakesNoAddressOfAValue(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "o.boxed.again calls a method with a pointer receiver on a value") {
 		t.Errorf("want the call refused, got: %v", err)
 	}
-	opening((*opener).inBoxed, nil).ExpectViolation(t, "", "Seven")
+	opening((*opener).inBoxed, nil).ExpectViolation(t, "Seven")
 }
 
 // One go statement in generic code starts the stub of each call's type. The
@@ -113,8 +113,8 @@ func TestAGoroutineInGenericCodeRunsTheStubOfItsInstance(t *testing.T) {
 	started := func(get func(*crate[event]) event) go2tla.Scenario[*opener] {
 		return opening((*opener).inGoroutines, map[string]any{"crate[event].get": get, "crate[[]byte].get": sevenBytes})
 	}
-	started(openSeven).Verify(t, "")
-	started(openEight).ExpectViolation(t, "", "Seven")
+	started(openSeven).Verify(t)
+	started(openEight).ExpectViolation(t, "Seven")
 }
 
 func openSeven(c *crate[event]) event {
@@ -151,9 +151,9 @@ func TestAStubWithTypesItsGenericTypeTakesIsKept(t *testing.T) {
 		stubs := maps.Clone(kept)
 		stubs["crate[event].get"] = test.get
 		if test.want == "" {
-			opening((*opener).open, stubs).Verify(t, "")
+			opening((*opener).open, stubs).Verify(t)
 		} else {
-			opening((*opener).open, stubs).ExpectViolation(t, "", test.want)
+			opening((*opener).open, stubs).ExpectViolation(t, test.want)
 		}
 	}
 }
@@ -266,8 +266,8 @@ func TestTheNameARefusalGivesWorks(t *testing.T) {
 					continue
 				}
 				name := match[1] + match[2]
-				opening(test.run, map[string]any{name: test.seven}).Verify(t, "")
-				opening(test.run, map[string]any{name: test.eight}).ExpectViolation(t, "", "Seven")
+				opening(test.run, map[string]any{name: test.seven}).Verify(t)
+				opening(test.run, map[string]any{name: test.eight}).ExpectViolation(t, "Seven")
 				return
 			}
 			t.Fatalf("no name in: %v", err)
@@ -279,7 +279,7 @@ func TestTheNameARefusalGivesWorks(t *testing.T) {
 	if want := `"ranked[K, V].value", with the call's types between the brackets`; !strings.HasSuffix(refusalOf(err, "ranked[string].value"), want) {
 		t.Fatalf("want %s, got: %v", want, err)
 	}
-	opening((*opener).open, map[string]any{"ranked[string, event].value": nowFive, "crate[event].get": getSeven}).Verify(t, "")
+	opening((*opener).open, map[string]any{"ranked[string, event].value": nowFive, "crate[event].get": getSeven}).Verify(t)
 }
 
 func addressSeven(*crate[feed.Address]) feed.Address { return feed.Address{Host: "seven"} }
@@ -288,9 +288,9 @@ func addressEight(*crate[feed.Address]) feed.Address { return feed.Address{Host:
 // One generic function called with two types runs a stub for each.
 func TestEachInstanceInGenericCodeRunsItsOwnStub(t *testing.T) {
 	const bytes, events = "crate[[]byte].get", "crate[event].get"
-	opening((*opener).inBoth, map[string]any{bytes: sevenBytes, events: getSeven}).Verify(t, "")
-	opening((*opener).inBoth, map[string]any{bytes: eightBytes, events: getSeven}).ExpectViolation(t, "", "Seven")
-	opening((*opener).inBoth, map[string]any{bytes: sevenBytes, events: getEight}).ExpectViolation(t, "", "Seven")
+	opening((*opener).inBoth, map[string]any{bytes: sevenBytes, events: getSeven}).Verify(t)
+	opening((*opener).inBoth, map[string]any{bytes: eightBytes, events: getSeven}).ExpectViolation(t, "Seven")
+	opening((*opener).inBoth, map[string]any{bytes: sevenBytes, events: getEight}).ExpectViolation(t, "Seven")
 	scenariotest.Refused(t, opening((*opener).inBoth, map[string]any{events: getSeven}), "no stub matches crate[[]byte].get")
 	scenariotest.Refused(t, opening((*opener).inBoth, map[string]any{bytes: getSeven, events: sevenBytes}), "the stub for crate[event].get must take (*crate[event])")
 }
@@ -302,10 +302,10 @@ func TestAGenericInterfaceInGenericCode(t *testing.T) {
 		if got := scenariotest.Run(t, freshOpener, run).got; got != 7 {
 			t.Fatalf("Go gave %d, want 7", got)
 		}
-		opening(run, nil).Verify(t, "")
+		opening(run, nil).Verify(t)
 		opposite := opening(run, nil)
 		opposite.Rules = map[string]func(*opener) bool{"NotSeven": func(o *opener) bool { return !go2tla.Done("a") || o.got != 7 }}
-		opposite.ExpectViolation(t, "", "NotSeven")
+		opposite.ExpectViolation(t, "NotSeven")
 	}
 }
 
@@ -332,16 +332,16 @@ func TestAStubCountsHoweverAnotherSpellsThePackage(t *testing.T) {
 	const path = "go.kenn.io/go2tla/internal/scenarios/stubs/"
 	for _, number := range []string{"feed.Stream[int].Recv", path + "feed.Stream[int].Recv"} {
 		for _, text := range []string{"feed.Stream[string].Recv", path + "feed.Stream[string].Recv"} {
-			opening((*opener).inConsumed, map[string]any{number: streamSeven, text: streamText}).Verify(t, "")
-			opening((*opener).inConsumed, map[string]any{number: streamEight, text: streamText}).ExpectViolation(t, "", "Seven")
+			opening((*opener).inConsumed, map[string]any{number: streamSeven, text: streamText}).Verify(t)
+			opening((*opener).inConsumed, map[string]any{number: streamEight, text: streamText}).ExpectViolation(t, "Seven")
 		}
 	}
 	same := func(n int) int { return n }
 	next := func(n int) int { return n + 1 }
 	text := func(s string) string { return s }
 	actors := map[string]func(*reader){"a": (*reader).instances}
-	reading(actors, map[string]any{"feed.Identity[int]": same, path + "feed.Identity[string]": text}).Verify(t, "")
-	reading(actors, map[string]any{"feed.Identity[int]": next, path + "feed.Identity[string]": text}).ExpectViolation(t, "", "Seven")
+	reading(actors, map[string]any{"feed.Identity[int]": same, path + "feed.Identity[string]": text}).Verify(t)
+	reading(actors, map[string]any{"feed.Identity[int]": next, path + "feed.Identity[string]": text}).ExpectViolation(t, "Seven")
 }
 
 // An init function writes through an interface the check cannot follow: it
@@ -359,7 +359,7 @@ func TestAnInitFunctionThatWritesThroughAnInterface(t *testing.T) {
 	}
 	scenariotest.Refused(t, zero((*opener).inVault), "vault[string]")
 	scenariotest.Refused(t, zero((*opener).inDrawn), "lid[int]")
-	scenariotest.UnfinishedBecause(t, zero((*opener).inPoured), "", "a stubs.cork")
+	scenariotest.UnfinishedBecause(t, zero((*opener).inPoured), "a stubs.cork")
 }
 
 // A method of the same name that takes another type is not the one the init
@@ -367,9 +367,9 @@ func TestAnInitFunctionThatWritesThroughAnInterface(t *testing.T) {
 func TestAnInitFunctionThatCallsAnotherMethodOfTheName(t *testing.T) {
 	s := opening((*opener).inPosted, nil)
 	s.Rules = map[string]func(*opener) bool{"Zero": func(o *opener) bool { return o.got == 0 }}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules = map[string]func(*opener) bool{"Seven": gotSeven}
-	s.ExpectViolation(t, "", "Seven")
+	s.ExpectViolation(t, "Seven")
 }
 
 // A type that has a method of the name but does not implement the interface
@@ -379,15 +379,15 @@ func TestAnInitFunctionThatCallsAMethodOnlySomeTypesCanRun(t *testing.T) {
 	for _, run := range []func(*opener){(*opener).inCranked, (*opener).inSpilled} {
 		s := opening(run, nil)
 		s.Rules = map[string]func(*opener) bool{"Zero": func(o *opener) bool { return o.got == 0 }}
-		s.Verify(t, "")
+		s.Verify(t)
 		s.Rules = map[string]func(*opener) bool{"Seven": gotSeven}
-		s.ExpectViolation(t, "", "Seven")
+		s.ExpectViolation(t, "Seven")
 	}
 
-	opening((*opener).inPrimed, nil).Verify(t, "")
+	opening((*opener).inPrimed, nil).Verify(t)
 	s := opening((*opener).inPrimed, nil)
 	s.Rules = map[string]func(*opener) bool{"Zero": func(o *opener) bool { return o.got == 0 }}
-	s.ExpectViolation(t, "", "Zero")
+	s.ExpectViolation(t, "Zero")
 
 	scenariotest.Refused(t, opening((*opener).inFilled, nil), "io.NopCloser")
 }

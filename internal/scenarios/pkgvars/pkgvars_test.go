@@ -66,10 +66,10 @@ func TestAStringDeclaredAsItoaOfAConstantReadsItsText(t *testing.T) {
 	}
 	scenariotest.One(fresh, (*box).query, "Text", func(b *box) bool {
 		return !go2tla.Done("a") || b.text == "SELECT id FROM rows ORDER BY id LIMIT 32 FOR UPDATE"
-	}).Verify(t, "")
+	}).Verify(t)
 	scenariotest.One(fresh, (*box).query, "Other", func(b *box) bool {
 		return !go2tla.Done("a") || b.text == "SELECT id FROM rows ORDER BY id LIMIT 0 FOR UPDATE"
-	}).ExpectViolation(t, "", "Other")
+	}).ExpectViolation(t, "Other")
 	refusal(t, (*box).measured, "widthLimit is a package variable whose first value, strconv.Itoa(len(batchLimit)), a scenario check does not read: it reads a constant, strconv.Itoa of a constant,")
 }
 

@@ -27,7 +27,7 @@ func TestAnArrayOfStructsIsAValue(t *testing.T) {
 
 // An index past the end stops as Go stops.
 func TestAnArrayOfStructsStopsPastItsEnd(t *testing.T) {
-	scenariotest.Panic(t, scenariotest.One(newShelf, (*shelf).pastEnd, "Any", func(s *shelf) bool { return true }), "",
+	scenariotest.Panic(t, scenariotest.One(newShelf, (*shelf).pastEnd, "Any", func(s *shelf) bool { return true }),
 		"panic: runtime error: index out of range [2] with length 2")
 }
 

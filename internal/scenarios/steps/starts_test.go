@@ -27,23 +27,23 @@ func TestCallersRunWhatComesBeforeTheirFirstLockInOneStep(t *testing.T) {
 	contract := scenariotest.Contract(t, "Posted",
 		"EXTENDS GoData\nPosted == GoDone(\"A\") /\\ GoDone(\"B\") /\\ GoDone(\"C\") => goHeap[goRoot][\"total\"] = 6\n", "INVARIANT Posted")
 	three := ledgers((*ledger).post, (*ledger).post, (*ledger).post)
-	three.Verify(t, contract, go2tla.MaxStates(21))
+	scenariotest.WithContract(three, contract).Verify(t, go2tla.MaxStates(21))
 	// Control: one state fewer is not enough.
-	stopped := scenariotest.Unfinished(t, three, contract, go2tla.MaxStates(20))
+	stopped := scenariotest.Unfinished(t, scenariotest.WithContract(three, contract), go2tla.MaxStates(20))
 	if stopped.Reason != "" || stopped.States <= 20 {
 		t.Errorf("want the search stopped by the limit of 20 states, got %d states: %q", stopped.States, stopped.Reason)
 	}
 	// Control: the rule reads the entries the callers built before they
 	// locked. Let go of the lock between the read and the write, and an
 	// update is lost.
-	ledgers((*ledger).post, (*ledger).postRelocked, (*ledger).post).ExpectViolation(t, contract, "Posted")
+	scenariotest.WithContract(ledgers((*ledger).post, (*ledger).postRelocked, (*ledger).post), contract).ExpectViolation(t, "Posted")
 }
 
 // A caller that stops the program before its first synchronization point
 // stops it in the step every caller starts in. The result names where.
 func TestAStopBeforeTheFirstLockSaysWhere(t *testing.T) {
 	free := scenariotest.Contract(t, "Free", anything, "INVARIANT Anything")
-	failure := scenariotest.Panic(t, ledgers((*ledger).post, (*ledger).postNil, (*ledger).post), free)
+	failure := scenariotest.Panic(t, scenariotest.WithContract(ledgers((*ledger).post, (*ledger).postNil, (*ledger).post), free))
 	if got := failure.State["fatal error"]; got != "panic: runtime error: invalid memory address or nil pointer dereference at starts.go:42:2" {
 		t.Errorf("fatal error %q, want the nil pointer at starts.go:42:2", got)
 	}
@@ -58,7 +58,7 @@ func TestAStopBeforeTheFirstLockSaysWhere(t *testing.T) {
 		t.Errorf("the last step %q says C started", last)
 	}
 	// Control: the same callers with no nil pointer pass.
-	ledgers((*ledger).post, (*ledger).post, (*ledger).post).Verify(t, free)
+	scenariotest.WithContract(ledgers((*ledger).post, (*ledger).post, (*ledger).post), free).Verify(t)
 }
 
 // A caller that can return before its first synchronization point starts in
@@ -67,12 +67,12 @@ func TestAStopBeforeTheFirstLockSaysWhere(t *testing.T) {
 func TestACallerThatReturnsBeforeAnyLockStartsAlone(t *testing.T) {
 	contract := scenariotest.Contract(t, "Order",
 		"EXTENDS GoData\nNotedFirst == GoDone(\"B\") => GoDone(\"A\")\n", "INVARIANT NotedFirst")
-	failure := ledgers((*ledger).note, (*ledger).post).ExpectViolation(t, contract, "NotedFirst")
+	failure := scenariotest.WithContract(ledgers((*ledger).note, (*ledger).post), contract).ExpectViolation(t, "NotedFirst")
 	if last := failure.Steps[len(failure.Steps)-1]; !strings.HasPrefix(last, "B  starts.go:24:2  l.mu.Unlock") {
 		t.Errorf("want B's unlock with A not started as the last step, got %q", last)
 	}
 	// Control: the rule reads what A does once it has returned.
 	noted := scenariotest.Contract(t, "Noted",
 		"EXTENDS GoData\nNoted == GoDone(\"A\") => goHeap[goRoot][\"noted\"]\n", "INVARIANT Noted")
-	ledgers((*ledger).note, (*ledger).post).Verify(t, noted)
+	scenariotest.WithContract(ledgers((*ledger).note, (*ledger).post), noted).Verify(t)
 }

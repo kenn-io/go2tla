@@ -38,16 +38,16 @@ func agrees(t *testing.T, run func(*box), stubs map[string]any) {
 	}
 	s := following(run, "Agrees", observed)
 	s.Stubs = stubs
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules["Agrees"] = opposite
-	s.ExpectViolation(t, "", "Agrees")
+	s.ExpectViolation(t, "Agrees")
 }
 
 func refuses(t *testing.T, run func(*box), stubs map[string]any, want ...string) {
 	t.Helper()
 	s := following(run, "Refused", observed)
 	s.Stubs = stubs
-	err := s.Check(t.Context(), "")
+	err := s.Check(t.Context())
 	for _, text := range want {
 		if err == nil || !strings.Contains(err.Error(), text) {
 			t.Fatalf("want %q, got %v", text, err)
@@ -95,13 +95,13 @@ func TestCommandTag(t *testing.T) {
 func TestCommandTagControl(t *testing.T) {
 	none := func(b *box) bool { return !go2tla.Done("a") || b.rows == 0 }
 	s := following(func(b *box) { b.rows = pgconn.NewCommandTag("DELETE 0").RowsAffected() }, "NoRows", none)
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Actors["a"] = func(b *box) { b.rows = pgconn.NewCommandTag("DELETE 1").RowsAffected() }
-	s.ExpectViolation(t, "", "NoRows")
+	s.ExpectViolation(t, "NoRows")
 	// Without the option the count is a sample, which includes one.
 	s.Actors["a"] = func(b *box) { b.rows = pgconn.NewCommandTag("DELETE 0").RowsAffected() }
 	s.FollowLibrarySource = false
-	s.ExpectViolation(t, "", "NoRows")
+	s.ExpectViolation(t, "NoRows")
 }
 
 // The parser multiplies by ten once more after the last digit, which the
@@ -111,8 +111,8 @@ func TestCommandTagTenDigits(t *testing.T) {
 	if !scenariotest.Run(t, fresh, run).ok {
 		t.Fatal("Go does not count ten digits")
 	}
-	scenariotest.Unfinished(t, following(run, "Ten", observed), "")
-	scenariotest.Unfinished(t, following(run, "Ten", opposite), "")
+	scenariotest.Unfinished(t, following(run, "Ten", observed))
+	scenariotest.Unfinished(t, following(run, "Ten", opposite))
 }
 
 func TestSealedSiblings(t *testing.T) {
@@ -183,7 +183,7 @@ func TestStubReadsInitializedVariable(t *testing.T) {
 			agrees(t, tc.run, map[string]any{tc.key: tc.stub})
 			s := following(tc.run, "Agrees", observed)
 			s.Stubs = map[string]any{tc.key: tc.broken}
-			s.ExpectViolation(t, "", "Agrees")
+			s.ExpectViolation(t, "Agrees")
 		})
 	}
 }
@@ -202,7 +202,7 @@ func TestStubbedReader(t *testing.T) {
 	agrees(t, run, map[string]any{count: func(pgconn.CommandTag) int64 { return 0 }})
 	s := following(run, "Agrees", observed)
 	s.Stubs = map[string]any{count: func(pgconn.CommandTag) int64 { return 1 }}
-	s.ExpectViolation(t, "", "Agrees")
+	s.ExpectViolation(t, "Agrees")
 	refuses(t, run, nil, "cannot combine")
 	// A method the constructor's own body calls says nothing about the
 	// scenario.
@@ -239,7 +239,7 @@ func TestFollowedPanic(t *testing.T) {
 	if b.rows != 1 {
 		t.Fatalf("Go left %d", b.rows)
 	}
-	scenariotest.Panic(t, following(run, "Rows", func(b *box) bool { return b.rows == 0 || b.rows == 1 }), "", want)
+	scenariotest.Panic(t, following(run, "Rows", func(b *box) bool { return b.rows == 0 || b.rows == 1 }), want)
 }
 
 // This package refers to one client.Read. The other is reached only in the
@@ -254,11 +254,11 @@ func TestStubOwners(t *testing.T) {
 	stubs[path+"right.Read"] = func() int { return 2 }
 	s := following(run, "Agrees", observed)
 	s.Stubs = stubs
-	s.ExpectViolation(t, "", "Agrees")
+	s.ExpectViolation(t, "Agrees")
 	// The short name still binds the one function this package can mean.
 	s = scenariotest.One(fresh, func(b *box) { b.ok = left.Read() == 1 }, "Short", observed)
 	s.Stubs = map[string]any{"client.Read": one}
-	s.Verify(t, "")
+	s.Verify(t)
 }
 
 func sameLeft(a, b left.Item) bool { return library.Same(a, b) }
@@ -268,9 +268,9 @@ func TestInstancePaths(t *testing.T) {
 	s := scenariotest.One(fresh, run, "Same", observed)
 	const key = "library.Same[go.kenn.io/go2tla/internal/scenarios/boundary/testdata/left.Item]"
 	s.Stubs = map[string]any{key: func(a, b left.Item) bool { return a == b }}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Stubs[key] = func(a, b left.Item) bool { return a != b }
-	s.ExpectViolation(t, "", "Same")
+	s.ExpectViolation(t, "Same")
 }
 
 func twice[N int | int64](n N) N { return tags.NewCount(n).Plus(n).Value() }
@@ -293,14 +293,14 @@ func TestGenericMethodStubs(t *testing.T) {
 	run := func(b *box) { b.ok = twice(3) == 6 }
 	s := following(run, "Agrees", observed)
 	s.Stubs = map[string]any{"tags.Count[int].Plus": func(c tags.Count[int], n int) tags.Count[int] { return tags.NewCount(c.Value() + n) }}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Stubs = map[string]any{"tags.Count[int].Plus": func(c tags.Count[int], _ int) tags.Count[int] { return c }}
-	s.ExpectViolation(t, "", "Agrees")
+	s.ExpectViolation(t, "Agrees")
 
 	s = following(func(b *box) { b.ok = tags.NewCount(3).Twice() == 6 }, "Agrees", observed)
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Stubs = map[string]any{"tags.Count[int].Value": func(tags.Count[int]) int { return 3 }}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Stubs = map[string]any{"tags.Count[int].Value": func(tags.Count[int]) int { return 4 }}
-	s.ExpectViolation(t, "", "Agrees")
+	s.ExpectViolation(t, "Agrees")
 }

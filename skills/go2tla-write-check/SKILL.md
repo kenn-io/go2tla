@@ -98,13 +98,13 @@ func TestGo2tlaReserve(t *testing.T) {
 		},
 		Rules: map[string]func(*sale) bool{"SoldOnce": soldOnce},
 	}
-	check.Verify(t, "")
+	check.Verify(t)
 
 	// Reached: Bob can come second and be refused.
 	check.Rules = map[string]func(*sale) bool{
 		"BobAlwaysServed": func(s *sale) bool { return !go2tla.Done("Bob") || s.bob },
 	}
-	t.Log(check.ExpectViolation(t, "", "BobAlwaysServed"))
+	t.Log(check.ExpectViolation(t, "BobAlwaysServed"))
 
 	// Control: the same code, letting go of the lock between look and take.
 	check.Rules = map[string]func(*sale) bool{"SoldOnce": soldOnce}
@@ -112,7 +112,7 @@ func TestGo2tlaReserve(t *testing.T) {
 		"Ann": func(s *sale) { s.ann = s.shelf.reserveRelocked() },
 		"Bob": func(s *sale) { s.bob = s.shelf.reserveRelocked() },
 	}
-	t.Log(check.ExpectViolation(t, "", "SoldOnce"))
+	t.Log(check.ExpectViolation(t, "SoldOnce"))
 }
 
 func (s *shelf) reserveRelocked() bool {
@@ -172,12 +172,12 @@ func TestGo2tlaBulk(t *testing.T) {
 		Actors: map[string]func(*bulk){"Ann": func(b *bulk) { b.order("12") }},
 		Rules:  map[string]func(*bulk) bool{"NeverAsked": func(b *bulk) bool { return b.asked == 0 }},
 	}
-	check.Verify(t, "") // Passes, and is wrong: Go sets asked to 12.
+	check.Verify(t) // Passes, and is wrong: Go sets asked to 12.
 
 	check.Stubs = map[string]any{
 		"strconv.Atoi": func(string) (int, error) { return 12, nil },
 	}
-	check.ExpectViolation(t, "", "NeverAsked")
+	check.ExpectViolation(t, "NeverAsked")
 }
 ```
 

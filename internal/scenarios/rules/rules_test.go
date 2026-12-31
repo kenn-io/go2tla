@@ -1,10 +1,12 @@
 package rules
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
 // counted: n is never above the number of callers.
@@ -53,14 +55,14 @@ func scenario(first, second func(*box)) go2tla.Scenario[*box] {
 // Rules written in Go hold where the program keeps them, and each fails on
 // a variant that breaks it.
 func TestARuleInGoIsCheckedOnEveryState(t *testing.T) {
-	scenario((*box).addOne, (*box).addTwo).Verify(t, "")
-	scenario((*box).addOne, (*box).addNegative).ExpectViolation(t, "", "Positive")
+	scenario((*box).addOne, (*box).addTwo).Verify(t)
+	scenario((*box).addOne, (*box).addNegative).ExpectViolation(t, "Positive")
 	// Two cells with one owner, each of 2, and no cell of 2 once both
 	// are done: each control breaks one half of the rule.
-	scenario((*box).addTwo, (*box).addTwo).ExpectViolation(t, "", "Paired")
-	scenario((*box).addOne, (*box).addThree).ExpectViolation(t, "", "Paired")
+	scenario((*box).addTwo, (*box).addTwo).ExpectViolation(t, "Paired")
+	scenario((*box).addOne, (*box).addThree).ExpectViolation(t, "Paired")
 	three := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne, "Second": (*box).addTwo, "Third": (*box).addTwo}, Rules: map[string]func(*box) bool{"Counted": counted}}
-	three.ExpectViolation(t, "", "Counted")
+	three.ExpectViolation(t, "Counted")
 }
 
 // What a rule holds that the tool does not read is refused, with where.
@@ -113,7 +115,7 @@ func TestWhatARuleDoesNotReadIsRefused(t *testing.T) {
 	} {
 		t.Run(test.want, func(t *testing.T) {
 			check := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne}, Rules: map[string]func(*box) bool{"Rule": test.rule}}
-			err := check.Check(t.Context(), "")
+			err := check.Check(t.Context())
 			if err == nil || !strings.Contains(err.Error(), test.want) || !strings.Contains(err.Error(), "rules_test.go:") {
 				t.Errorf("want %q with its place, got: %v", test.want, err)
 			}
@@ -122,24 +124,16 @@ func TestWhatARuleDoesNotReadIsRefused(t *testing.T) {
 }
 
 // A rule's name is one the checker reads, and not one of the generated
-// modules'. A check takes its rules in Go or from a contract, not both.
+// modules'.
 func TestARuleNeedsAName(t *testing.T) {
 	for name, want := range map[string]string{
 		"No Spaces": "needs a name the checker reads",
 		"GoRule":    "starts with Go or go",
 	} {
 		check := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne}, Rules: map[string]func(*box) bool{name: counted}}
-		if err := check.Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), want) {
+		if err := check.Check(t.Context()); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("rule %q: want %q, got: %v", name, want, err)
 		}
-	}
-	both := scenario((*box).addOne, (*box).addTwo)
-	if err := both.Check(t.Context(), "testdata/Some.tla"); err == nil || !strings.Contains(err.Error(), "not both") {
-		t.Errorf("want rules in Go and a contract refused, got: %v", err)
-	}
-	none := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne}}
-	if err := none.Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "needs rules") {
-		t.Errorf("want a check with no rules refused, got: %v", err)
 	}
 }
 
@@ -191,9 +185,9 @@ func tallied(b *box) bool {
 // breaks the rule.
 func TestARuleReadsAMapsEntry(t *testing.T) {
 	two := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).count, "Second": (*box).count}, Rules: map[string]func(*box) bool{"Tallied": tallied}}
-	two.Verify(t, "")
+	two.Verify(t)
 	two.Actors["Third"] = (*box).count
-	two.ExpectViolation(t, "", "Tallied")
+	two.ExpectViolation(t, "Tallied")
 }
 
 // unmarked reads a key no map holds: false, "" and nil, in nil maps and in
@@ -208,14 +202,14 @@ func TestAMissingEntryOfEachKindIsItsZeroValue(t *testing.T) {
 	check := func(run func(*box)) go2tla.Scenario[*box] {
 		return go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": run}, Rules: map[string]func(*box) bool{"Unmarked": unmarked}}
 	}
-	check((*box).count).Verify(t, "")
-	check((*box).mark).ExpectViolation(t, "", "Unmarked")
+	check((*box).count).Verify(t)
+	check((*box).mark).ExpectViolation(t, "Unmarked")
 	for name, rule := range map[string]func(*box) bool{
 		"Flag":  func(b *box) bool { return !b.flags["y"] },
 		"Name":  func(b *box) bool { return b.names["y"] == "" },
 		"Owner": func(b *box) bool { return b.owner["y"] == nil },
 	} {
-		go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).mark}, Rules: map[string]func(*box) bool{name: rule}}.ExpectViolation(t, "", name)
+		go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).mark}, Rules: map[string]func(*box) bool{name: rule}}.ExpectViolation(t, name)
 	}
 }
 
@@ -236,10 +230,10 @@ func TestARuleReadsAFieldOfAMapsStruct(t *testing.T) {
 	check := func(run func(*box)) go2tla.Scenario[*box] {
 		return go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": run}, Rules: map[string]func(*box) bool{"NeverFailed": neverFailed}}
 	}
-	check((*box).run).Verify(t, "")
-	check((*box).runFailing).ExpectViolation(t, "", "NeverFailed")
+	check((*box).run).Verify(t)
+	check((*box).runFailing).ExpectViolation(t, "NeverFailed")
 	running := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).run}, Rules: map[string]func(*box) bool{"NeverRunning": func(b *box) bool { return b.rows["a"].state != "running" }}}
-	running.ExpectViolation(t, "", "NeverRunning")
+	running.ExpectViolation(t, "NeverRunning")
 }
 
 // ownersInOrder: every cell's owner orders, by its bytes, between "one"
@@ -269,12 +263,12 @@ func TestARuleOrdersStrings(t *testing.T) {
 	check := func(name string, rule func(*box) bool) go2tla.Scenario[*box] {
 		return go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne, "Second": (*box).addTwo}, Rules: map[string]func(*box) bool{name: rule}}
 	}
-	check("InOrder", ownersInOrder).Verify(t, "")
-	check("Before", ownersBefore).ExpectViolation(t, "", "Before")
+	check("InOrder", ownersInOrder).Verify(t)
+	check("Before", ownersBefore).ExpectViolation(t, "Before")
 	// A bound of a character the code under check never holds: the model's
 	// table of characters takes it from the rule.
-	check("BeforeWide", ownersBeforeWide).Verify(t, "")
-	check("AfterWide", ownersAfterWide).ExpectViolation(t, "", "AfterWide")
+	check("BeforeWide", ownersBeforeWide).Verify(t)
+	check("AfterWide", ownersAfterWide).ExpectViolation(t, "AfterWide")
 }
 
 // ownersBeforeWide: every owner orders before "é", as every ASCII text does.
@@ -309,8 +303,58 @@ func TestARuleConstantTheModelCannotHoldIsRefused(t *testing.T) {
 		return true
 	}
 	s := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne}, Rules: map[string]func(*box) bool{"Bad": rule}}
-	err := s.Check(t.Context(), "")
+	err := s.Check(t.Context())
 	if want := `"\x80" holds bytes that are not UTF-8, which the model does not keep`; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("want %q, got: %v", want, err)
+	}
+}
+
+// countedContract states the rule counted in TLA+.
+func countedContract(t *testing.T) string {
+	return scenariotest.Contract(t, "Bounds", "EXTENDS GoData, Integers\nCounted == goHeap[goRoot][\"n\"] \\in 0..2\n", "INVARIANT Counted")
+}
+
+// addOneTo is a caller a SourceScenario can name.
+func addOneTo(b *box) { b.addOne() }
+
+// A check takes its rules from Rules or from Contract. With both, or with
+// neither, it says which field to change, and runs no search.
+func TestACheckTakesItsRulesFromOnePlace(t *testing.T) {
+	check := scenario((*box).addOne, (*box).addTwo)
+	check.Contract = countedContract(t)
+	if err := check.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "has both Rules and Contract") || !strings.Contains(err.Error(), "remove Rules or Contract") {
+		t.Errorf("want a check with both refused, got: %v", err)
+	}
+	// Control: the check runs without either one of the two.
+	inGo, inTLA := check, check
+	inGo.Contract, inTLA.Rules = "", nil
+	inGo.Verify(t)
+	inTLA.Verify(t)
+
+	none := check
+	none.Rules, none.Contract = nil, ""
+	named := go2tla.SourceScenario{File: "rules_test.go", Setup: "fresh", Actors: map[string]string{"First": "addOneTo"}}
+	for name, err := range map[string]error{"Scenario": none.Check(t.Context()), "SourceScenario": named.Check(t.Context())} {
+		if err == nil || !strings.Contains(err.Error(), "needs rules") || !strings.Contains(err.Error(), "in Rules") || !strings.Contains(err.Error(), "in Contract") {
+			t.Errorf("want a %s without rules refused, got: %v", name, err)
+		}
+	}
+	named.Contract = countedContract(t)
+	named.Verify(t)
+}
+
+// One rule stated in Go and in a contract passes the same callers, and
+// fails the same ones in the same steps.
+func TestRulesAndAContractAgree(t *testing.T) {
+	actors := map[string]func(*box){"First": (*box).addOne, "Second": (*box).addTwo}
+	inGo := go2tla.Scenario[*box]{Setup: fresh, Actors: actors, Rules: map[string]func(*box) bool{"Counted": counted}}
+	inTLA := go2tla.Scenario[*box]{Setup: fresh, Actors: actors, Contract: countedContract(t)}
+	inGo.Verify(t)
+	inTLA.Verify(t)
+
+	actors["Third"] = (*box).addThree
+	a, b := inGo.ExpectViolation(t, "Counted"), inTLA.ExpectViolation(t, "Counted")
+	if a.Status != b.Status || a.State["goHeap"] != b.State["goHeap"] || !slices.Equal(a.Steps, b.Steps) {
+		t.Errorf("the two routes end apart:\n%v\n%v", a, b)
 	}
 }

@@ -108,7 +108,7 @@ func TestTheAdviceOfAMessageWorks(t *testing.T) {
 			}
 			for _, follow := range modes {
 				s := scenario(follow, setup, tc.run, changed)
-				err := s.Check(t.Context(), "")
+				err := s.Check(t.Context())
 				if err == nil {
 					t.Fatalf("following %v: the call was not refused", follow)
 				}
@@ -116,9 +116,9 @@ func TestTheAdviceOfAMessageWorks(t *testing.T) {
 					t.Fatalf("want advice that says %q and %q, got %v", tc.says, tc.name, err)
 				}
 				s.Stubs = map[string]any{tc.name: tc.stub}
-				s.Verify(t, "")
+				s.Verify(t)
 				s.Rules = map[string]func(*box) bool{"Same": same}
-				s.ExpectViolation(t, "", "Same")
+				s.ExpectViolation(t, "Same")
 			}
 		})
 	}
@@ -162,7 +162,7 @@ func TestAStubForPrivateState(t *testing.T) {
 			}
 			for _, follow := range modes {
 				s := scenario(follow, setup, tc.run, same)
-				err := s.Check(t.Context(), "")
+				err := s.Check(t.Context())
 				if err == nil {
 					t.Fatalf("following %v: the call was not refused", follow)
 				}
@@ -170,9 +170,9 @@ func TestAStubForPrivateState(t *testing.T) {
 					t.Fatalf("want advice that says %q and %q, got %v", tc.says, tc.name, err)
 				}
 				s.Stubs = map[string]any{tc.name: tc.stub}
-				s.ExpectViolation(t, "", "Same")
+				s.ExpectViolation(t, "Same")
 				s.Stubs = map[string]any{tc.name: tc.none}
-				s.Verify(t, "")
+				s.Verify(t)
 			}
 		})
 	}
@@ -183,7 +183,7 @@ func TestAStubForPrivateState(t *testing.T) {
 func TestAStubThatKeepsAnAddress(t *testing.T) {
 	s := scenario(false, setup, func(b *box) { b.own.Inc(); b.same = b.own == dep.Own{} }, same)
 	s.Stubs = map[string]any{"dep.Own.Inc": func(o *dep.Own) { keepOwn(&holdsOwn{o}) }}
-	if err := s.Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "follows a pointer only to an object made by &T{...}") {
+	if err := s.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "follows a pointer only to an object made by &T{...}") {
 		t.Fatalf("want a refusal of the address, got %v", err)
 	}
 }

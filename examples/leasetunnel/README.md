@@ -16,6 +16,6 @@ The test passes when the original check succeeds and each control produces its e
 
 ```text
 === RUN   TestLease
-    lease_test.go:31: go2tla: action-property OnlyCurrentLease violated after 6 steps
+    lease_test.go:32: go2tla: action-property OnlyCurrentLease violated after 6 steps
 --- PASS: TestLease (0.17s)
 ```

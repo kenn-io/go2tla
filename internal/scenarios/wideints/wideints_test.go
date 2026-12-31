@@ -188,7 +188,7 @@ func TestAUseTheModelDoesNotFollowEndsTheCheck(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			stopped := scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, c.run, "Any", func(*box) bool { return true }), "", c.want...)
+			stopped := scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, c.run, "Any", func(*box) bool { return true }), c.want...)
 			if !strings.Contains(stopped.Error(), "Nothing was proven") {
 				t.Errorf("the error does not say that nothing was proven: %v", stopped)
 			}
@@ -201,9 +201,9 @@ func TestAUseTheModelDoesNotFollowEndsTheCheck(t *testing.T) {
 // pass the limit.
 func TestANumberComputedTwoWaysIsOneState(t *testing.T) {
 	check := scenariotest.One(fresh, (*box).storesOneNumber, "Any", func(*box) bool { return true })
-	check.Verify(t, "", go2tla.MaxStates(4))
+	check.Verify(t, go2tla.MaxStates(4))
 	// Control: the limit is as tight as it can be.
-	if err := check.Check(t.Context(), "", go2tla.MaxStates(3)); !errors.As(err, new(*go2tla.Unfinished)) {
+	if err := check.Check(t.Context(), go2tla.MaxStates(3)); !errors.As(err, new(*go2tla.Unfinished)) {
 		t.Errorf("want one state fewer to stop the search, got %v", err)
 	}
 }
@@ -212,7 +212,7 @@ func TestANumberComputedTwoWaysIsOneState(t *testing.T) {
 // at the first state that holds it.
 func TestAContractDoesNotReadALargeInteger(t *testing.T) {
 	contract := scenariotest.Contract(t, "Small", "EXTENDS GoData, Integers\nSmall == goHeap[goRoot][\"small\"] = 7\n", "INVARIANT Small")
-	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, (*box).keepsTheLargest), contract, "9223372036854775807, an integer past the 32 bits")
+	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).keepsTheLargest), contract), "9223372036854775807, an integer past the 32 bits")
 	// Control: code that only compares with one stores none.
-	scenariotest.Actor(fresh, (*box).onlyCompares).Verify(t, contract)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).onlyCompares), contract).Verify(t)
 }

@@ -41,9 +41,9 @@ func TestRecoverGivesAValueOnlyInAPanic(t *testing.T) {
 	if b.got == nil {
 		t.Fatal("Go's recover gives nil in the panic, and the fixture is written for a value")
 	}
-	scenariotest.Actor(fresh, (*box).keepsTheValue).Verify(t, kept(true))
-	scenariotest.Actor(fresh, (*box).keepsTheValueControl).Verify(t, kept(false))
-	scenariotest.Actor(fresh, (*box).keepsTheValueControl).ExpectViolation(t, kept(true), "Kept")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).keepsTheValue), kept(true)).Verify(t)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).keepsTheValueControl), kept(false)).Verify(t)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).keepsTheValueControl), kept(true)).ExpectViolation(t, "Kept")
 }
 
 // A recover that Go does not let stop the panic leaves the program stopped,
@@ -64,7 +64,7 @@ func TestARecoverGoIgnoresLeavesThePanic(t *testing.T) {
 				}()
 				run(fresh())
 			}()
-			scenariotest.PanicWithPrefix(t, scenariotest.Actor(fresh, run), scenariotest.Stored(t, 42),
+			scenariotest.PanicWithPrefix(t, scenariotest.WithContract(scenariotest.Actor(fresh, run), scenariotest.Stored(t, 42)),
 				"panic: runtime error: invalid memory address or nil pointer dereference at ")
 		})
 	}
@@ -77,16 +77,16 @@ func TestADeferredUnlockRunsOnThePanic(t *testing.T) {
 		return go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"A": run, "B": (*box).lockAndAdd}}
 	}
 	added := scenariotest.Contract(t, "Added", "EXTENDS GoData\nAdded == GoDone(\"B\") => goHeap[goRoot][\"out\"] = 42\n", "INVARIANT Added")
-	both((*box).unlockedOnThePanic).Verify(t, added)
+	scenariotest.WithContract(both((*box).unlockedOnThePanic), added).Verify(t)
 	// Without the deferred unlock the lock stays held after the panic, and
 	// B waits for good.
-	scenariotest.Deadlock(t, both((*box).unlockedControl), added)
+	scenariotest.Deadlock(t, scenariotest.WithContract(both((*box).unlockedControl), added))
 }
 
 // A panic that would unwind through a call with deferred calls of its own
 // before it reaches the recover ends the check without a verdict.
 func TestAPanicThroughDeferredCallsIsNotFollowed(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, (*box).throughADeferral), scenariotest.Stored(t, 0),
+	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).throughADeferral), scenariotest.Stored(t, 0)),
 		"which a scenario check does not follow yet")
 }
 
@@ -109,7 +109,7 @@ func TestPanicStopsTheProgramWithGosMessage(t *testing.T) {
 				}()
 				run(fresh())
 			}()
-			scenariotest.PanicWithPrefix(t, scenariotest.Actor(fresh, run), scenariotest.Stored(t, 42), want+" at recovers.go:")
+			scenariotest.PanicWithPrefix(t, scenariotest.WithContract(scenariotest.Actor(fresh, run), scenariotest.Stored(t, 42)), want+" at recovers.go:")
 		})
 	}
 }
@@ -127,7 +127,7 @@ func TestPanicOfAnErrorOfUnknownTextSaysSo(t *testing.T) {
 		"of its own type": (*box).panicWithAConcreteFault,
 	} {
 		t.Run(name, func(t *testing.T) {
-			scenariotest.PanicWithPrefix(t, scenariotest.Actor(fresh, run), scenariotest.Stored(t, 42),
+			scenariotest.PanicWithPrefix(t, scenariotest.WithContract(scenariotest.Actor(fresh, run), scenariotest.Stored(t, 42)),
 				"panic: (an error whose text the check does not know) at recovers.go:")
 		})
 	}
@@ -149,7 +149,7 @@ func TestARecoverTheModelDoesNotFollowEndsTheCheck(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			scenariotest.Run(t, fresh, r.run)
-			scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, r.run), scenariotest.Stored(t, -1), r.want)
+			scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, r.run), scenariotest.Stored(t, -1)), r.want)
 		})
 	}
 }
@@ -157,5 +157,5 @@ func TestARecoverTheModelDoesNotFollowEndsTheCheck(t *testing.T) {
 // Unlocking a free mutex is a fatal error, which no recover stops.
 func TestAFatalErrorIsNotRecovered(t *testing.T) {
 	check := scenariotest.Actor(unlockedSetup, func(b *box) { b.out = 42 })
-	scenariotest.PanicWithPrefix(t, check, scenariotest.Stored(t, 42), "sync: unlock of unlocked mutex")
+	scenariotest.PanicWithPrefix(t, scenariotest.WithContract(check, scenariotest.Stored(t, 42)), "sync: unlock of unlocked mutex")
 }

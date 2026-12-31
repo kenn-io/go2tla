@@ -19,14 +19,14 @@ func always(*signer) bool { return true }
 // logger keeps. So the code around the calls is read, and a lock that is
 // let go between a read and a write loses an update.
 func TestALibraryReadsWhatAPointerPointsTo(t *testing.T) {
-	scenariotest.Pair(fresh, (*signer).stamp, "Counted", counted).Verify(t, "")
-	scenariotest.Pair(fresh, (*signer).stampRelocked, "Counted", counted).ExpectViolation(t, "", "Counted")
+	scenariotest.Pair(fresh, (*signer).stamp, "Counted", counted).Verify(t)
+	scenariotest.Pair(fresh, (*signer).stampRelocked, "Counted", counted).ExpectViolation(t, "Counted")
 	// keys.Valid reads the key, and gives either answer.
 	same := func(s *signer) bool { return !go2tla.Done("a") || s.same }
-	scenariotest.Pair(fresh, (*signer).stamp, "Same", same).ExpectViolation(t, "", "Same")
+	scenariotest.Pair(fresh, (*signer).stamp, "Same", same).ExpectViolation(t, "Same")
 	// keys.Clean changes only its own copy of the stamp, and returns it.
 	cleaned := func(s *signer) bool { return !go2tla.Done("a") || s.tag.N == 1 }
-	scenariotest.Pair(fresh, (*signer).stamp, "Cleaned", cleaned).ExpectViolation(t, "", "Cleaned")
+	scenariotest.Pair(fresh, (*signer).stamp, "Cleaned", cleaned).ExpectViolation(t, "Cleaned")
 }
 
 // A function of the module that passes what it is given on to functions
@@ -38,19 +38,19 @@ func TestALibraryReadsWhatAPointerPointsTo(t *testing.T) {
 // gives any value, so the code around it is read, and a lock let go
 // between a read and a write loses an update.
 func TestAFunctionOfTheModuleThatOnlyReads(t *testing.T) {
-	scenariotest.Pair(fresh, (*signer).followed, "Counted", counted).Verify(t, "")
-	scenariotest.Pair(fresh, (*signer).followedRelocked, "Counted", counted).ExpectViolation(t, "", "Counted")
+	scenariotest.Pair(fresh, (*signer).followed, "Counted", counted).Verify(t)
+	scenariotest.Pair(fresh, (*signer).followedRelocked, "Counted", counted).ExpectViolation(t, "Counted")
 	// LoadPair is read: the policy gives either answer.
-	scenariotest.Pair(fresh, (*signer).paired, "Counted", counted).Verify(t, "")
+	scenariotest.Pair(fresh, (*signer).paired, "Counted", counted).Verify(t)
 	pairedTrue := func(s *signer) bool { return !go2tla.Done("a") || s.same }
-	scenariotest.Pair(fresh, (*signer).paired, "PairedTrue", pairedTrue).ExpectViolation(t, "", "PairedTrue")
+	scenariotest.Pair(fresh, (*signer).paired, "PairedTrue", pairedTrue).ExpectViolation(t, "PairedTrue")
 	pairedFalse := func(s *signer) bool { return !go2tla.Done("a") || !s.same }
-	scenariotest.Pair(fresh, (*signer).paired, "PairedFalse", pairedFalse).ExpectViolation(t, "", "PairedFalse")
-	scenariotest.Pair(fresh, (*signer).checked, "Counted", counted).Verify(t, "")
-	scenariotest.Pair(fresh, (*signer).quiet, "Counted", counted).Verify(t, "")
-	scenariotest.Pair(fresh, (*signer).returned, "Counted", counted).Verify(t, "")
-	scenariotest.Pair(fresh, (*signer).valued, "Counted", counted).Verify(t, "")
-	scenariotest.Pair(fresh, (*signer).valuedRelocked, "Counted", counted).ExpectViolation(t, "", "Counted")
+	scenariotest.Pair(fresh, (*signer).paired, "PairedFalse", pairedFalse).ExpectViolation(t, "PairedFalse")
+	scenariotest.Pair(fresh, (*signer).checked, "Counted", counted).Verify(t)
+	scenariotest.Pair(fresh, (*signer).quiet, "Counted", counted).Verify(t)
+	scenariotest.Pair(fresh, (*signer).returned, "Counted", counted).Verify(t)
+	scenariotest.Pair(fresh, (*signer).valued, "Counted", counted).Verify(t)
+	scenariotest.Pair(fresh, (*signer).valuedRelocked, "Counted", counted).ExpectViolation(t, "Counted")
 
 	// Only one caller needs the library results. The other just has
 	// to increment n while the first has let go of the lock.
@@ -60,7 +60,7 @@ func TestAFunctionOfTheModuleThatOnlyReads(t *testing.T) {
 		s.n++
 		s.mu.Unlock()
 	}
-	control.ExpectViolation(t, "", "Counted")
+	control.ExpectViolation(t, "Counted")
 }
 
 // A function of the module that stores only to value fields of what a
@@ -68,28 +68,28 @@ func TestAFunctionOfTheModuleThatOnlyReads(t *testing.T) {
 // fills what it is given: the outcome keeps its value, or takes its zero
 // value or a made-up one, and the items stay as they were.
 func TestAFunctionThatStoresFieldsFillsThem(t *testing.T) {
-	scenariotest.Pair(fresh, (*signer).settled, "Counted", counted).Verify(t, "")
+	scenariotest.Pair(fresh, (*signer).settled, "Counted", counted).Verify(t)
 	// Each stored field keeps its value, takes its zero value, or takes
 	// the policy's other value; the items stay as they were.
 	sample := func(s *signer) bool {
 		return (s.result.Outcome == "start" || s.result.Outcome == "" || s.result.Outcome == "{text}") &&
 			(s.result.Count == 5 || s.result.Count == 0 || s.result.Count == -1)
 	}
-	scenariotest.Pair(fresh, (*signer).settled, "Sample", sample).Verify(t, "")
+	scenariotest.Pair(fresh, (*signer).settled, "Sample", sample).Verify(t)
 	kept := func(s *signer) bool { return !go2tla.Done("a") || s.result.Count == 5 }
-	scenariotest.Pair(fresh, (*signer).settled, "Kept", kept).ExpectViolation(t, "", "Kept")
+	scenariotest.Pair(fresh, (*signer).settled, "Kept", kept).ExpectViolation(t, "Kept")
 	outcomeKept := func(s *signer) bool { return !go2tla.Done("a") || s.result.Outcome == "start" }
-	scenariotest.Pair(fresh, (*signer).settled, "OutcomeKept", outcomeKept).ExpectViolation(t, "", "OutcomeKept")
+	scenariotest.Pair(fresh, (*signer).settled, "OutcomeKept", outcomeKept).ExpectViolation(t, "OutcomeKept")
 	zeroed := func(s *signer) bool { return !go2tla.Done("a") || s.result.Count != 0 }
-	scenariotest.Pair(fresh, (*signer).settled, "Zeroed", zeroed).ExpectViolation(t, "", "Zeroed")
+	scenariotest.Pair(fresh, (*signer).settled, "Zeroed", zeroed).ExpectViolation(t, "Zeroed")
 	items := func(s *signer) bool { return !go2tla.Done("a") || s.sum == 1 }
-	scenariotest.Pair(fresh, (*signer).settled, "Items", items).Verify(t, "")
+	scenariotest.Pair(fresh, (*signer).settled, "Items", items).Verify(t)
 	// A field a struct brings along from one it embeds by value is filled
 	// where it lives.
 	tallied := func(s *signer) bool { return !go2tla.Done("a") || s.tallied.Count == 0 }
-	scenariotest.Pair(fresh, (*signer).settled, "Tallied", tallied).ExpectViolation(t, "", "Tallied")
+	scenariotest.Pair(fresh, (*signer).settled, "Tallied", tallied).ExpectViolation(t, "Tallied")
 	// A nil pointer ends the check, where Go may stop.
-	scenariotest.UnfinishedBecause(t, scenariotest.Pair(fresh, (*signer).settleNil, "Any", func(s *signer) bool { return s.n >= 0 }), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.Pair(fresh, (*signer).settleNil, "Any", func(s *signer) bool { return s.n >= 0 }),
 		"is given a nil *keys.Result")
 }
 
@@ -202,8 +202,8 @@ func TestACopyThatSharesASliceIsWritten(t *testing.T) {
 	if _, err := scenariotest.Pair(fresh, (*signer).scratched, "Any", always).Generate("X"); err != nil {
 		t.Errorf("scratched: %v", err)
 	}
-	scenariotest.Pair(fresh, (*signer).copies, "Counted", counted).Verify(t, "")
-	scenariotest.Pair(fresh, (*signer).copiesRelocked, "Counted", counted).ExpectViolation(t, "", "Counted")
+	scenariotest.Pair(fresh, (*signer).copies, "Counted", counted).Verify(t)
+	scenariotest.Pair(fresh, (*signer).copiesRelocked, "Counted", counted).ExpectViolation(t, "Counted")
 }
 
 // The scenario calls each of these helpers itself, so the name scan reads

@@ -53,9 +53,9 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 	var goRules []extract.TranslatedRule
 	switch {
 	case contract == "" && len(s.rules) == 0:
-		return errors.New("go2tla: a scenario check needs rules: Rules in Go, or the path of a .tla contract")
+		return errors.New("go2tla: a scenario check needs rules: state them in Go in Rules, or give the path of a .tla contract in Contract (a SourceScenario takes only Contract)")
 	case contract != "" && len(s.rules) > 0:
-		return errors.New("go2tla: give the scenario's rules in Rules or in a contract, not both: pass \"\" as the contract")
+		return errors.New("go2tla: the scenario has both Rules and Contract, and a check takes its rules from one: remove Rules or Contract")
 	case contract == "":
 		if goRules, err = s.goRuleExprs(p); err != nil {
 			return err

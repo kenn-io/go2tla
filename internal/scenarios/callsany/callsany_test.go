@@ -125,7 +125,7 @@ func TestALibraryThatKeepsAClockReads(t *testing.T) {
 	}
 	// A clock set where the check did not see ends the check.
 	counting := scenariotest.One(freshCounting, (*tally).withClock, "Any", always)
-	scenariotest.Unfinished(t, counting, "")
+	scenariotest.Unfinished(t, counting)
 	for _, run := range []func(*tally){(*tally).withCounting, (*tally).withStepper} {
 		scenariotest.Refused(t, scenariotest.One(fresh, run, "Any", always),
 			untrackedCallback)
@@ -136,7 +136,7 @@ func TestALibraryThatKeepsAClockReads(t *testing.T) {
 // runs anything, as Go's dereference does; through a pointer to a value it
 // reads the value.
 func TestAValueMethodThroughANilPointerStops(t *testing.T) {
-	scenariotest.PanicContaining(t, scenariotest.One(fresh, (*tally).visitNil, "Any", always), "",
+	scenariotest.PanicContaining(t, scenariotest.One(fresh, (*tally).visitNil, "Any", always),
 		"invalid memory address or nil pointer dereference")
 	scenariotest.Verify(t, fresh, (*tally).visitCell, "Ran", func(g *tally) bool { return !go2tla.Done("a") || g.n == 1 })
 }

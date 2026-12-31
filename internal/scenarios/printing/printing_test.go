@@ -122,10 +122,10 @@ func TestWhatPrintingRefuses(t *testing.T) {
 		{(*box).nilConn, "fmt calls String on a nil *conn, which the check does not follow"},
 		{(*box).wideChar, "fmt prints a character with %c that is not printable ASCII"},
 	} {
-		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, test.run, "Any", func(b *box) bool { return true }), "", test.want)
+		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, test.run, "Any", func(b *box) bool { return true }), test.want)
 	}
 	// The array a format is given is made, with Go's checks, though the
 	// check makes up its text.
-	scenariotest.Panic(t, scenariotest.One(fresh, (*box).shortHash, "Any", func(b *box) bool { return true }), "",
+	scenariotest.Panic(t, scenariotest.One(fresh, (*box).shortHash, "Any", func(b *box) bool { return true }),
 		"index out of range [0] with length 0")
 }
