@@ -30,6 +30,26 @@ go tool go2tla init internal/queue/worker.go Worker.merge
 
 The starter test fails until you state the rule the callers must obey. [Add a check to a repository you already have](docs/adopting.md) follows these steps on a cache that two callers share.
 
+### Let a coding agent write the check
+
+This repository ships two agent skills. [`go2tla-write-check`](skills/go2tla-write-check/SKILL.md) teaches an agent to write a check and prove that it can fail. [`go2tla-check-result`](skills/go2tla-check-result/SKILL.md) teaches it what to do with a violation, a refusal, or a search that stopped early.
+
+In Claude Code, install them as a plugin:
+
+```sh
+claude plugin marketplace add kenn-io/go2tla
+claude plugin install go2tla@go2tla
+```
+
+In Codex:
+
+```sh
+codex plugin marketplace add kenn-io/go2tla
+codex plugin add go2tla@go2tla
+```
+
+The plugin follows this repository, not the version your module pins. To use the skills of the pinned version, [copy them out of the module](docs/adopting.md#7-give-the-skills-to-a-coding-agent).
+
 ## Is the model right?
 
 For a `Scenario`, read [what a passing check does not prove](docs/reference.md#what-a-passing-check-does-not-prove) about library writes, sampled results and callbacks.

@@ -1,0 +1,18 @@
+{
+  "name": "go2tla",
+  "description": "Skills for writing go2tla model checks of concurrent Go code and acting on their results.",
+  "author": {
+    "name": "kenn-io",
+    "url": "https://github.com/kenn-io"
+  },
+  "homepage": "https://github.com/kenn-io/go2tla",
+  "repository": "https://github.com/kenn-io/go2tla",
+  "license": "MIT",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "go2tla",
+    "shortDescription": "Write and read go2tla model checks of concurrent Go code.",
+    "developerName": "kenn-io",
+    "category": "Coding"
+  }
+}

@@ -21,6 +21,7 @@
 - `internal/scenarios/clockmix/` compares checks with Go: programs that mix clock readings, durations, counts and library values run over a clock the test drives, and a check must not pass where a run in Go breaks its rule. `make clockmix` writes them again after a change to `gen`. When you change how times or durations are read, write a few thousand with `gen -seed` and run them too. Add a run with `gen -after`, whose programs also start timers.
 - A use of a number or a text the check does not know ends the check in one place, `lowerer.expr`. A use that only moves one calls `carry`. Add to those with care: a missing guard there is a check that passes wrongly.
 - `cmd/go2tla` is the `scan`, `inspect`, `init` and `doctor` command.
+- `skills/<name>/SKILL.md` are the skills users give to their coding agents. `.claude-plugin` and `.codex-plugin` point at the same directory. `cmd/go2tla/skills_test.go` runs their `go` and `sh` blocks and provokes each message they quote, so a Go block starts with a comment that is its path. Update them when a message, a command or a limit they name changes.
 - `testdata/<name>/` holds the Go fixtures that the root tests read as source.
 - `lint/testdata/src/` holds the plugin's fixtures. A `// want` comment marks each line that must get a diagnostic.
 - `examples/` holds checks that read Forge's source. `examples/forge/review-draft` holds recorded browser traces that a test replays against a contract.

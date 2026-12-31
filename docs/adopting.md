@@ -143,6 +143,20 @@ A prek or pre-commit hook can run that command when a Go file, contract or confi
 
 Without the checker on `PATH`, `Verify` and `ExpectViolation` skip the test on a developer's machine and say how to install it. They fail when the `CI` or `GO2TLA_REQUIRE_EVERYSTATE` environment variable is set, so a job that gates a merge cannot pass without checking anything. The CI job that runs the Go tests must therefore install the mise tools.
 
+## 7. Give the skills to a coding agent
+
+Go downloads the whole module, so the skills of the version pinned in step 1 are already on disk in the module's `skills/` directory. Copy them into your repository for Claude Code:
+
+```sh
+mkdir -p .claude/skills
+cp -r "$(go list -m -f '{{.Dir}}' go.kenn.io/go2tla)"/skills/* .claude/skills/
+chmod -R u+w .claude/skills/go2tla-*
+```
+
+Codex reads `.agents/skills` instead of `.claude/skills`.
+
+The files in Go's module cache are read-only. Without `chmod`, the next copy fails. Copy them again after you update `go.kenn.io/go2tla`. [The README](../README.md#let-a-coding-agent-write-the-check) has the commands that install the same skills as a plugin.
+
 ## Channels and goroutines
 
 [The signing-key example](../examples/jwks) binds a channel receive and close in a `Model`. [The idle timer example](../examples/idleclose) uses a Go `Scenario` to check a request that waits for a close. See [channel operations](reference.md#channel-operations) and [Go statements](reference.md#go-statements) for how to bind these operations.
