@@ -16,53 +16,68 @@ import (
 	"go.kenn.io/go2tla/internal/extract"
 )
 
-// Scenario is a race check written in Go. Setup builds the objects the
-// callers share and returns them. Each function in Actors is one caller: it
-// takes what Setup returned and runs once, while the others run.
+// Scenario is a concurrency check written in Go. Setup builds the shared state,
+// Actors names the concurrent callers that run on it, and Rules states what
+// must hold in every reachable state.
 //
-// The functions are never called. The check finds the source of each one and
-// reads it, with the functions of the package it calls, and keeps the values
-// that code touches in state of its own. So a scenario has no Calls, Assigns
-// or Conditions: the code says what it does. Code the check cannot read is
-// refused with its position.
+// The check reads the Go source of each function and the package functions it
+// calls, and never runs them. Because the functions are read rather than run,
+// a function literal cannot read variables from the enclosing test. Code the
+// check cannot read is refused with its source position.
 //
-// The callers switch only at synchronization points: a call on a sync.Mutex.
-// The code from one such call to the next is one step. Go behaves this way
-// for a program without data races, which the check assumes and does not
-// test; `go test -race` reports a race on a schedule the tests run.
+// Callers switch only at synchronization points: a call on a sync type, an
+// atomic operation, or a channel operation. Everything from one
+// synchronization point to the next is a single step. Go behaves this way for
+// programs without data races; Scenario assumes there are no data races and
+// does not test for them, so keep running go test -race.
 //
-// The test must be in the package under test, not in an external test
-// package, so the functions can reach unexported fields.
+// Write the check in the package under test, not in an external _test package,
+// so the functions can reach unexported fields. State rules in Rules and pass
+// "" as the contract argument to Verify, ExpectViolation, and Check, or leave
+// Rules empty and pass a hand-written .tla contract with a sibling .cfg file.
 type Scenario[T any] struct {
-	Setup  func() T
+	// Setup builds the shared state each run starts from and returns it. It
+	// runs once, alone, before any caller starts.
+	Setup func() T
+	// Actors maps each caller's name to the function it runs. Each caller
+	// takes what Setup returned and runs once while the others run. A caller
+	// can be a function literal, a declared function, or a method expression
+	// such as (*counter).add.
 	Actors map[string]func(T)
-	// Rules are the rules of the check written in Go, by name: each
-	// reports whether a state is allowed, given what Setup returned. They
-	// are read, never run. With Rules, Check, Verify and ExpectViolation
-	// take no contract: pass "".
+	// Rules holds the check's rules in Go, keyed by rule name. Each function
+	// takes what Setup returned and reports whether a state is allowed; rules
+	// are read, never run, and can use All and Done. This is the normal
+	// way to state rules: pass "" as the contract to Check, Verify, and
+	// ExpectViolation.
 	Rules map[string]func(T) bool
-	// FollowLibrarySource reads closed library functions that return a
-	// literal or zero composite, and the constructors and value methods of
-	// structs that keep only scalars, all private, as pgconn.CommandTag, and
-	// the hashicorp/golang-lru cache. It refuses one it cannot read. It
-	// applies only to checks with Go rules.
-	// Stubs take precedence. Generate always uses ordinary dispatch.
+	// FollowLibrarySource lets a check with Go rules read three kinds of
+	// library function from source instead of sampling their results:
+	// functions that return a literal or empty struct, constructors and value
+	// methods of structs whose fields are all unexported booleans, integers,
+	// or strings (such as pgconn.CommandTag), and lru.New, Cache.Add, and
+	// Cache.Get from github.com/hashicorp/golang-lru/v2. For a struct of
+	// private scalars, the check reads the function or refuses the check. It
+	// defaults to false, Stubs take precedence, and Generate ignores it.
 	FollowLibrarySource bool
-	// Stubs stand in for calls the check cannot read, by the call's name
-	// as a refusal gives it: "time.Now", "Store.Get". Each is a function of
-	// the test that takes what a method is called on, then the call's
-	// arguments, and returns what the call returns. The check reads it in
-	// place of the call.
+	// Stubs replaces calls the check cannot read, keyed by the call name a
+	// refusal reports (for example, "time.Now" or "Store.Get"). Each entry is
+	// a Go function written in the test, in the package under test. It takes
+	// the receiver (for a method) followed by the call's arguments, and
+	// returns the call's results. The check reads the stub in place of the
+	// call.
 	Stubs map[string]any
 }
 
-// SourceScenario is a Scenario whose functions are named, for code the test
-// binary does not build, such as a fixture under testdata. File is a Go file
-// of the package. Setup and each value of Actors name a function of that
-// package, declared in any of its files.
+// SourceScenario is a [Scenario] whose functions are named as strings rather
+// than Go function values, for code the test binary does not build (such as a
+// fixture under testdata). It checks rules from a .tla contract file.
 type SourceScenario struct {
+	// File is any Go file of the package under check. Setup names the
+	// zero-argument setup function declared in that package.
 	File, Setup string
-	Actors      map[string]string
+	// Actors maps each caller's name to the name of a function declared in the
+	// package.
+	Actors map[string]string
 }
 
 // scenario is a scenario's functions as found in a type-checked package.
@@ -272,53 +287,66 @@ func expectScenarioViolation(t testing.TB, r reader, contract, name string, opts
 	return expected(t, err, contract, name)
 }
 
-// Generate returns the text of the GoFlow module the scenario produces,
-// without running the checker. Check adds to it one name for each rule the
-// contract's config lists, which Generate does not read.
+// Generate returns the text of the generated GoFlow TLA+ module for s without
+// running the checker. Pass the name of a .tla contract module; Check adds the
+// contract config's rule names, which Generate does not read.
 func (s Scenario[T]) Generate(contractModule string) (string, error) {
 	return generateScenario(s, contractModule)
 }
 
-// Check reads the scenario, runs the checker against the rules contract and
-// its config name, and returns nil, a *Violation, an *Unfinished, or an error
-// that says why the scenario could not be read or checked.
+// Check reads s, runs the Everystate checker, and returns nil when every
+// explored order satisfies every rule. Pass "" for contract when rules are in
+// s.Rules, or the path to a .tla contract (with a sibling .cfg file) when
+// s.Rules is empty. Otherwise Check returns a [*Violation], an [*Unfinished],
+// an error wrapping [ErrNoChecker], or an error explaining why code could not
+// be read, with its position.
 func (s Scenario[T]) Check(ctx context.Context, contract string, opts ...Option) error {
 	return checkScenario(ctx, s, contract, opts)
 }
 
-// Verify fails the test on any error from Check.
+// Verify runs [Scenario.Check] and fails t on any error. Pass "" for contract
+// when rules are in s.Rules, or a .tla contract path otherwise. On a developer
+// machine it skips t when no checker is found and none can be fetched; in CI
+// (or with GO2TLA_REQUIRE_EVERYSTATE set) it fails t. See [ErrNoChecker].
 func (s Scenario[T]) Verify(t testing.TB, contract string, opts ...Option) {
 	t.Helper()
 	verifyScenario(t, s, contract, opts)
 }
 
-// ExpectViolation requires a counterexample for the rule called name and
-// returns it. Use it for a control, as the function of that name.
+// ExpectViolation requires a counterexample for the rule called name (or ""
+// for a deadlock) and returns it. Use it for a control test whose guard is
+// removed or misplaced. Pass "" for contract when rules are in s.Rules. A
+// panic does not satisfy an expectation. Missing checkers skip on a developer
+// machine and fail in CI; see [ErrNoChecker].
 func (s Scenario[T]) ExpectViolation(t testing.TB, contract, name string, opts ...Option) *Violation {
 	t.Helper()
 	return expectScenarioViolation(t, s, contract, name, opts)
 }
 
-// Generate returns the text of the GoFlow module the scenario produces,
-// without running the checker. Check adds to it one name for each rule the
-// contract's config lists, which Generate does not read.
+// Generate returns the text of the generated GoFlow TLA+ module for s without
+// running the checker. Check adds the contract config's rule names, which
+// Generate does not read.
 func (s SourceScenario) Generate(contractModule string) (string, error) {
 	return generateScenario(s, contractModule)
 }
 
-// Check is Scenario.Check for a scenario whose functions are named.
+// Check is [Scenario.Check] for a scenario whose functions are named in
+// source. contract is the path to a .tla contract with a sibling .cfg file.
 func (s SourceScenario) Check(ctx context.Context, contract string, opts ...Option) error {
 	return checkScenario(ctx, s, contract, opts)
 }
 
-// Verify fails the test on any error from Check.
+// Verify runs [SourceScenario.Check] and fails t on any error. On a developer
+// machine it skips t when no checker is found and none can be fetched; in CI
+// it fails t. See [ErrNoChecker].
 func (s SourceScenario) Verify(t testing.TB, contract string, opts ...Option) {
 	t.Helper()
 	verifyScenario(t, s, contract, opts)
 }
 
-// ExpectViolation requires a counterexample for the rule called name and
-// returns it.
+// ExpectViolation requires a counterexample for the rule called name (or ""
+// for a deadlock) and returns it. Missing checkers skip on a developer machine
+// and fail in CI; see [ErrNoChecker].
 func (s SourceScenario) ExpectViolation(t testing.TB, contract, name string, opts ...Option) *Violation {
 	t.Helper()
 	return expectScenarioViolation(t, s, contract, name, opts)

@@ -23,9 +23,10 @@ import (
 	"go.kenn.io/go2tla/internal/tla"
 )
 
-// Verify fails the calling Go test on a counterexample or incomplete check.
-// Without the Everystate executable it skips the test on a developer machine
-// and fails it in CI; see ErrNoChecker.
+// Verify runs [Check] on a [Model] and its .tla contract, failing t on a
+// counterexample or incomplete check. On a developer machine it skips t when
+// no checker is found and none can be fetched; in CI (or with
+// GO2TLA_REQUIRE_EVERYSTATE set) it fails t. See [ErrNoChecker].
 func Verify(t testing.TB, model Model, contract string, opts ...Option) {
 	t.Helper()
 	if err := Check(testContext(t), model, contract, opts...); err != nil {
@@ -35,10 +36,12 @@ func Verify(t testing.TB, model Model, contract string, opts ...Option) {
 }
 
 // ExpectViolation requires a counterexample for the named invariant or
-// property and returns it. Use it for a control: a copy of the model with the
-// guard under test removed or misplaced, which must fail for the passing check
-// to mean anything. It treats a missing checker as Verify does, and fails with
-// the Unfinished error alone when the search was stopped.
+// property (or "" for a deadlock) on a [Model] and returns it. Use it for a
+// control: a copy of the model with the guard under test removed or misplaced,
+// which must fail for the passing check to mean anything. It skips on a
+// developer machine when no checker is found and none can be fetched, fails in
+// CI (see [ErrNoChecker]), and fails with the [*Unfinished] error alone when
+// the search stopped early.
 func ExpectViolation(t testing.TB, model Model, contract, name string, opts ...Option) *Violation {
 	t.Helper()
 	return expected(t, Check(testContext(t), model, contract, opts...), contract, name)
@@ -141,11 +144,12 @@ type Unfinished struct {
 	scenario bool
 }
 
-// LoopSite is a loop in a selected function.
+// LoopSite describes a loop reported in [Unfinished.Loops].
 type LoopSite struct {
 	// Function names the function that holds it, as Selector writes it.
 	Function string
-	Pos      token.Position
+	// Pos is the loop's position in the Go source.
+	Pos token.Position
 	// Key is the Model.Conditions key that binds the loop. It is empty for a
 	// for statement with no condition or with the condition true, which only
 	// a branch inside it leaves.
@@ -364,26 +368,26 @@ func boundReads(out *strings.Builder, e ast.Expr, bindings map[string]string) {
 	}
 }
 
-// Violation is a counterexample returned by Everystate. Steps holds one line
-// per step with the actor, the Go position, the call or condition, and the
-// contract variables the step changed. State is the final state.
-//
-// A Status of "deadlock" has no Name: the run ends with a caller that has not
-// returned and no step any caller can take. Waiting then names each such
-// caller and the steps it is waiting to take.
-//
-// A Status of "panic" has no Name either: a scenario check read code that
-// stops the Go program, by a panic or a fatal error of the runtime. State
-// holds its message under "fatal error". A stopped program is a failure
-// whatever the contract says, so the result names no rule. Broke holds the
-// rule the stopped state does break, when the checker found the state that
-// way, for a rule written about how a program may stop.
+// Violation is a counterexample returned by [Check] or [Scenario.Check] when a
+// rule breaks, callers deadlock, or code stops the program.
 type Violation struct {
+	// Status is the failure kind: "invariant", "invariant-init",
+	// "action-property", "implied-init", "liveness", "deadlock", or "panic".
+	// Name is the broken invariant or property, or empty for "deadlock" and
+	// "panic".
 	Status, Name string
-	Steps        []string
-	State        map[string]string
-	Waiting      []string
-	Broke        string
+	// Steps holds one line per step starting from "Initial state", with the
+	// actor, Go position, step text, and variables changed by that step.
+	Steps []string
+	// State holds the final variable values. For "panic" (and fatal sync
+	// errors in a Model), it holds Go's message under "fatal error".
+	State map[string]string
+	// Waiting lists, for Status "deadlock", each unfinished caller and the
+	// steps it is waiting to take.
+	Waiting []string
+	// Broke holds, for Status "panic", the rule that the stopped state also
+	// breaks when the checker reached that state through that rule.
+	Broke string
 }
 
 func (v *Violation) Error() string {
@@ -548,10 +552,11 @@ func counter(pcs, actor string) (int, bool) {
 	return pc, err == nil
 }
 
-// Check generates a fresh GoFlow module and checks it against contract (.tla)
-// with the sibling .cfg. See Version for the checker it runs.
-// It returns an *Unfinished error for a search that finds more than
-// DefaultMaxStates distinct states; MaxStates changes that limit.
+// Check generates a fresh GoFlow module from model and checks it against
+// contract (.tla) with its sibling .cfg file. It returns nil on pass, a
+// [*Violation], an [*Unfinished] (by default after [DefaultMaxStates] distinct
+// states; [MaxStates] changes that limit), an error wrapping [ErrNoChecker],
+// or a setup error. See [Version] for the checker it runs.
 func Check(ctx context.Context, model Model, contract string, opts ...Option) (err error) {
 	ctx, check := startCheck(ctx, contract)
 	defer func() { check.close(err) }()

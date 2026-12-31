@@ -1,33 +1,137 @@
 # <img src="docs/images/logo.svg" width="36" alt=""> go2tla
 
-The Go package `go.kenn.io/go2tla` turns a selected function's control flow into TLA+ and checks it from an ordinary Go test. With a `Model`, you name the concurrent callers, describe what the shared operations do, and state the rule they must obey. Declare a `sync.Mutex`, `sync.RWMutex` or `sync.Once` in `Model.Sync` and the generator supplies its meaning. The generator reads the order of branches, calls, and returns from Go. `go2tla` fetches [Everystate](https://github.com/mattzcarey/everystate) to explore the resulting model.
+[![Go Reference](https://pkg.go.dev/badge/go.kenn.io/go2tla.svg)](https://pkg.go.dev/go.kenn.io/go2tla)
 
-New to `go2tla` or model checking? Start with the [Introduction](docs/introduction.md).
+`go2tla` reads concurrent Go functions and tries every order their callers can run in, from an ordinary `go test`. You write the setup, the callers, and the rules in Go, and it reports a pass or the exact Go steps that broke a rule. Unlike `go test -race`, which reports data races only on the schedules a test run happens to take, `go2tla` checks every interleaving of the callers and start state you name, up to the state limit, and catches logic races even when every access holds a lock.
+
+New to `go2tla`? Start with the [Introduction](docs/introduction.md).
 
 ![How go2tla works. You write the setup, the callers and the rules in Go. It tries every order the callers can run in, and reports a pass or the steps that broke a rule. To use it, add the package, write a Scenario, break the code on purpose to prove the check works, and run go test in CI.](docs/images/how-it-works.svg)
 
-## Try it
+## See a check pass and fail
 
-With Go 1.27.5 or later, run the standalone fixture from the root of this checkout. The first check [fetches the checker](docs/reference.md#running-the-checker).
+Two callers each try to withdraw 80 from an account holding 100. Every read and write of `balance` holds `a.mu`, so `go test -race` passes on both methods below, while `withdrawInTwoSteps` drops the lock between the check and the subtraction.
 
-```sh
-go test -count=1 -v -run '^TestQueuedWorker$' .
+```go
+type account struct {
+	mu      sync.Mutex
+	balance int
+}
+
+func (a *account) withdraw(n int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.balance >= n {
+		a.balance -= n
+	}
+}
+
+func (a *account) withdrawInTwoSteps(n int) {
+	a.mu.Lock()
+	enough := a.balance >= n
+	a.mu.Unlock()
+	if enough {
+		a.mu.Lock()
+		a.balance -= n
+		a.mu.Unlock()
+	}
+}
 ```
 
-The test should pass. It first checks that a deferred merge worker cannot submit after an immediate request has already been accepted. Then it moves the same guard outside the lock in a temporary copy of the source. The test requires the checker to catch the resulting race and name the Go call that made the stale submission. [Read the counterexample](docs/getting-started.md#deliberate-failing-run)
+In a test inside the same package, write a `Scenario` for the safe code and an `ExpectViolation` control for the broken variant:
+
+```go
+func TestWithdraw(t *testing.T) {
+	go2tla.Scenario[*account]{
+		Setup: func() *account { return &account{balance: 100} },
+		Actors: map[string]func(*account){
+			"ann": func(a *account) { a.withdraw(80) },
+			"bob": func(a *account) { a.withdraw(80) },
+		},
+		Rules: map[string]func(*account) bool{
+			"NeverOverdrawn": func(a *account) bool { return a.balance >= 0 },
+		},
+	}.Verify(t, "")
+}
+
+func TestWithdrawControl(t *testing.T) {
+	v := go2tla.Scenario[*account]{
+		Setup: func() *account { return &account{balance: 100} },
+		Actors: map[string]func(*account){
+			"ann": func(a *account) { a.withdrawInTwoSteps(80) },
+			"bob": func(a *account) { a.withdrawInTwoSteps(80) },
+		},
+		Rules: map[string]func(*account) bool{
+			"NeverOverdrawn": func(a *account) bool { return a.balance >= 0 },
+		},
+	}.ExpectViolation(t, "", "NeverOverdrawn")
+	t.Log(v)
+}
+```
+
+`TestWithdraw` passes across every interleaving. `TestWithdrawControl` logs the counterexample that breaks `NeverOverdrawn` (per-step state diffs and final heap details trimmed; `balance` ends at `-60`):
+
+```text
+go2tla: invariant NeverOverdrawn violated after 8 steps
+   0  Initial state
+   1  ann  account_test.go:26:11  starts; bob  account_test.go:27:11  starts
+   2  ann  account.go:19:2  a.mu.Lock
+   3  ann  account.go:21:2  a.mu.Unlock
+   4  bob  account.go:19:2  a.mu.Lock
+   5  bob  account.go:21:2  a.mu.Unlock
+   6  ann  account.go:23:3  a.mu.Lock
+   7  ann  account.go:25:3  a.mu.Unlock
+   8  bob  account.go:23:3  a.mu.Lock
+... (variable diffs and final state trimmed; balance ends at -60)
+```
+
+To run this example from a checkout of this repository (Go 1.27.5 or later):
+
+```sh
+go test -count=1 -v -run '^TestTheScenarioExample$' .
+```
 
 ## Use it in your own repository
 
-A `Model` check is a Go test, a TLA+ contract and a config beside the code they read. The Go source needs no annotations or changes. The `go2tla` command finds candidate functions, lists what each offers to bind, and writes the starter files. With a [`Scenario`](docs/reference.md#checks-written-in-go), you can write the setup, callers and rules entirely in Go.
+Requires Go 1.27.5 or later.
+
+1. Add the package to your module:
+
+    ```sh
+    go get go.kenn.io/go2tla
+    ```
+
+2. Write a `Scenario` in a `*_test.go` file inside the package under test (not an external `_test` package), with `Setup`, `Actors`, `Rules`, and a control calling `ExpectViolation`. When your rules are in Go, pass `""` as the contract.
+
+3. Run `go test`.
+
+Under the hood, `go2tla` builds a TLA+ model and runs the [Everystate](https://github.com/mattzcarey/everystate) checker. If `EVERYSTATE_BIN` is set, `go2tla` runs it whatever its version. Otherwise it uses an `everystate` on `PATH` whose version matches `go2tla.Version` exactly; on the first run without either, `go2tla` downloads its own copy (about 2 MB) into your cache directory and verifies its checksum, and later runs need no network. Prebuilt releases cover Linux and macOS on `amd64` and `arm64`, and Windows on `amd64`. When no checker is found and none can be fetched, `Verify` and `ExpectViolation` skip the test on a developer machine and fail it when `CI` or `GO2TLA_REQUIRE_EVERYSTATE` is set. See [Running the checker](docs/reference.md#running-the-checker).
+
+## What a pass assumes
+
+- **No data races.** Callers switch only at synchronization points: calls on sync types, atomic operations, or channel operations. Keep running `go test -race` on real concurrent runs.
+- **Fixed scenario and bounded search.** A pass covers only the callers and start state you named. Searches stop after 100,000 distinct states unless `MaxStates` changes the limit.
+- **Sampled library results.** For outside calls the check does not read from source, some results are sampled (for example, a signed integer is `-1`, `0`, or `1`). Read [what a passing check does not prove](docs/reference.md#what-a-passing-check-does-not-prove) before relying on a green check.
+
+## go2tla checks its own code
+
+Two parts of `go2tla` have checks in `go test ./...` and CI with no build tag: the run recorder for `Conform` ([`record_go2tla_test.go`](record_go2tla_test.go), [`internal/record/session_go2tla_test.go`](internal/record/session_go2tla_test.go), [`internal/record/session.go`](internal/record/session.go)) and the package cache shared by parallel checks ([`bodies_go2tla_test.go`](bodies_go2tla_test.go), [`bodies.go`](bodies.go)). Each rule also runs on a weakened copy where it must fail, and each check shows that the callers overlap. Stubs replace what each leaves out: how callers end (return, panic, `runtime.Goexit`) and the tracker in the recorder, and `go`, type checking, and the file system in the cache. If you want an example to copy, start from [`bodies_go2tla_test.go`](bodies_go2tla_test.go); the recorder's check is split over two files only because `go2tla` imports the package it checks. Ordinary tests stay beside these checks because a bug in `go2tla` could hide a bug in `go2tla`. A check also assumes there is no data race, so those tests run under the race detector too when that code changes.
+
+## Code a Scenario cannot read: Model and the go2tla command
+
+When a function is too large or uses constructs a `Scenario` refuses, you can use `go2tla.Model` to bind selected calls, assignments, conditions, channels, goroutines, and sync primitives to a hand-written TLA+ contract and `.cfg` file. `go2tla.Conform` then runs the real code and fails when the model does not allow what the code did; see [Checking a model against real runs](docs/reference.md#checking-a-model-against-real-runs).
+
+The `go2tla` command finds candidate functions, lists what a function offers a `Model` to bind, writes starter files for a `Model` (not a `Scenario`), and checks your Everystate setup:
 
 ```sh
 go get -tool go.kenn.io/go2tla/cmd/go2tla
 go tool go2tla scan ./internal/queue
 go tool go2tla inspect internal/queue/worker.go Worker.merge
 go tool go2tla init internal/queue/worker.go Worker.merge
+go tool go2tla doctor
 ```
 
-The starter test fails until you state the rule the callers must obey. [Add a check to a repository you already have](docs/adopting.md) follows these steps on a cache that two callers share.
+[Add a check to a repository you already have](docs/adopting.md) walks through those commands.
 
 ### Let a coding agent write the check
 
@@ -49,61 +153,14 @@ codex plugin add go2tla@go2tla
 
 The plugin follows this repository, not the version your module pins. To use the skills of the pinned version, [copy them out of the module](docs/adopting.md#7-give-the-skills-to-a-coding-agent).
 
-## Is the model right?
-
-For a `Scenario`, read [what a passing check does not prove](docs/reference.md#what-a-passing-check-does-not-prove) about library writes, sampled results and callbacks.
-
-A check proves a rule about the model. `go2tla.Conform` tests the model itself: it runs the real functions, records what they did, and fails when the model does not allow that run. It checks the order of steps, branches, calls and blocking. It catches a change to state only if the recording shows it directly or a later step depends on it. [Checking a model against real runs](docs/reference.md#checking-a-model-against-real-runs) describes what it records and where it stops short.
-
-## go2tla checks its own code
-
-Two parts of `go2tla` have checks in `go test ./...` and CI, with no build tag. Each rule also runs on a weakened copy of the code, where it must fail, and each check shows that the callers really do overlap.
-
-- **Run recorder** ([`record_go2tla_test.go`](record_go2tla_test.go), [`internal/record/session_go2tla_test.go`](internal/record/session_go2tla_test.go), [`internal/record/session.go`](internal/record/session.go)). `Conform` runs callers one at a time, and a turn that takes longer than 30 seconds fails the run. With two callers, another goroutine's probe, and a timer that may fire at any point, only the active caller records. Nothing records after a run ends, and each ends with everything recorded or a failure. Without the timer, no turn waits forever. It leaves out how callers end (return, panic, `runtime.Goexit`) and the tracker; stubs replace them.
-- **Package cache** ([`bodies_go2tla_test.go`](bodies_go2tla_test.go), [`bodies.go`](bodies.go)). Parallel checks share this cache. With three callers in two directories and two wanting one library, each gets its file from its directory's build with the requested library. No build stays under another directory's name. It leaves out `go`, type checking, and the file system; stubs replace them.
-
-Start from [`bodies_go2tla_test.go`](bodies_go2tla_test.go) if you want an example to copy. The recorder's check is split over two files only because `go2tla` imports the package it checks.
-
-Ordinary tests stay beside them because a bug in `go2tla` could hide a bug in `go2tla`. A check also assumes there is no data race, so those tests run under the race detector too when that code changes.
-
-## What goes in the Go test?
-
-Each actor executes the selected function once. Here the `//tla:process` comment identifies the function in `merge.go`. In existing code you set `Function` to its name. The `Calls` and `Conditions` maps connect expressions in that function to the operations and predicates in your contract. `Assigns` does the same for assignments, which is how code under a mutex usually changes shared state. [Go source](testdata/merge/merge.go) · [Contract](examples/forge/Queue.tla)
-
-The lock in this example is a function of the code under check, so the contract describes it. A `sync.Mutex` is declared in `Sync` and stays out of the contract, as in [`TestLoadOnce`](verify_test.go). [Go sync types](docs/reference.md#go-sync-types)
-
-When the callers run different code, such as a launch racing a teardown, set `Processes` to give each actor its own function. [Reference](docs/reference.md#type-model) · [Test](verify_test.go)
-
-When the lock is taken inside a helper, set `Follow` to step through the helper where it is called. [Reference](docs/reference.md#followed-calls) · [Test](callees_test.go)
-
-```go
-func TestMerge(t *testing.T) {
-	model := go2tla.Model{
-		File:   "testdata/merge/merge.go",
-		Actors: []string{"Deferred", "Immediate"},
-		Calls: map[string][]string{
-			"r.acquire":   {"Acquire"},
-			"release":     {"Release"},
-			"p.enqueue":   {"Submit", "Accept"},
-			"r.supersede": {"Supersede"},
-		},
-		Conditions: map[string]string{
-			"deferred":     `self = "Deferred"`,
-			"r.superseded": "superseded",
-			"queued":       "TRUE",
-		},
-	}
-	go2tla.Verify(t, model, "examples/forge/Queue.tla")
-}
-```
-
 ## Developer guides
 
 - [Introduction](docs/introduction.md). What `go2tla` solves, why regular tests and `-race` miss logic races, a runnable example, and what a passing check does and does not prove.
-- [Add a check to a repository you already have](docs/adopting.md). Find a function, write the starter files, state the rule, add a control, and run it from a hook and CI.
-- [Write your first check](docs/getting-started.md). Run a check, read a failure, and add the test helper and optional `golangci-lint` plugin to your project.
+- [When a scenario refuses a function](docs/refusals.md). How to read refusal messages and write stubs.
+- [Add a check to a repository you already have](docs/adopting.md). Find a function, write starter `Model` files, state the rule, add a control, and run checks in hooks and CI.
+- [Write your first check](docs/getting-started.md). Run a `Model` check, read a failure, and set up the optional `golangci-lint` plugin.
 - [Follow a merge through Forge](docs/forge-walkthrough.md). See how an admission callback, a lock, and a provider call become TLA+ transitions, and which assumptions the Go code leaves to you.
-- [Look up a binding or supported Go construct](docs/reference.md). It also covers the `go2tla` command and how `go2tla` finds or fetches the checker.
+- [API and supported Go syntax](docs/reference.md). Look up every `Scenario` and `Model` option, supported Go construct, the `go2tla` command, and how `go2tla` finds or fetches the checker.
 - [Replay a frontend bug](docs/frontend-trace-checking.md). Compare what Chromium observed on a background refresh with a hand-written rule for Forge's **Request changes** form.
 
 ## License

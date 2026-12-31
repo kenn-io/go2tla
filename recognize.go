@@ -18,9 +18,10 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// SyncSite is a value of a Go sync type that a function uses. When Kind is
-// set, Model.Sync[Key] = Primitive{Kind: Kind} gives its calls their built-in
-// meaning. Otherwise Unmodeled says why it has none.
+// SyncSite describes a Go sync value reported in [Outline.Sync] by [Inspect],
+// [InspectFile], and [InspectModel] for tooling such as cmd/go2tla. When Kind
+// is set, Model.Sync[Key] = Primitive{Kind: Kind} gives its calls their
+// built-in meaning; otherwise Unmodeled says why it has none.
 //
 // Recognition needs the package's types. Spelling cannot tell a sync.Mutex
 // from another type with a Lock method, so nothing is listed without them.
@@ -29,12 +30,15 @@ type SyncSite struct {
 	Key string
 	// Type is the Go type, such as "sync.Mutex" or "atomic.Bool".
 	Type string
+	// Kind is the built-in Kind for Model.Sync, or empty when Unmodeled
+	// is set.
 	Kind Kind
 	// Object says which declaration Key resolves to, such as "Server.mu" for
 	// a field, or "parameter mu". Two functions that spell different
 	// declarations alike need Primitive.ByActor to keep them apart.
 	Object string
-	Pos    token.Position
+	// Pos is the first use of Key in the function.
+	Pos token.Position
 	// Calls are the Model.Calls keys of the calls this entry covers.
 	Calls []string
 	// Unmodeled is why the value has no built-in meaning. Its calls keep the
@@ -134,12 +138,11 @@ func file(p *packages.Package, f *ast.File, shape syncshape.Package) *typedFile 
 	return tf
 }
 
-// LoadTypes type-checks every package under dir with one run of the go
-// command. InspectFile then recognizes the sync types in those files without
-// loading each file's package again, while the files are as they were read.
-// It is for a tool that reads many files, such as go2tla scan. A file it
-// could not load is still read from syntax. Inspect, Generate and Check load
-// what they read themselves, each call anew.
+// LoadTypes type-checks every package under dir in one run of the go command,
+// for tooling such as go2tla scan that inspects many files. [InspectFile] then
+// recognizes sync types in those files without loading each package again. A
+// file it could not load is still read from syntax. [Inspect], [Generate], and
+// [Check] load what they read themselves on each call.
 func LoadTypes(dir string, patterns ...string) error {
 	return tree(dir, patterns, nil)
 }
@@ -164,10 +167,12 @@ func tree(dir string, patterns []string, visit func(syncshape.Package)) error {
 	return nil
 }
 
-// SyncHazard is a sync value, in code outside test files, in a shape the
-// check cannot follow. Such a shape is likely a bug of its own: which mutex
-// or Once a call reaches can change while the program runs.
+// SyncHazard is a result of [SyncHazards], used by tooling such as go2tla scan
+// to report a sync value outside test files in a shape a [Model] cannot
+// follow. Such a shape is likely a bug of its own: which mutex or Once a call
+// reaches can change while the program runs.
 type SyncHazard struct {
+	// Pos is where the hazard appears in the Go source.
 	Pos token.Position
 	// Kind names the kind of shape, for a count by kind.
 	Kind string
@@ -177,11 +182,11 @@ type SyncHazard struct {
 	Advice string
 }
 
-// SyncHazards lists the sync values in a shape the check cannot follow in
-// every package under dir that patterns name. It loads them as LoadTypes
-// does, and keeps each file's types as LoadTypes does too, so a tool that
-// needs both runs the go command once. A package that has no types is left
-// out.
+// SyncHazards lists sync values in shapes a [Model] cannot follow across
+// packages under dir that patterns name, for tooling such as go2tla scan. It
+// loads packages as [LoadTypes] does and keeps each file's types for
+// [InspectFile], so a tool that needs both runs the go command once. Packages
+// without type information are left out.
 func SyncHazards(dir string, patterns ...string) ([]SyncHazard, error) {
 	var found []SyncHazard
 	err := tree(dir, patterns, func(p syncshape.Package) {
@@ -620,21 +625,23 @@ func named(t types.Type) string {
 	return types.TypeString(t, func(p *types.Package) string { return p.Name() })
 }
 
-// SyncPlaceError reports a Sync entry whose value is not at a place the
-// check can follow, by the rules of the reference's "What does not" table.
-// Leaving Key out of Sync and binding its calls in Calls avoids it.
+// SyncPlaceError is returned by [Generate] and [Check] for a [Model.Sync]
+// entry whose value is not at a fixed place the check can follow, or whose
+// call cannot be modeled in place (for example, a deferred call that takes
+// multiple steps). Leaving Key out of Sync and binding its calls in Calls
+// avoids it.
 type SyncPlaceError struct {
+	// Key is the Model.Sync key that was refused.
 	Key     string
 	message string
 }
 
 func (e *SyncPlaceError) Error() string { return e.message }
 
-// SyncWriteError reports code the model walks that can give a declared mutex
-// a new one, or whose types the check needs and cannot read. The model keeps
-// one state for each mutex, so the check refuses rather than follow the old
-// one. Leaving the mutexes out of Sync and binding their calls in Calls
-// avoids it.
+// SyncWriteError is returned by [Generate] and [Check] when code a [Model]
+// walks can overwrite a declared sync value (such as a mutex or Once) with a
+// new one, or writes a target whose type the check needs and cannot read.
+// Leaving those values out of Sync and binding their calls in Calls avoids it.
 type SyncWriteError struct {
 	// Type is the Go type the target holds, such as "sync.Mutex", when the
 	// write holds one, or "" when its type cannot be read.

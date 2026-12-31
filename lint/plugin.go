@@ -1,4 +1,42 @@
-// Package lint registers the go2tla golangci-lint module plugin.
+// Package lint registers the go2tla golangci-lint v2 module plugin.
+//
+// The plugin runs a single analyzer named go2tla that reports:
+//
+//   - Every Go construct a Model cannot represent (such as type switches,
+//     goto, panic, recover, or empty select statements) in functions whose doc
+//     comment has an exact //tla:process line.
+//   - Every sync value outside test files in a shape go2tla cannot follow
+//     (such as a *sync.Mutex field, a collection of mutexes, or a sync value
+//     overwritten by assignment).
+//
+// The plugin does not run Everystate, does not check functions selected only
+// by Model.Function without //tla:process, and does not verify bindings or
+// contracts.
+//
+// # Enable the plugin
+//
+// Declare the plugin in .custom-gcl.yml:
+//
+//	version: v2.14.0
+//	plugins:
+//	  - module: go.kenn.io/go2tla
+//	    import: go.kenn.io/go2tla/lint
+//	    version: latest
+//
+// Enable it in .golangci.yml:
+//
+//	version: "2"
+//	linters:
+//	  enable: [go2tla]
+//	  settings:
+//	    custom:
+//	      go2tla:
+//	        type: module
+//
+// Build and run the custom binary:
+//
+//	golangci-lint custom
+//	./custom-gcl run ./...
 package lint
 
 import (

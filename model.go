@@ -1,4 +1,3 @@
-// Package go2tla checks finite projections of Go control flow with the Everystate CLI.
 package go2tla
 
 import (
@@ -21,74 +20,87 @@ import (
 	"golang.org/x/tools/go/cfg"
 )
 
-// Model annotates one Go function, executed once per named actor. Calls bind a
-// Go callee to one or more TLA+ actions taking self. Conditions bind formatted
-// Go conditions to TLA+ predicates. An empty Function selects the single
-// function marked //tla:process in File. An unbound branch explores both outcomes.
-// Unbound calls are assumed to leave the modeled state unchanged.
+// Model annotates Go control flow and binds selected calls, assignments,
+// conditions, channel operations, goroutines, and sync primitives to a
+// hand-written TLA+ contract. Use it when a [Scenario] cannot read the code
+// under check.
 //
-// Assigns binds a variable or field to the actions that run when a statement
-// assigns to it: =, an operator assignment, ++ or --. The key is the left side
-// as written, such as "c.loaded". Code that changes shared state by assignment
-// under a lock needs this; an unbound assignment changes nothing in the model.
-//
-// Processes runs a different function for the named actors, such as a launch
-// racing a deletion. Actors without an entry run File and Function. Calls,
-// Assigns and Conditions are shared, so each bound call and assignment must
-// appear in at least one selected function.
-//
-// Sends, Receives and Closes bind a channel, as written, to the actions that
-// run when a statement sends on it, receives from it or closes it. The action
-// says when the operation can happen: a step that runs Take(self) exists only
-// in states where Take is enabled, so the actor waits there until it is. A
-// channel operation that is not bound never waits and changes nothing. A
-// select takes any case whose action is enabled, and its default only when no
-// bound case is. A range loop receives once per turn when its own key,
-// "range ch", is bound in Receives.
-//
-// Go binds the callee of a go statement, as written, to the actors it starts.
-// Those actors are idle until the statement runs, and each run starts the
-// next idle one. They get their function from Processes. The key "func" names
-// a goroutine started from a function literal; its actors run the literal's
-// body. An empty list says the go statement starts nothing modeled. A go
-// statement that is not bound is an error when its callee may run code of
-// this package, or when its function literal does bound work; see
-// ErrUnboundGo. Any other starts nothing.
-//
-// Follow names the function a call runs, as in "r.reserve": "Resolver.reserve",
-// so the actor steps through that function where the call is. The value
-// selects a function as Function does, in the caller's file or the Go files
-// beside it, or in another file as "path/file.go:Resolver.reserve". A function
-// literal called in place is always followed.
-//
-// Inside a followed function, its receiver and parameters are spelled as the
-// caller passed them, so a key names the same thing in every function the
-// actor runs through. A key that starts with a function and a colon, such as
-// "Resolver.reserve: ok", applies only inside that function, and is preferred
-// there to the plain key.
-//
-// Sync says which values are Go sync types, such as "c.mu" being a
-// sync.Mutex. The generator then gives their calls the meaning Go gives them,
-// with state of its own, and the contract does not mention them. A value that
-// is not listed keeps the rule above: its calls change nothing unless bound.
+// Bindings in Calls, Follow, Assigns, Conditions, Sends, Receives, Closes, and
+// Go are shared across every selected function and matched by spelling. To
+// limit a key to one function, prefix it with that function's name and a colon,
+// as in "Resolver.reserve: ok"; that scoped entry takes precedence over the
+// plain key inside that function. Unbound branches explore both outcomes;
+// unbound calls and assignments leave the contract state unchanged.
 type Model struct {
+	// File is the Go source file holding the modeled function. Function names
+	// that function (or "Type.method" / "(*Type).method" when several types
+	// share the method name). An empty Function selects the single function
+	// marked //tla:process in File.
 	File, Function string
-	Actors         []string
-	Processes      map[string]Process
-	Calls          map[string][]string
-	Follow         map[string]string
-	Assigns        map[string][]string
-	Conditions     map[string]string
-	Sends          map[string][]string
-	Receives       map[string][]string
-	Closes         map[string][]string
-	Go             map[string][]string
-	Sync           map[string]Primitive
+	// Actors lists the unique, non-empty names of the concurrent callers. Each
+	// actor executes its function once.
+	Actors []string
+	// Processes assigns a different Process to named actors, such as a
+	// launch racing a deletion. Actors without an entry run File and Function.
+	// Each bound call and assignment must appear in at least one selected
+	// function.
+	Processes map[string]Process
+	// Calls binds a Go callee, as written in source, to one or more TLA+
+	// actions taking self. Unbound calls leave the modeled state unchanged.
+	Calls map[string][]string
+	// Follow maps a call as written to the function it runs, such as
+	// "r.reserve": "Resolver.reserve", so the actor steps through that
+	// function at the call site. The target is looked up in the caller's file
+	// or sibling Go files, or in another file as
+	// "path/file.go:Resolver.reserve". Function literals called in place are
+	// always followed. Inside a followed function, its receiver and parameters
+	// are spelled as the caller passed them.
+	Follow map[string]string
+	// Assigns binds a left-hand target as written (such as "c.loaded") or a
+	// whole assignment statement to actions that run on =, operator
+	// assignments, :=, ++, --, var declarations with a value, and range
+	// assignments. Code that changes shared state by assignment under a lock
+	// needs an entry here, because an unbound assignment changes nothing in
+	// the model.
+	Assigns map[string][]string
+	// Conditions binds formatted Go branch or loop conditions to TLA+
+	// predicates over contract variables and self. Unbound branches explore
+	// both outcomes.
+	Conditions map[string]string
+	// Sends binds a channel expression as written to actions that run on a
+	// send. The first action determines when the send is enabled, so the actor
+	// waits while it is disabled. Unbound channel operations never wait and
+	// change nothing.
+	Sends map[string][]string
+	// Receives binds a channel expression as written (or "range ch" for a
+	// range loop over a channel, receiving once per turn) to actions that run
+	// on a receive. The first action determines when the receive is enabled.
+	// In a select, any enabled bound case can run, and default runs only when
+	// no bound case is enabled.
+	Receives map[string][]string
+	// Closes binds a channel expression as written to actions that run on
+	// close(ch).
+	Closes map[string][]string
+	// Go binds a go statement's callee as written (or "func" for a function
+	// literal, whose body the actors run) to the actors it starts. Those
+	// actors stay idle until the statement runs, and each execution starts the
+	// next idle one; named callees get their function from Processes. An empty
+	// list states that the go statement starts nothing modeled. Leaving a go
+	// statement unbound is an error wrapping ErrUnboundGo when its callee
+	// may run code of this package or its literal does bound work; any other
+	// unbound go statement starts nothing.
+	Go map[string][]string
+	// Sync maps a Go sync value as written (such as "c.mu") to a Primitive
+	// so the generator supplies Go's semantics in separate state without
+	// mentioning it in the contract. Unlisted values keep the default rule:
+	// their calls change nothing unless bound.
+	Sync map[string]Primitive
 }
 
-// Process selects the Go function one actor executes. An empty Function
-// selects the single function marked //tla:process in File.
+// Process selects the Go function one actor in [Model.Processes] executes.
 type Process struct {
+	// File is the Go source file. Function selects the function in File, or
+	// the single function marked //tla:process when empty.
 	File, Function string
 }
 
@@ -191,7 +203,8 @@ func plain[T any](found []T, decl func(T) *ast.FuncDecl) []T {
 	return found
 }
 
-// Selector returns the Model.Function value that names fn within its file.
+// Selector returns the [Model.Function] value that names fn within its file,
+// for tooling that builds or inspects a [Model].
 func Selector(fn *ast.FuncDecl) string {
 	if r := process.Receiver(fn); r != "" {
 		return r + "." + fn.Name.Name
