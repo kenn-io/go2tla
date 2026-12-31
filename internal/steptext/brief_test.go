@@ -2,6 +2,7 @@ package steptext
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
 	"maps"
 	"slices"
@@ -126,7 +127,7 @@ func TestAStepWithoutAPathIsCounted(t *testing.T) {
 	state := func(pc string) map[string]string {
 		return map[string]string{"goHeap": "<<>>", "goLocals": "[A |-> <<>>]", "goPC": "[A |-> " + pc + "]", "goWake": "[A |-> <<>>]"}
 	}
-	path := map[int][]extract.Ran{1: {{Actor: "A", PC: 1, Heap: "<<>>"}}}
+	path := map[int][]extract.Ran{1: {{To: extract.WayEnd, Actor: "A", PC: 1, Heap: "<<>>"}}}
 	for name, test := range map[string]struct {
 		from string
 		by   []string
@@ -141,11 +142,28 @@ func TestAStepWithoutAPathIsCounted(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := New(p, []map[string]string{state(test.from), state("0")}, times)
 			r.Ran(test.by)
-			r.Path(test.path)
+			r.Paths(test.path)
 			r.Step(1, "")
 			if final := joined(r.Final()); strings.Contains(final, "could not follow 1 of the steps") != test.says {
 				t.Errorf("want it said: %v\n%s", test.says, final)
 			}
 		})
+	}
+}
+
+// The file stands before a line that is not in the file of the line before it.
+func TestLinesNameTheirFile(t *testing.T) {
+	at := func(file string, line int) token.Position { return token.Position{Filename: file, Line: line} }
+	for _, test := range []struct {
+		places []token.Position
+		want   string
+	}{
+		{[]token.Position{at("a.go", 1), at("a.go", 2), at("b.go", 3), at("a.go", 4)}, "a.go:1, 2, b.go:3, a.go:4"},
+		{[]token.Position{at("a.go", 1), at("b.go", 2), at("a.go", 3), at("a.go", 4), at("a.go", 5)}, "a.go:1, b.go:2, ..., a.go:5"},
+		{[]token.Position{at("a.go", 1), at("a.go", 2), at("b.go", 3), at("b.go", 4), at("a.go", 5)}, "a.go:1, 2, ..., 5"},
+	} {
+		if got := listed(test.places); got != test.want {
+			t.Errorf("got %s, want %s", got, test.want)
+		}
 	}
 }

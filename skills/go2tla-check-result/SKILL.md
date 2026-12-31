@@ -28,7 +28,7 @@ Run the one test:
 go test -count=1 -v -run '^TestGo2tlaReserve$' ./shop
 ```
 
-A numbered line is one step: the caller, the position, and the lock, atomic or channel operation the step **starts** at. The code from there to that caller's next such operation ran in the same step. The indented lines under it say what that code changed and where, as in `shelf.left: 1 -> 0  (shelf.go:19)`. Where it names several lines, each gave a part, and the value is what it was after the last. A change with no position was made at the step's own line, unless the end of the final state says that some steps name no line. Read it in this order:
+A numbered line is one step: the caller, the position, and the lock, atomic or channel operation the step **starts** at. The code from there to that caller's next such operation ran in the same step. The indented lines under it say what that code changed and where, as in `shelf.left: 1 -> 0  (shelf.go:19)`. Where it names several lines, each gave a part, and the value is what it was after the last. `(line not known)` says that the code can get to the same state on more than one line, as from two cases of a `select` that do the same: look at each of them. A change with no position was made at the step's own line, unless the end of the final state says that some steps name no line. Read it in this order:
 
 1. The last step. The rule became false there.
 2. The step where that caller read what it acted on, as in `Bob's left: 0 -> 1`, or `Bob's full is false` where it read a zero value.

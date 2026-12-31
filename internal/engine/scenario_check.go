@@ -209,7 +209,7 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 			actions[i] = step.Action
 		}
 		steps.Ran(ran)
-		steps.Path(retrace(ctx, p, actions, states))
+		steps.Paths(retrace(ctx, p, actions, states))
 		for i, label := range labels {
 			v.Steps = append(v.Steps, steps.Step(i, label))
 		}

@@ -14,19 +14,23 @@ import (
 // A counterexample has the states before and after each step, and a step runs
 // every instruction from one synchronization point to the next. Which of them
 // ran, and which one made a change, the states do not say, and an answer made
-// up from the code could be wrong. So the checker is asked: it searches for a way
-// from the first state of the trace to its last, on which each instruction is a
-// step of its own, and prints what each one wrote. Each has a number, and tells
-// that of the one before it, so the way is read back from its end.
+// up from the code could be wrong. So the checker is asked: it searches for every
+// way from the state before a step to the state after it, on which each
+// instruction is a step of its own, and prints what each one wrote. Two ways may
+// end alike, as where either of two ready channels has a select go on and both
+// cases do the same. The states then do not say which one it was.
 
-// Ran is one instruction that a step of a trace ran. Heap has the objects it
-// changed, as the checker prints a function from their names to what they hold
-// after it. Locals has the slots it may have written.
+// Ran is one instruction on a way that a step of a trace may have taken. It leads
+// from one point of the step to another: WayStart is where the step began and
+// WayEnd where it ended. A step with one way has one instruction from each point.
+// Heap has the objects it changed, as the checker prints a function from their
+// names to what they hold after it. Locals has the slots it may have written.
 type Ran struct {
-	Actor  string
-	PC     int
-	Heap   string
-	Locals []RanSlot
+	From, To int
+	Actor    string
+	PC       int
+	Heap     string
+	Locals   []RanSlot
 }
 
 // RanSlot is a slot after an instruction. Where locals are one map, Key names
@@ -39,14 +43,21 @@ type RanSlot struct {
 	Call, Value  string
 }
 
+// The points where each way through a step starts and ends.
+const (
+	WayStart = iota
+	WayEnd
+)
+
 const (
 	// replayMark starts each line the checker prints, for an instruction or, with
 	// replayEnd, for the end of a step.
 	replayMark = "GoReplay "
 	replayEnd  = "GoReplayed "
-	// ReplayConfig is the config of the module Replay gives. Two ways to one state
-	// go on as one, whatever numbers they have.
-	ReplayConfig = "INIT GoReplayInit\nNEXT GoReplayNext\nVIEW GoReplayView\nCHECK_DEADLOCK FALSE\n"
+	// replayFirst stands for the state a step begins in.
+	replayFirst = "<<0, 0>>"
+	// ReplayConfig is the config of the module Replay gives.
+	ReplayConfig = "INIT GoReplayInit\nNEXT GoReplayNext\nCHECK_DEADLOCK FALSE\n"
 )
 
 // replayed is one step of a trace to take again.
@@ -57,10 +68,10 @@ type replayed struct {
 	actors []string
 }
 
-// Replay gives the module that takes the steps of a trace again from the one to
-// the state at from up to the one before to, or "" where no caller takes one.
-// actions names the step to each state, as the checker does.
-func (p *Program) Replay(actions []string, states []map[string]string, from, to int) string {
+// Replay gives the module that takes the steps of a trace again, or "" where no
+// caller takes one. actions names the step to each state, as the checker does. It
+// leaves out a step whose instructions it does not find.
+func (p *Program) Replay(actions []string, states []map[string]string) string {
 	var steps []replayed
 	pcs := make([]map[string]int, len(states))
 	for i, state := range states {
@@ -68,7 +79,7 @@ func (p *Program) Replay(actions []string, states []map[string]string, from, to 
 	}
 	// The instructions each routine may run, by its index.
 	needed := map[int]map[int]bool{}
-	for i := max(1, from); i < to; i++ {
+	for i := 1; i < len(states); i++ {
 		step := replayed{number: i}
 		if actor, _ := p.Action(actions[i]); actor != "" {
 			step.actors = []string{actor}
@@ -77,11 +88,14 @@ func (p *Program) Replay(actions []string, states []map[string]string, from, to 
 				step.actors = append(step.actors, stop.Actor)
 			}
 		}
+		if slices.ContainsFunc(step.actors, func(actor string) bool {
+			r, at := p.routineOf(actor), pcs[i-1][actor]
+			return r == nil || at < 1 || at > len(r.instrs)
+		}) {
+			continue
+		}
 		for _, actor := range step.actors {
 			r, at := p.routineOf(actor), pcs[i-1][actor]
-			if r == nil || at < 1 || at > len(r.instrs) {
-				return ""
-			}
 			if needed[r.index] == nil {
 				needed[r.index] = map[int]bool{}
 			}
@@ -145,24 +159,19 @@ func (p *Program) Replay(actions []string, states []map[string]string, from, to 
 		fmt.Fprintf(&b, "<<%d, %d, <<%s>>>>", step.number, step.number-first, strings.Join(actors, ", "))
 	}
 	b.WriteString(">>\n" + replayOperators)
-	var begin, next []string
+	var begin []string
 	for _, v := range variables {
-		begin = append(begin, v+" = GoReplayStates[GoReplaySteps[1][2]]."+v)
-		next = append(next, v+"' = GoReplayStates[GoReplaySteps[goReplayAt + 1][2]]."+v)
+		begin = append(begin, v+" = GoReplayFrom(goReplayAt)."+v)
 	}
 	fmt.Fprintf(&b, `GoReplayInit ==
-  /\ goReplayAt = 1 /\ goReplayGo = TRUE /\ goReplayId = 0 /\ TLCSet(GoReplayCount, 0)
-  /\ goReplayT = GoReplayFirst(1) /\ goReplayLeft = Tail(GoReplaySteps[1][3])
+  /\ goReplayAt \in 1..Len(GoReplaySteps) /\ goReplayGo = TRUE /\ goReplayId = %s
+  /\ goReplayT = GoReplayFirst(goReplayAt) /\ goReplayLeft = Tail(GoReplaySteps[goReplayAt][3])
   /\ %s
-GoReplayOn ==
-  /\ PrintT(%s \o ToString(<<GoReplaySteps[goReplayAt][1], goReplayId>>))
-  /\ goReplayAt' = goReplayAt + 1 /\ goReplayGo' = TRUE /\ UNCHANGED goReplayId
-  /\ IF goReplayAt = Len(GoReplaySteps) THEN goReplayT' = [pc |-> 0] /\ goReplayLeft' = <<>> /\ UNCHANGED goData /\ TLCSet("exit", TRUE) ELSE
-     /\ goReplayT' = GoReplayFirst(goReplayAt + 1) /\ goReplayLeft' = Tail(GoReplaySteps[goReplayAt + 1][3])
-     /\ %s
-GoReplayNext == goReplayAt <= Len(GoReplaySteps) /\ (IF GoReplayDone THEN GoReplayOn ELSE GoReplayBegin \/ GoReplayInstruction)
+GoReplayNext ==
+  IF GoReplayDone THEN PrintT(%s \o ToString(<<GoReplaySteps[goReplayAt][1], goReplayId>>)) /\ FALSE
+  ELSE GoReplayBegin \/ GoReplayInstruction
 ====
-`, strings.Join(begin, "\n  /\\ "), quote(replayEnd), strings.Join(next, "\n     /\\ "))
+`, replayFirst, strings.Join(begin, "\n  /\\ "), quote(replayEnd))
 	return b.String()
 }
 
@@ -232,13 +241,16 @@ func readable(state string) string {
 	return out.result()
 }
 
-// replayOperators take the steps again. goReplayT is the record the instructions
-// work on, in the step at goReplayAt. goReplayLeft has the callers that have still
-// to run in it, and goReplayGo is TRUE where the next instruction is the first of
-// a caller, which alone may be one at a synchronization point. goReplayId is the
-// number of the last instruction. The checker prints for each its number, that of
-// the one before it, the number of the step, who ran it, its program counter, the
-// objects it may have written, and the slots.
+// replayOperators take the steps again, each from its own initial state. goReplayT
+// is the record the instructions work on, in the step at goReplayAt. goReplayLeft
+// has the callers that have still to run in it, and goReplayGo is TRUE where the
+// next instruction is the first of a caller, which alone may be one at a
+// synchronization point. goReplayId stands for the record the last instruction
+// left: two hashes of 32 bits, which the checker works out from the value alone,
+// so ways that come to one record go on as one. The checker prints for each
+// instruction what stands for the record after it and before it, the number of
+// the step, who ran it, its program counter, the objects it may have written, and
+// the slots.
 //
 // The variables of the state hold what they do where the step starts. An
 // instruction may read them, as one that compares times asks where the other
@@ -251,15 +263,13 @@ func readable(state string) string {
 // Two ways through a step may leave the same memory, as where either of two
 // waiting callers goes on. So a way counts only if it leaves all that the step
 // did: who is woken and with what, which goroutines it started, and what they
-// hold. Of two ways that leave all of that alike it takes one.
+// hold.
 //
 // Values are compared by their texts where the checker might have to compare a
 // number and a text, at which it fails. One slot may hold either. An object holds
 // values of one kind in one place, unless the program has integers past 32 bits
 // or values the check does not know.
 const replayOperators = `VARIABLES goReplayT, goReplayGo, goReplayLeft, goReplayId
-GoReplayView == <<goReplayAt, goReplayT, goReplayGo, goReplayLeft>>
-GoReplayCount == 1000100
 GoReplayFrom(at) == GoReplayStates[GoReplaySteps[at][2]]
 GoReplayTo == GoReplayStates[GoReplaySteps[goReplayAt][2] + 1]
 GoReplayFirst(at) == LET from == GoReplayFrom(at) me == GoReplaySteps[at][3][1] IN
@@ -288,7 +298,7 @@ GoReplayInstruction ==
      /\ run[4] => goReplayGo
      /\ \E s \in run[1] :
         /\ goReplayT' = s
-        /\ TLCSet(GoReplayCount, TLCGet(GoReplayCount) + 1) /\ goReplayId' = TLCGet(GoReplayCount)
+        /\ goReplayId' = <<TLCFP(goReplayT'), TLCFP(<<goReplayT', "again">>)>>
         /\ PrintT("GoReplay " \o ToString(<<goReplayId', goReplayId, GoReplaySteps[goReplayAt][1], goReplayT.me, goReplayT.pc, GoReplayObjects(run[2], goReplayT.h, s.h), [n \in 1..Len(run[3]) |-> GoReplaySlot(s.l, run[3][n])]>>))
   /\ goReplayGo' = FALSE
   /\ UNCHANGED <<goReplayAt, goReplayLeft, goData>>
@@ -376,7 +386,7 @@ func (f *routineFlow) replay(b *strings.Builder, pcs map[int]bool) {
 	for _, pc := range list {
 		in, body := f.lay.r.instrs[pc-1], f.lay.text(pc).body
 		f.markFrames(body)
-		what := fmt.Sprintf("<<%s, %s, %s, %s>>", body, writtenObjects(body), touchedSlots(body), truth(in.stop != nil))
+		what := fmt.Sprintf("<<%s, %s, %s, %s>>", body, writtenObjects(body), touchedSlots(body), boolText(in.stop != nil))
 		// A goroutine's instructions name the one that runs them.
 		if strings.Contains(body, "self") {
 			what = "LET self == s.me IN " + what
@@ -391,55 +401,93 @@ func (f *routineFlow) replay(b *strings.Builder, pcs map[int]bool) {
 	b.WriteByte('\n')
 }
 
-// Replayed reads what the checker printed for the module of Replay, and adds the
-// instructions each step ran to steps, by its number. It gives the last step the
-// checker found a way through, or 0.
-func Replayed(printed []byte, steps map[int][]Ran) int {
-	type told struct {
-		before int
-		text   []string
+// Replayed reads what the checker printed for the module of Replay: the
+// instructions on every way through each step, by its number. all says that the
+// checker went through all there is. Where it was cut off, a step that may have
+// more ways is left out, and so is one it found no way through.
+func Replayed(printed []byte, all bool) map[int][]Ran {
+	type point struct {
+		step int
+		id   string
 	}
-	ran, last, at := map[int]told{}, 0, 0
+	type instruction struct {
+		from, to point
+		Ran
+	}
+	into := map[point][]instruction{}
+	ends, went := map[point]bool{}, map[point]bool{}
+	var points []point
+	var last point
 	for line := range strings.Lines(string(printed)) {
 		text, ok := tla.Unquote(strings.TrimSpace(line))
 		if !ok {
 			continue
 		}
 		if end, ok := strings.CutPrefix(text, replayEnd); ok {
-			if fields := numbers(elements(end)); len(fields) == 2 && fields[0] > last {
-				// The first way to the end of a step is the one that goes on.
-				last, at = fields[0], fields[1]
-			}
-		} else if one, ok := strings.CutPrefix(text, replayMark); ok {
-			if fields := elements(one); len(fields) == 7 {
-				if ids := numbers(fields[:2]); len(ids) == 2 {
-					ran[ids[0]] = told{ids[1], fields[2:]}
+			if fields := elements(end); len(fields) == 2 {
+				if in := numbers(fields[:1]); in != nil {
+					ends[point{in[0], fields[1]}] = true
 				}
 			}
+		} else if one, ok := strings.CutPrefix(text, replayMark); ok {
+			fields := elements(one)
+			if len(fields) != 7 {
+				continue
+			}
+			in := numbers([]string{fields[2], fields[4]})
+			actor, ok := tla.Unquote(fields[3])
+			if len(in) != 2 || !ok {
+				continue
+			}
+			it := instruction{from: point{in[0], fields[1]}, to: point{in[0], fields[0]}, Ran: Ran{Actor: actor, PC: in[1], Heap: fields[5]}}
+			for _, slot := range elements(fields[6]) {
+				it.Locals = append(it.Locals, ranSlot(elements(slot)))
+			}
+			if into[it.to] == nil {
+				points = append(points, it.to)
+			}
+			into[it.to] = append(into[it.to], it)
+			went[it.from], last = true, it.from
 		}
 	}
-	way := map[int][]Ran{}
-	for ; at > 0; at = ran[at].before {
-		fields := ran[at].text
-		if fields == nil {
-			return 0
+	unsure := map[int]bool{}
+	if !all {
+		// It may have been about to go on from a point, or to go another way
+		// from the last.
+		unsure[last.step] = true
+		for _, at := range points {
+			if !went[at] && !ends[at] {
+				unsure[at.step] = true
+			}
 		}
-		in := numbers([]string{fields[0], fields[2]})
-		actor, ok := tla.Unquote(fields[1])
-		if len(in) != 2 || !ok {
-			return 0
-		}
-		one := Ran{Actor: actor, PC: in[1], Heap: fields[3]}
-		for _, slot := range elements(fields[4]) {
-			one.Locals = append(one.Locals, ranSlot(elements(slot)))
-		}
-		way[in[0]] = append(way[in[0]], one)
 	}
-	for number, ran := range way {
+	steps := map[int][]Ran{}
+	number := map[point]int{}
+	var next []point
+	for _, at := range points {
+		if ends[at] && !unsure[at.step] {
+			number[at] = WayEnd
+			next = append(next, at)
+		}
+	}
+	for made := WayEnd; len(next) > 0; next = next[1:] {
+		for _, it := range into[next[0]] {
+			if _, ok := number[it.from]; !ok {
+				number[it.from] = WayStart
+				if it.from.id != replayFirst {
+					made++
+					number[it.from] = made
+				}
+				next = append(next, it.from)
+			}
+			it.From, it.To = number[it.from], number[it.to]
+			steps[it.to.step] = append(steps[it.to.step], it.Ran)
+		}
+	}
+	for _, ran := range steps {
 		slices.Reverse(ran)
-		steps[number] = ran
 	}
-	return last
+	return steps
 }
 
 // numbers reads texts that are all numbers, or gives none.
@@ -579,11 +627,4 @@ func (p *Program) between(r *routine, from, to int) []int {
 		next = append(next, before[at]...)
 	}
 	return slices.Sorted(maps.Keys(leads))
-}
-
-func truth(b bool) string {
-	if b {
-		return "TRUE"
-	}
-	return "FALSE"
 }

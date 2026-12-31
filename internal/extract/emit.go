@@ -270,7 +270,11 @@ func function(entries []string) string {
 // the order in which this function writes them does not matter.
 func (p *Program) Flow(contract, rules string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "---- MODULE GoFlow ----\nEXTENDS %s, Integers, Sequences, FiniteSets, TLC\n", DataModule)
+	library := "TLC"
+	if p.replaying != nil {
+		library = "TLC, TLCExt"
+	}
+	fmt.Fprintf(&b, "---- MODULE GoFlow ----\nEXTENDS %s, Integers, Sequences, FiniteSets, %s\n", DataModule, library)
 	if contract != "" {
 		fmt.Fprintf(&b, "\\* The contract, read under a name so that neither module can replace a\n\\* definition of the other.\n%s == INSTANCE %s\n", Contract, contract)
 	}

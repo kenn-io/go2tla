@@ -44,8 +44,8 @@ type Reader struct {
 	names    map[string]string
 	slots    map[at][]extract.Slot
 	states   []state
-	// paths has the instructions each step ran, where the checker told them.
-	paths map[int][]ran
+	// paths has the ways through each step, where the checker told them.
+	paths map[int]ways
 	// ran names the caller whose step led to each state, where it is one.
 	ran  []string
 	left leftOut
@@ -101,7 +101,7 @@ func (r *Reader) Step(n int, line string) string {
 	}
 	lines, left := r.changes(line, r.by(n), r.paths[n], r.states[n-1], r.states[n])
 	r.left.working += left.working
-	if len(r.paths[n]) == 0 && (r.by(n) != "" || r.starts(n)) {
+	if len(r.paths[n].one) == 0 && (r.by(n) != "" || r.starts(n)) {
 		r.left.untraced++
 	}
 	for _, change := range lines {
@@ -136,10 +136,10 @@ func moved(actor, by string, was, is state) bool {
 }
 
 // changes lists what differs between two states. header is the step's own line
-// and by the caller that took it, with the path it went.
-func (r *Reader) changes(header, by string, path []ran, was, is state) ([]string, leftOut) {
+// and by the caller that took it, with the ways it may have gone.
+func (r *Reader) changes(header, by string, ways ways, was, is state) ([]string, leftOut) {
 	s := r.step(was, is)
-	s.header, s.by, s.path = header, by, path
+	s.header, s.by, s.ways = header, by, ways
 	s.heap()
 	s.takesLock()
 	s.wakes()
@@ -478,9 +478,9 @@ type step struct {
 	// header is the step's own line, and by the caller that took the step,
 	// where it is one.
 	header, by string
-	// path has the instructions the step ran, and on is the value that the
-	// lines do says are about, which finds the one that changed it.
-	path []ran
+	// ways are those the step may have gone, and on is the value that the lines
+	// do says are about, which finds the instruction that changed it.
+	ways ways
 	on   *followed
 	// object is set while the fields compared are an object's own.
 	object bool
@@ -983,7 +983,7 @@ func (s *step) locals() {
 		}
 		// A call the step entered is another one than any that stood there
 		// before, as in the next turn of a loop.
-		alive := func(slot extract.Slot) bool { return live[slot.Frame] && s.entered(actor, slot) < 0 }
+		alive := func(slot extract.Slot) bool { return live[slot.Frame] && !s.entered(actor, slot) }
 		if to == 1 && s.p.Caller(actor) {
 			continue
 		}
@@ -1008,10 +1008,8 @@ func (s *step) locals() {
 				// The line of the call has the value, or the name alone. Then
 				// what the parameter holds now has a line of its own.
 				if !certain && !slot.Place {
-					if at, _ := s.last(given); at < 0 {
-						// It has what the call gave it, which was zero.
-						given = followed{at: slot.At}
-					}
+					// Where nothing changed it, it has what the call gave it.
+					given.at = slot.At
 					s.follow(given, func() { s.sayOf(slot.Type, "%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after())) })
 				}
 				continue
@@ -1019,13 +1017,13 @@ func (s *step) locals() {
 				continue
 			case same(old, now) && slot.Var == "" && (slot.Returns || slot.From != "") && !slot.Beside && !noNews(slot.Type, now):
 				if at, ok := s.givenAgain(actor, slot, old); ok && slot.Live {
-					s.follow(followed{at: at}, func() { s.keeps(actor, slot, now) })
+					s.follow(at, func() { s.keeps(actor, slot, now) })
 				}
 				continue
 			case same(old, now) && slot.Var != "" && !slot.Shared && !slot.Beside && !(readable[slot.Key] && alive(slot)) && !noNews(slot.Type, now):
 				// No code could read the variable before the step.
 				if at, ok := s.givenAgain(actor, slot, old); ok {
-					s.follow(followed{at: at}, func() { s.say("%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after())) })
+					s.follow(at, func() { s.say("%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after())) })
 				}
 				continue
 			}
@@ -1043,7 +1041,7 @@ func noNews(t types.Type, n *node) bool {
 // earlier gives what a slot held before the step. A call that is new started
 // with zero values.
 func (s *step) earlier(slot extract.Slot, live bool, was *node) *node {
-	if live || slot.Index == 0 && len(s.path) == 0 {
+	if live || slot.Index == 0 && len(s.ways.one) == 0 {
 		if n, ok := find(was, slot); ok {
 			return n
 		}
