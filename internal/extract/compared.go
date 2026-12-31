@@ -1013,6 +1013,8 @@ func (f *flow) read(root, node ast.Node) {
 			f.assign(f.root(x.Chan), x.Value)
 		case *ast.RangeStmt:
 			f.ranged(x)
+		case *ast.TypeSwitchStmt:
+			f.typeSwitch(x)
 		case *ast.CompositeLit:
 			f.literal(x)
 		case *ast.CallExpr:
@@ -1189,6 +1191,20 @@ func (f *flow) returned(x *ast.ReturnStmt, node ast.Node) {
 	}
 	for i, e := range x.Results {
 		f.assign(resultOf{node, i}, e)
+	}
+}
+
+// typeSwitch gives the variable of switch v := x.(type), which is another one in
+// each case, what x holds.
+func (f *flow) typeSwitch(x *ast.TypeSwitchStmt) {
+	assign, ok := x.Assign.(*ast.AssignStmt)
+	if !ok || len(assign.Rhs) != 1 {
+		return
+	}
+	for _, clause := range x.Body.List {
+		if v, ok := f.info.Implicits[clause].(*types.Var); ok {
+			f.assign(v, assign.Rhs[0])
+		}
 	}
 }
 

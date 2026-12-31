@@ -78,6 +78,7 @@ func TestABranchOnALibraryResultIsTaken(t *testing.T) {
 		"grouped":      {(*box).grouped, `{"a": [{"kind": "stop"}]}`},
 		"its field":    {(*box).convertedField, `{"size": 429}`},
 		"nested":       {(*box).nested, "429"},
+		"switched":     {(*box).switched, "404"},
 		"converted":    {(*box).converted, `{"size": 429}`},
 		"allocated":    {(*box).allocated, "6"},
 		"by type":      {(*box).byType, "101"},
