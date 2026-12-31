@@ -321,6 +321,26 @@ func (b *box) converted() {
 	}
 }
 
+// convertedField reads a field of what the conversion gives.
+func (b *box) convertedField() {
+	var m message
+	if json.Unmarshal([]byte(b.in), &m) == nil {
+		b.setHit(event(m).Size == 429)
+	}
+}
+
+type sent struct{ Meta struct{ Code int } }
+
+type received struct{ Meta struct{ Code int } }
+
+// nested converts structs whose field has a type with no name.
+func (b *box) nested() {
+	var s sent
+	s.Meta.Code = number(b.in)
+	r := received(s)
+	b.setHit(r.Meta.Code == 429)
+}
+
 func (b *box) allocated() {
 	p := new(number(b.in))
 	b.setHit(*p > 5)

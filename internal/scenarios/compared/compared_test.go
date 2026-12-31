@@ -74,6 +74,8 @@ func TestABranchOnALibraryResultIsTaken(t *testing.T) {
 		"interfaced":   {(*box).interfaced, "ready"},
 		"decoded into": {(*box).decodedInto, "6"},
 		"grouped":      {(*box).grouped, `{"a": [{"kind": "stop"}]}`},
+		"its field":    {(*box).convertedField, `{"size": 429}`},
+		"nested":       {(*box).nested, "429"},
 		"converted":    {(*box).converted, `{"size": 429}`},
 		"allocated":    {(*box).allocated, "6"},
 		"by type":      {(*box).byType, "101"},
