@@ -50,7 +50,7 @@ mise lock
 mise install
 ```
 
-The first command fetches every file of that release and writes the version and the checksums into `release.go` and `mise.toml`. Without a version the command changes nothing and fails where a file on GitHub, `release.go` and `mise.toml` disagree. CI runs it so. `mise lock` writes the new checksums into `mise.lock`, and CI fails when that file does not match `mise.toml`. Neither command writes the docs: find the old number with `git grep` and change it there.
+The first command fetches every file of that release and writes the version and the checksums into `release.go` and `mise.toml`. Without a version the command changes nothing and fails where a file on GitHub, `release.go` and `mise.toml` disagree. CI runs it so. `mise lock` writes the new checksums into `mise.lock`, and mise refuses to install a version that is not in that file. Neither command writes the docs: find the old number with `git grep` and change it there.
 
 Read what changed between the two releases before you merge. Look for a missed violation that was fixed, since a user of the older go2tla may have a wrong pass: say so in the pull request. Look for input that is refused now, and run the whole suite.
 

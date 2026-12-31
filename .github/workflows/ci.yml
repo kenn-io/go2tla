@@ -53,9 +53,6 @@ jobs:
           cache: true
           install: true
 
-      - name: Check that mise.lock matches mise.toml
-        run: mise lock --check
-
       - uses: kenn-io/kit/.github/actions/kit-retry@v0.82.0
 
       - name: Download modules

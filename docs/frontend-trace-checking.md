@@ -55,11 +55,11 @@ For example, [`traces/ci-empty.jsonl`](../examples/forge/review-draft/traces/ci-
 From the repository root, run Everystate's `conform` subcommand on all four checked-in traces (captured on Forge `6562622b`):
 
 ```sh
+mise install
 cd examples/forge/review-draft
 for trace in traces/ci-empty.jsonl traces/ci-draft.jsonl traces/timestamp.jsonl traces/ci-keyed.jsonl; do
   echo "$trace"
-  mise exec -- \
-    everystate conform -json -trace "$trace" ReviewDraft.tla
+  everystate conform -json -trace "$trace" ReviewDraft.tla
   echo "exit=$?"
 done
 ```
@@ -69,14 +69,13 @@ done
 [`examples/forge/review-draft/check.sh`](../examples/forge/review-draft/check.sh) copies `ReviewDraft.browser.svelte.ts` into a temporary directory under `$FORGE_DIR/frontend/src/go2tla-review-XXXXXX` (removed on exit), runs Vitest Browser to record fresh traces, and validates each generated `.jsonl` file with `everystate conform`:
 
 ```sh
-FORGE_DIR=/absolute/path/to/forge \
-  mise exec -- ./check.sh
+FORGE_DIR=/absolute/path/to/forge ./check.sh
 ```
 
 **Prerequisites for `check.sh`:**
 
 - A local `kenn-io/forge` checkout with frontend dependencies installed (`$FORGE_DIR/node_modules/vite-plus/bin/vp`) and Playwright Chromium available.
-- Everystate on `PATH` (or via `mise exec` / `EVERYSTATE_BIN`).
+- Everystate on `PATH`, which `mise install` puts there, or named by `EVERYSTATE_BIN`.
 
 On Forge `d3671044b`, all four freshly recorded traces conformed. The table below describes the pre-fix recordings shipped with this example.
 
