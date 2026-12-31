@@ -143,8 +143,10 @@ const mostRaw = 60
 
 // raw gives the text of a value that has none in Go: the checker's, cut to
 // one short line and marked. from is where the part to show begins.
-func (r *Reader) raw(text string, from int) string {
-	if text = r.readable(text); !checkers.MatchString(text) {
+func (r *Reader) raw(text string, from int) string { return clip(r.readable(text), from) }
+
+func clip(text string, from int) string {
+	if !checkers.MatchString(text) {
 		return text
 	}
 	size := utf8.RuneCountInString(text)
@@ -176,7 +178,7 @@ func (r *Reader) rawPair(was, is string) (string, string) {
 	for at < min(len(a), len(b)) && a[at] == b[at] {
 		at++
 	}
-	return r.raw(string(a), at), r.raw(string(b), at)
+	return clip(string(a), at), clip(string(b), at)
 }
 
 // width is where a line breaks, and further is what the rest is set in by.

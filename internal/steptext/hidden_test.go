@@ -106,7 +106,7 @@ func (r *Reader) with(text map[string]string, roots map[string]*node) map[string
 // counts what they leave out.
 func (r *Reader) Changes(before, after map[string]string) []string {
 	was, is := r.state(before), r.state(after)
-	lines, left := r.changes("", was, is, func(actor, value string) bool { return r.takes(was, is, actor)[value] })
+	lines, left := r.changes("", "A", was, is, func(actor, value string) bool { return r.takes(was, is, actor)[value] })
 	return append(lines, left.text()...)
 }
 

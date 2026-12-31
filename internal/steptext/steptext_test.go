@@ -99,7 +99,7 @@ func (p *program) Assigned(string, int, int, string) ([]token.Position, bool) { 
 func (p *program) Wrote(string, int, int, string) []token.Position            { return nil }
 func (p *program) Variable(name string) string                                { return name }
 func (p *program) WaitsFor(string, int) (string, string, []string, bool) {
-	return "", "", nil, false
+	return "", deskID, []string{"rw", "r"}, p.waits
 }
 
 func (p *program) Object(id string) (extract.Object, bool) {

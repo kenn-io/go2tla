@@ -1,6 +1,9 @@
 package longsteps
 
-import "sync"
+import (
+	"sync"
+	"sync/atomic"
+)
 
 // seats lets in as many callers as there is room for, unless it is held.
 type seats struct {
@@ -88,4 +91,41 @@ func (b *board) write(text string) {
 	b.mu.Lock()
 	b.text = text
 	b.mu.Unlock()
+}
+
+// poll is looked at in a loop, whose every turn starts at one operation.
+type poll struct {
+	hits  atomic.Int64
+	ended atomic.Bool
+}
+
+func (p *poll) wait() {
+	for range 3 {
+		seen := p.hits.Load()
+		if seen > 0 {
+			return
+		}
+	}
+}
+
+func (p *poll) hit() {
+	p.ended.Store(true)
+	p.hits.Add(1)
+}
+
+// pair has two locks, which its callers take in opposite orders.
+type pair struct{ outer, inner sync.RWMutex }
+
+func (p *pair) down() {
+	p.outer.Lock()
+	p.inner.Lock()
+	p.inner.Unlock()
+	p.outer.Unlock()
+}
+
+func (p *pair) up() {
+	p.inner.RLock()
+	p.outer.RLock()
+	p.outer.RUnlock()
+	p.inner.RUnlock()
 }

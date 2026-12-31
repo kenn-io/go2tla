@@ -191,8 +191,10 @@ func (w *writer) rwMutex(n *node) (string, bool) {
 		return "", false
 	}
 	readers := f[1].text + " reading"
+	// It may wait for the readers of another lock while it has this one.
 	stop, _ := w.p.StopAt(writer, w.heap.pc(writer))
-	waits := stop.Part == 2
+	lock, _, ok := w.awaits(w.heap, writer)
+	waits := stop.Part == 2 && ok && lock == n
 	switch {
 	case writer == "" && f[1].text == "0":
 		return "unlocked", true
@@ -488,7 +490,8 @@ func (w *writer) function(n *node) (string, bool) {
 		held := make([]string, len(n.items)-1)
 		for i, item := range n.items[1:] {
 			held[i] = w.reference(item)
-			if inner, ok := w.function(item); ok {
+			// sync.OnceFunc and its kin hold the function they run.
+			if inner, ok := w.function(item); ok && strings.HasPrefix(name, "sync.Once") {
 				held[i] = inner
 			}
 		}

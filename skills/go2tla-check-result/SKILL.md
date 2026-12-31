@@ -28,10 +28,10 @@ Run the one test:
 go test -count=1 -v -run '^TestGo2tlaReserve$' ./shop
 ```
 
-A numbered line is one step: the caller, the position, and the lock, atomic or channel operation the step **starts** at. The code from there to that caller's next such operation ran in the same step. The indented lines under it say what that code changed, as in `shelf.left: 1 -> 0`. Read it in this order:
+A numbered line is one step: the caller, the position, and the lock, atomic or channel operation the step **starts** at. The code from there to that caller's next such operation ran in the same step. The indented lines under it say what that code changed and where, as in `shelf.left: 1 -> 0  (shelf.go:19)`. A change with no position was made at the step's own line, or can have been made at more than two. Read it in this order:
 
 1. The last step. The rule became false there.
-2. The step where that caller read what it acted on, as in `Bob's left: 0 -> 1`.
+2. The step where that caller read what it acted on, as in `Bob's left: 0 -> 1`, or `Bob's full is false` where it read a zero value.
 3. The step between them where another caller changed it.
 
 Then open those lines and decide which of these it is:

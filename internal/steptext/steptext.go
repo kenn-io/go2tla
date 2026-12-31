@@ -43,9 +43,12 @@ type Reader struct {
 	names    map[string]string
 	slots    map[at][]extract.Slot
 	states   []state
-	// taken keeps what a caller's step gave to the program's own places.
-	taken map[turn]map[string]bool
-	left  leftOut
+	// ran names the caller whose step led to each state, where it is one.
+	ran []string
+	// last has the last step in which a value got to a variable of a caller or
+	// to an object. It is worked out once a step needs it.
+	last map[taking]int
+	left leftOut
 }
 
 // leftOut counts the values of the model's own that the steps do not show.
@@ -77,7 +80,7 @@ const indent = "\n          "
 // all of its steps. readable writes the times and the large integers in the
 // checker's text of one value.
 func New(p Program, states []map[string]string, readable func(string) string) *Reader {
-	r := &Reader{p: p, readable: readable, names: map[string]string{}, slots: map[at][]extract.Slot{}, taken: map[turn]map[string]bool{}}
+	r := &Reader{p: p, readable: readable, names: map[string]string{}, slots: map[at][]extract.Slot{}}
 	for _, text := range states {
 		r.states = append(r.states, r.state(text))
 	}
@@ -85,13 +88,17 @@ func New(p Program, states []map[string]string, readable func(string) string) *R
 	return r
 }
 
+// Ran sets the caller whose step led to each state, or "" for a step that is
+// no one caller's. It comes before the first Step.
+func (r *Reader) Ran(actors []string) { r.ran = actors }
+
 // Step gives the line of the nth step, and under it a line for each change. A
 // long line goes on in the next, set in further.
 func (r *Reader) Step(n int, line string) string {
 	if n == 0 {
 		return line
 	}
-	lines, left := r.changes(line, r.states[n-1], r.states[n], func(actor, value string) bool { return r.gets(n, actor, value) })
+	lines, left := r.changes(line, r.by(n), r.states[n-1], r.states[n], func(actor, value string) bool { return r.gets(n, actor, value) })
 	r.left.passing += left.passing
 	r.left.working += left.working
 	for _, change := range lines {
@@ -100,11 +107,26 @@ func (r *Reader) Step(n int, line string) string {
 	return line
 }
 
-// changes lists what differs between two states. header is the step's own line. gets reports a value that a
-// caller gives to a variable or an object in this step or a later one.
-func (r *Reader) changes(header string, was, is state, gets func(actor, value string) bool) ([]string, leftOut) {
+// by names the caller that took the nth step, or "".
+func (r *Reader) by(n int) string {
+	if n < len(r.ran) {
+		return r.ran[n]
+	}
+	return ""
+}
+
+// moved reports that a caller ran in the step between two states. One that
+// goes around a loop can end where it began.
+func moved(actor, by string, was, is state) bool {
+	return actor == by || was.pc(actor) != is.pc(actor)
+}
+
+// changes lists what differs between two states. header is the step's own line
+// and by the caller that took it. gets reports a value that a caller gives to a
+// variable or an object in this step or a later one.
+func (r *Reader) changes(header, by string, was, is state, gets func(actor, value string) bool) ([]string, leftOut) {
 	s := r.step(was, is)
-	s.gets, s.header = gets, header
+	s.gets, s.header, s.by = gets, header, by
 	s.heap()
 	s.wakes()
 	s.locals()
@@ -188,35 +210,23 @@ func (r *Reader) Holder(actor string) string {
 		return ""
 	}
 	last := r.states[len(r.states)-1]
-	key, id, fields, ok := r.p.WaitsFor(actor, last.pc(actor))
+	lock, held, ok := r.awaits(last, actor)
 	if !ok {
 		return ""
 	}
-	if key != "" {
-		locals, _ := last.locals.at(actor)
-		for _, slot := range r.calls(actor, last.pc(actor)) {
-			if v, ok := find(locals, slot); ok && slot.Key == key {
-				id, _ = tla.Unquote(v.text)
-			}
-		}
-	}
-	n, ok := last.object(id)
-	for _, field := range fields {
-		if ok {
-			n, ok = n.at(field)
-		}
-	}
+	holder, ok := tla.Unquote(held.text)
 	if !ok {
+		// It waits for the readers, whom the state only counts.
 		return ""
 	}
-	holder, _ := tla.Unquote(n.text)
 	pc := last.pc(holder)
+	first, _, asks := r.awaits(last, holder)
 	switch stop, _ := r.p.StopAt(holder, pc); {
 	case holder == "":
 		return ""
 	case holder == actor:
 		return ", which " + actor + " itself holds"
-	case stop.Part == 2:
+	case stop.Part == 2 && asks && first == lock:
 		return ", which " + holder + " has asked for"
 	case pc == 0:
 		return ", held by " + holder + ", which has returned"
@@ -224,8 +234,42 @@ func (r *Reader) Holder(actor string) string {
 	return ", held by " + holder
 }
 
-// touched reports an object that a step made or changed.
+// awaits finds the lock that a caller waits for in a state, and the part of it
+// that has to change first: the name of who has it, or the count of readers.
+// For a mutex the two are one.
+func (r *Reader) awaits(in state, actor string) (lock, part *node, ok bool) {
+	key, id, fields, ok := r.p.WaitsFor(actor, in.pc(actor))
+	if !ok {
+		return nil, nil, false
+	}
+	if key != "" {
+		locals, _ := in.locals.at(actor)
+		for _, slot := range r.calls(actor, in.pc(actor)) {
+			if v, ok := find(locals, slot); ok && slot.Key == key {
+				id, _ = tla.Unquote(v.text)
+			}
+		}
+	}
+	part, ok = in.object(id)
+	lock = part
+	for _, field := range fields {
+		if ok {
+			lock = part
+			part, ok = part.at(field)
+		}
+	}
+	if _, rw := lock.fields("w", "r"); !rw {
+		lock = part
+	}
+	return lock, part, ok
+}
+
+// touched reports an object that a step made or changed. Where there is no
+// step, the state the callers start in is all there is to show.
 func (r *Reader) touched(key string) bool {
+	if len(r.states) == 1 {
+		return true
+	}
 	was, ok := r.states[0].heap.entry(key)
 	if !ok {
 		return true
@@ -403,6 +447,8 @@ type step struct {
 	// header is the step's own line, and at the place in the code that made
 	// the change the next line is about.
 	header, at string
+	// by is the caller that took the step, where it is one.
+	by string
 	// object is set while the fields compared are an object's own.
 	object bool
 	// shown holds the elements of arrays that the lines so far show as they
@@ -488,7 +534,7 @@ func (s *step) wrote(field string) []token.Position {
 	var places []token.Position
 	for _, key := range s.is.pcs.keys {
 		actor, _ := tla.Unquote(key)
-		if from, to := s.was.pc(actor), s.is.pc(actor); from != to && from > 0 {
+		if from, to := s.was.pc(actor), s.is.pc(actor); from > 0 && moved(actor, s.by, s.was, s.is) {
 			places = append(places, s.p.Wrote(actor, from, to, field)...)
 		}
 	}
@@ -827,18 +873,18 @@ func (s *step) wakes() {
 			continue
 		}
 		if is.text == "<<>>" {
-			s.say("%s goes on from its wait, woken with %s", actor, s.woken(old))
+			s.say("%s goes on from its wait, woken with %s", actor, s.woken(old, s.was))
 			continue
 		}
-		s.say("%s is woken with %s", actor, s.woken(is))
+		s.say("%s is woken with %s", actor, s.woken(is, s.is))
 	}
 }
 
-func (s *step) woken(n *node) string {
+func (s *step) woken(n *node, in state) string {
 	if len(n.items) != 4 {
 		return s.raw(n.text, 0)
 	}
-	value := (&writer{Reader: s.Reader, heap: s.is, shown: map[cellOf]bool{}}).value(n.items[1], nil)
+	value := (&writer{Reader: s.Reader, heap: in, shown: map[cellOf]bool{}}).value(n.items[1], nil)
 	text := "case " + n.items[0].text + ": " + value
 	if n.items[2].text != "TRUE" {
 		text += ", which is no value the channel gave"
@@ -897,7 +943,11 @@ func (s *step) locals() {
 			if !live[slot.Frame] && (i == 0 || slots[i-1].Frame != slot.Frame) {
 				s.from([]token.Position{slot.At}, func() { s.enter(actor, is, slots[i:]) })
 			}
-			assigned, always := s.p.Assigned(actor, from, to, slot.Key)
+			var assigned []token.Position
+			always := false
+			if moved(actor, s.by, s.was, s.is) {
+				assigned, always = s.p.Assigned(actor, from, to, slot.Key)
+			}
 			now, ok := find(is, slot)
 			if !ok {
 				s.say("%s's locals: %s -> %s", actor, text(was), s.raw(is.text, 0))
@@ -917,7 +967,7 @@ func (s *step) locals() {
 				continue
 			}
 			s.from(assigned, func() {
-				if same(old, now) && slot.Var != "" && !slot.Shared && !slot.Beside && !readable[slot.Key] && (slot.Live || always) && !noError(slot.Type, now) {
+				if same(old, now) && slot.Var != "" && !slot.Shared && !slot.Beside && !readable[slot.Key] && moved(actor, s.by, s.was, s.is) && (slot.Live || always) && !noError(slot.Type, now) {
 					// No code could read the variable before the step. Where
 					// some can after it, the step gave it this value too.
 					s.say("%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after()))

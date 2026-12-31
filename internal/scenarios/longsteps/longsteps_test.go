@@ -10,7 +10,7 @@ import (
 
 func lines(text string) string { return strings.TrimSpace(text) }
 
-func compare(t *testing.T, what string, got []string, want string) {
+func compare(t testing.TB, what string, got []string, want string) {
 	t.Helper()
 	if text := strings.Join(got, "\n"); text != lines(want) {
 		t.Errorf("got %s\n%s\nwant\n%s", what, text, lines(want))
@@ -93,27 +93,27 @@ A  fakes_test.go:45:9  starts; B  fakes_test.go:46:9  starts
           A enters seats.claim(s: seats, name: "a")
           B enters function literal(s: seats)
           B enters seats.claim(s: seats, name: "b")
-A  seats.go:17:2  s.mu.Lock
+A  seats.go:20:2  s.mu.Lock
           seats.mu: unlocked -> locked by A
-          A's full is false  (seats.go:18)
-          A's held is false  (seats.go:19)
-A  seats.go:20:2  s.mu.Unlock
+          A's full is false  (seats.go:21)
+          A's held is false  (seats.go:22)
+A  seats.go:23:2  s.mu.Unlock
           seats.mu: locked by A -> unlocked
-B  seats.go:17:2  s.mu.Lock
+B  seats.go:20:2  s.mu.Lock
           seats.mu: unlocked -> locked by B
-          B's full is false  (seats.go:18)
-          B's held is false  (seats.go:19)
-B  seats.go:20:2  s.mu.Unlock
+          B's full is false  (seats.go:21)
+          B's held is false  (seats.go:22)
+B  seats.go:23:2  s.mu.Unlock
           seats.mu: locked by B -> unlocked
-A  seats.go:24:2  s.mu.Lock
-          seats.taken: nil -> ["a"]  (seats.go:25)
+A  seats.go:27:2  s.mu.Lock
+          seats.taken: nil -> ["a"]  (seats.go:28)
           seats.mu: unlocked -> locked by A
-A  seats.go:27:2  s.mu.Unlock
+A  seats.go:30:2  s.mu.Unlock
           seats.mu: locked by A -> unlocked
           A returns
-B  seats.go:24:2  s.mu.Lock
-          seats.taken: ["a"] -> ["a", "b"]  (seats.go:25)
-          seats.over: false -> true  (seats.go:26)
+B  seats.go:27:2  s.mu.Lock
+          seats.taken: ["a"] -> ["a", "b"]  (seats.go:28)
+          seats.over: false -> true  (seats.go:29)
           seats.mu: unlocked -> locked by B
 `)
 }
@@ -135,7 +135,7 @@ func TestAnAssignmentThatMayNotHaveRunIsNotStated(t *testing.T) {
 		t.Errorf("the text has a value for by, though the step may have gone around it:\n%s", text)
 	}
 	// Control: a value that did change has its line.
-	if text := resized("a"); !strings.Contains(text, "A's by: 0 -> 1  (seats.go:66)") {
+	if text := resized("a"); !strings.Contains(text, "A's by: 0 -> 1  (seats.go:69)") {
 		t.Errorf("the text does not say what by got:\n%s", text)
 	}
 }
@@ -149,34 +149,34 @@ func TestAStepInAFakeNamesTheCallThatLeadsThere(t *testing.T) {
 A  fakes_test.go:56:9  starts
           A enters function literal(c: tally)
           A enters counts.add(c: counts, key: "a")
-          A enters fakeTable.read(f: fakeTable, key: "a")  (seats.go:40)
-A  fakes_test.go:19:2  f.mu.Lock  (called from seats.go:40:7)
+          A enters fakeTable.read(f: fakeTable, key: "a")  (seats.go:43)
+A  fakes_test.go:19:2  f.mu.Lock  (called from seats.go:43:7)
           fakeTable.mu: unlocked -> locked by A
           A defers f.mu.Unlock() with f = fakeTable
-A  fakes_test.go:20:8  f.mu.Unlock  (called from seats.go:40:7)
+A  fakes_test.go:20:8  f.mu.Unlock  (called from seats.go:43:7)
           fakeTable.mu: locked by A -> unlocked
           A's n in counts.add is 0
-          A enters fakeTable.write(f: fakeTable, key: "a", n: 1)  (seats.go:41)
+          A enters fakeTable.write(f: fakeTable, key: "a", n: 1)  (seats.go:44)
 B  fakes_test.go:57:9  starts
           B enters function literal(c: tally)
           B enters counts.add(c: counts, key: "a")
-          B enters fakeTable.read(f: fakeTable, key: "a")  (seats.go:40)
-B  fakes_test.go:19:2  f.mu.Lock  (called from seats.go:40:7)
+          B enters fakeTable.read(f: fakeTable, key: "a")  (seats.go:43)
+B  fakes_test.go:19:2  f.mu.Lock  (called from seats.go:43:7)
           fakeTable.mu: unlocked -> locked by B
           B defers f.mu.Unlock() with f = fakeTable
-B  fakes_test.go:20:8  f.mu.Unlock  (called from seats.go:40:7)
+B  fakes_test.go:20:8  f.mu.Unlock  (called from seats.go:43:7)
           fakeTable.mu: locked by B -> unlocked
           B's n in counts.add is 0
-          B enters fakeTable.write(f: fakeTable, key: "a", n: 1)  (seats.go:41)
-A  fakes_test.go:26:2  f.mu.Lock  (called from seats.go:41:2)
+          B enters fakeTable.write(f: fakeTable, key: "a", n: 1)  (seats.go:44)
+A  fakes_test.go:26:2  f.mu.Lock  (called from seats.go:44:2)
           fakeTable.rows["a"]: 0 -> 1
           fakeTable.mu: unlocked -> locked by A
-A  fakes_test.go:28:2  f.mu.Unlock  (called from seats.go:41:2)
+A  fakes_test.go:28:2  f.mu.Unlock  (called from seats.go:44:2)
           fakeTable.mu: locked by A -> unlocked
           A returns
-B  fakes_test.go:26:2  f.mu.Lock  (called from seats.go:41:2)
+B  fakes_test.go:26:2  f.mu.Lock  (called from seats.go:44:2)
           fakeTable.mu: unlocked -> locked by B
-B  fakes_test.go:28:2  f.mu.Unlock  (called from seats.go:41:2)
+B  fakes_test.go:28:2  f.mu.Unlock  (called from seats.go:44:2)
           fakeTable.mu: locked by B -> unlocked
           B returns
 `)
@@ -212,8 +212,8 @@ func TestADeadlockSaysWhoHasTheLock(t *testing.T) {
 		run  func(testing.TB) *go2tla.Violation
 		want string
 	}{
-		"a caller that returned": {spend("A", "B"), `B waits at seats.go:52:2  q.mu.Lock, held by A, which has returned`},
-		"the caller itself":      {spend("Twice"), `Twice waits at seats.go:52:2  q.mu.Lock, which Twice itself holds`},
+		"a caller that returned": {spend("A", "B"), `B waits at seats.go:55:2  q.mu.Lock, held by A, which has returned`},
+		"the caller itself":      {spend("Twice"), `Twice waits at seats.go:55:2  q.mu.Lock, which Twice itself holds`},
 		"a writer that waits": {func(t testing.TB) *go2tla.Violation {
 			return go2tla.Scenario[*board]{
 				Setup: func() *board { return &board{} },
@@ -224,9 +224,68 @@ func TestADeadlockSaysWhoHasTheLock(t *testing.T) {
 				Rules: map[string]func(*board) bool{"Known": func(b *board) bool { return b.text == "" || b.text == "new" }},
 			}.ExpectViolation(t, "")
 		}, `
-Reader waits at seats.go:82:2  b.mu.RLock, which Writer has asked for
-Writer waits at seats.go:88:2  b.mu.Lock, for the readers to leave`},
+Reader waits at seats.go:85:2  b.mu.RLock, which Writer has asked for
+Writer waits at seats.go:91:2  b.mu.Lock, for the readers to leave`},
+		"a writer that waits for another lock": {func(t testing.TB) *go2tla.Violation {
+			v := go2tla.Scenario[*pair]{
+				Setup: func() *pair { return &pair{} },
+				Actors: map[string]func(*pair){
+					"Down": func(p *pair) { p.down() },
+					"Up":   func(p *pair) { p.up() },
+				},
+				Rules: map[string]func(*pair) bool{"Any": func(p *pair) bool { return p != nil }},
+			}.ExpectViolation(t, "")
+			compare(t, "the final state", v.Final, `pair {outer: locked by Down, inner: 1 reading, Down waits to write}`)
+			return v
+		}, `
+Down waits at seats.go:121:2  p.inner.Lock, for the readers to leave
+Up waits at seats.go:128:2  p.outer.RLock, held by Down`},
 	} {
 		t.Run(name, func(t *testing.T) { compare(t, "callers", test.run(t).Waiting, test.want) })
 	}
+}
+
+// A caller in a loop can end a step where it began. Its reads show in its own
+// steps, and none shows in the step of another caller.
+func TestAReadShowsInTheStepThatMadeIt(t *testing.T) {
+	check := go2tla.Scenario[*poll]{
+		Setup:  func() *poll { return &poll{} },
+		Actors: map[string]func(*poll){"A": (*poll).wait, "B": (*poll).hit},
+		Rules:  map[string]func(*poll) bool{"Never": func(*poll) bool { return !go2tla.Done("A") || !go2tla.Done("B") }},
+	}
+	compare(t, "steps", check.ExpectViolation(t, "Never").Steps[1:], `
+B  seats.go:111:1  starts
+          B enters poll.hit(p: poll)
+A  seats.go:102:1  starts
+          A enters poll.wait(p: poll)
+B  seats.go:112:2  p.ended.Store
+          poll.ended: false -> true
+B  seats.go:113:2  p.hits.Add
+          poll.hits: 0 -> 1
+          B returns
+A  seats.go:104:11  p.hits.Load
+          A returns
+`)
+	check.Actors = map[string]func(*poll){"A": (*poll).wait}
+	check.Rules = map[string]func(*poll) bool{"Never": func(*poll) bool { return !go2tla.Done("A") }}
+	compare(t, "steps", check.ExpectViolation(t, "Never").Steps[1:], `
+A  seats.go:102:1  starts
+          A enters poll.wait(p: poll)
+A  seats.go:104:11  p.hits.Load
+          A's seen is 0
+A  seats.go:104:11  p.hits.Load
+          A's seen is 0
+A  seats.go:104:11  p.hits.Load
+          A returns
+`)
+}
+
+// A rule that Setup breaks has no steps, so the final state shows all there is.
+func TestARuleSetupBreaksShowsTheState(t *testing.T) {
+	v := go2tla.Scenario[*quota]{
+		Setup:  func() *quota { return &quota{left: -1} },
+		Actors: map[string]func(*quota){"A": func(q *quota) { q.spend() }},
+		Rules:  map[string]func(*quota) bool{"NoDebt": func(q *quota) bool { return q.left >= 0 }},
+	}.ExpectViolation(t, "NoDebt")
+	compare(t, "the final state", v.Final, `quota {left: -1}`)
 }

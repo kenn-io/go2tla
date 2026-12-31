@@ -4,31 +4,34 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"go.kenn.io/go2tla/internal/tla"
 )
 
-// turn is one caller's view of a step.
-type turn struct {
-	step  int
-	actor string
-}
+// taking is a value, as canon writes it, that gets to a variable of a caller or
+// to an object in the caller's step.
+type taking struct{ actor, value string }
 
 // gets reports a value that a caller's variables or an object get in a step,
 // or in a later one of the caller's own. Values are compared as they are
 // written, so a value that comes by twice counts as the one.
 func (r *Reader) gets(step int, actor, value string) bool {
-	for i := step; i < len(r.states); i++ {
-		if i > step && r.states[i-1].pc(actor) == r.states[i].pc(actor) {
-			continue
-		}
-		at := turn{i, actor}
-		if r.taken[at] == nil {
-			r.taken[at] = r.takes(r.states[i-1], r.states[i], actor)
-		}
-		if r.taken[at][value] {
-			return true
+	if r.last == nil {
+		r.last = map[taking]int{}
+		for i := 1; i < len(r.states); i++ {
+			was, is := r.states[i-1], r.states[i]
+			for _, key := range is.pcs.keys {
+				who, _ := tla.Unquote(key)
+				if !moved(who, r.by(i), was, is) {
+					continue
+				}
+				for taken := range r.takes(was, is, who) {
+					r.last[taking{who, taken}] = i
+				}
+			}
 		}
 	}
-	return false
+	return r.last[taking{actor, value}] >= step
 }
 
 // takes lists the values that a step put in an object or in a variable of a

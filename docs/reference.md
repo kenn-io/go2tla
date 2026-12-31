@@ -689,12 +689,13 @@ A change ends with the Go line that made it, as in `(account.go:24)`, unless the
 | `desk.old: nil -> [6] of []int#A.1 from element 1` | A slice that names its backing array when the array existed before the step, another slice shares it, or the slice shows only part of it. A starting element past 0 follows. |
 | `desk.calls buffer: [] -> [3]` | A channel: its buffer, whether it is closed, and callers waiting to send or receive. |
 | `account.mu: unlocked -> locked by ann` | A mutex. A `sync.RWMutex` also shows the number of readers, as in `1 reading`. Its `Lock` is two steps: one marked `(waits for the readers)`, which keeps new readers out, and one marked `(has the lock)`. |
-| `a enters election.claim(e: election, read: 1, next: 1, id: "a")` | The caller entered this call. A parameter shows its value only when the check knows what the call passed. Otherwise its name stands alone, and a line below such as `A's n is 2` may give its value after the step. A variable that starts at zero appears only once it changes. |
+| `a enters election.claim(e: election, read: 1, next: 1, id: "a")` | The caller entered this call. A parameter shows its value only when the check knows what the call passed. Otherwise its name stands alone, and a line below such as `A's n is 2` may give its value after the step. A variable that starts at zero appears once a step gives it a value. |
 | `a returns` | The caller finished running. |
 | `a defers e.mu.Unlock() with e = election` | A `defer` statement ran, with the values the deferred call keeps. |
 | `A is about to return 1 from desk.locked` | The value of a `return` whose deferred calls have not run yet. |
 | `A has the result of load(...), not used yet: 3` | The result of a call whose surrounding expression has not finished yet. |
-| `a woken with: <<>> -> <<1, 7, TRUE, FALSE>>` | A channel operation woke this caller. The four values are the `select` case, the value, whether the channel gave it, and whether the channel was closed. |
+| `a is woken with case 1: 7` | A channel operation of another caller woke this one: the `select` case that went ahead, and the value. For a closed channel, `, which is no value the channel gave, as the channel is closed` follows. |
+| `a goes on from its wait, woken with case 1: 7` | The woken caller ran on. |
 
 When a value cannot be written in Go, or the model holds only part of it, the step shows it as the checker prints it, in the form `{checker: ...}`. The step cuts a long value to 60 characters around the change, followed by its full length. `Violation.State` holds the full value.
 

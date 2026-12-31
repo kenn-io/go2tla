@@ -711,15 +711,16 @@ func (p *Program) Variable(name string) string {
 
 // WaitsFor says where the lock is that a caller waits for at a synchronization
 // point: the slot, or the object itself, that the state keeps it by, and the
-// way from there to the field that names who has the lock. The guard of a Lock
-// has it, as s.h[s.l["1.s"]]["mu"] = "".
+// way from there to the field that names who has the lock, or that counts the
+// readers a writer waits for. The guard of a Lock has it, as
+// s.h[s.l["1.s"]]["mu"] = "".
 func (p *Program) WaitsFor(actor string, pc int) (slot, object string, fields []string, ok bool) {
 	in := p.instruction(actor, pc)
 	if in == nil {
 		return "", "", nil, false
 	}
-	place, rest, ok := tla.Cut(in.guard, ` = ""`)
-	if !ok || rest != "" || !strings.HasPrefix(place, "s.h[") {
+	place, rest, ok := tla.Cut(in.guard, " = ")
+	if !ok || rest != `""` && rest != "0" || !strings.HasPrefix(place, "s.h[") {
 		return "", "", nil, false
 	}
 	of, next := indexAt(place, len("s.h"))
