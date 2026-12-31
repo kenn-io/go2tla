@@ -1086,7 +1086,7 @@ func (l *lowerer) unary(x *ast.UnaryExpr) string {
 	case token.NOT:
 		return "(~" + l.expr(x.X) + ")"
 	case token.ADD:
-		return l.expr(x.X)
+		return l.numeric(x.X)
 	case token.XOR:
 		return l.complement(x)
 	case token.SUB:
@@ -1169,7 +1169,7 @@ func (l *lowerer) unary(x *ast.UnaryExpr) string {
 		// The address of a field of a local struct nothing reads after it
 		// is a new cell of a copy of the field (see fieldcopy.go).
 		if l.cellPointer(l.info.TypeOf(x)) && l.fieldCopy(x) {
-			value := l.expr(x.X)
+			value := l.numeric(x.X)
 			key := l.local("new", l.info.TypeOf(x))
 			l.ownObject(x.Pos(), key, l.cellObject(l.info.TypeOf(x.X), value), l.info.TypeOf(x.X))
 			return read(key)
@@ -1210,9 +1210,6 @@ func (l *lowerer) shortCircuit(x *ast.BinaryExpr, left string) string {
 
 // binary reads an operator with two operands.
 func (l *lowerer) binary(x *ast.BinaryExpr) string {
-	if value, ok := l.bigCompare(x); ok {
-		return value
-	}
 	switch x.Op {
 	case token.LAND, token.LOR:
 		return l.shortCircuit(x, l.expr(x.X))
@@ -1228,7 +1225,7 @@ func (l *lowerer) binary(x *ast.BinaryExpr) string {
 		if !ok {
 			return "FALSE"
 		}
-		equal := l.equal(x.Pos(), t, k, l.numericAs(x.X, t), l.numericAs(x.Y, t))
+		equal := l.equal(x.Pos(), t, k, l.comparand(x.X, t), l.comparand(x.Y, t))
 		if x.Op == token.NEQ {
 			return "(~" + equal + ")"
 		}
@@ -1249,7 +1246,7 @@ func (l *lowerer) binary(x *ast.BinaryExpr) string {
 			l.refuse(x.Pos(), "a scenario check orders integers, strings and durations only, and %s is a %s%s", types.ExprString(x.X), types.TypeString(t, l.qualify), why)
 			return "FALSE"
 		}
-		a, b := l.numeric(x.X), l.numeric(x.Y)
+		a, b := l.comparand(x.X, t), l.comparand(x.Y, l.info.TypeOf(x.Y))
 		if l.wides() {
 			return l.inOrder(t, x.Op, a, b)
 		}

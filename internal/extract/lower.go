@@ -708,7 +708,7 @@ func (l *lowerer) body(body *ast.BlockStmt) {
 				if t := l.info.TypeOf(cond); isInterface(t) && !isInterface(tagged) {
 					tagged, tag = t, l.box(cond.Pos(), tag, tagged, t)
 				}
-				other := l.numericAs(cond, tagged)
+				other := l.comparand(cond, tagged)
 				match := "FALSE"
 				if k, ok := l.comparisonKind(cond.Pos(), tagged); ok {
 					match = l.equal(cond.Pos(), tagged, k, tag, other)
@@ -977,12 +977,12 @@ func (l *lowerer) values(pos token.Pos, exprs []ast.Expr, want []types.Type) ([]
 	// at one moment.
 	if x, ok := ast.Unparen(exprs[0]).(*ast.IndexExpr); ok && len(exprs) == 1 && len(want) == 2 {
 		if mt := l.mapOf(x.X); mt != nil && l.held(x.Pos(), mt.Elem(), types.ExprString(x)) {
-			m, k := l.expr(x.X), l.mapKey(x.Index, mt.Key())
+			m, k := l.expr(x.X), l.lookupKey(x.Index, mt)
 			if want[1] == nil {
 				// The code drops whether the map holds the key.
 				l.knownEntry(x.Pos(), mt, m, k)
 			}
-			return []string{l.box(x.Pos(), mapRead(m, k, l.zero(mt.Elem())), mt.Elem(), want[0]), l.box(x.Pos(), mapHolds(m, k), types.Typ[types.Bool], want[1])}, true
+			return []string{l.box(x.Pos(), l.mapRead(mt, m, k, l.zero(mt.Elem())), mt.Elem(), want[0]), l.box(x.Pos(), l.mapHolds(mt, m, k), types.Typ[types.Bool], want[1])}, true
 		}
 	}
 	if x := received(exprs[0]); len(exprs) == 1 && len(want) == 2 && x != nil {

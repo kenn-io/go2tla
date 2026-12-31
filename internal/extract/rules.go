@@ -55,6 +55,7 @@ func RuleExprs(pkg Package, rules []GoRule, callers []string, prog *Program) ([]
 			t.refuse(r.Func.Pos(), "the rule %q has a name that starts with Go or go, which the generated modules use", r.Name)
 			continue
 		}
+		t.large = l.wides() || namesLarge(pkg.Info, r.Func)
 		out = append(out, TranslatedRule{Name: r.Name, Expr: t.rule(r)})
 	}
 	if len(t.refusals) > 0 {
@@ -73,6 +74,10 @@ type translator struct {
 	count    int
 	callers  []string
 	refusals []Refusal
+	// large is set for a rule in which an integer may be past 32 bits: one the
+	// model holds, or a constant the rule names. A variable of the rule may
+	// have such a constant, so all its comparisons then allow for one.
+	large bool
 }
 
 func (t *translator) refuse(pos token.Pos, format string, args ...any) {
@@ -556,7 +561,7 @@ func (t *translator) expr(e ast.Expr) string {
 				t.refuse(x.Pos(), "a rule compares %s with nil only: the check may not know which object one another package gave is", types.TypeString(t.info.TypeOf(x.X), l.qualify))
 				return "FALSE"
 			}
-			if t.wide(x) {
+			if t.wide(x.X) {
 				return t.wideOrder(x)
 			}
 			op := map[token.Token]string{token.EQL: "=", token.NEQ: "#"}[x.Op]
@@ -570,7 +575,7 @@ func (t *translator) expr(e ast.Expr) string {
 				t.refuse(x.Pos(), "a rule orders integers, strings and durations only, and %s is of type %s", types.ExprString(x.X), typ)
 				return "FALSE"
 			}
-			if t.wide(x) {
+			if t.wide(x.X) {
 				return t.wideOrder(x)
 			}
 			return "(" + t.compared(x.X) + " " + x.Op.String() + " " + t.compared(x.Y) + ")"
@@ -640,12 +645,10 @@ func (t *translator) compared(e ast.Expr) string {
 	return value
 }
 
-// wide reports a comparison of integers of which one may be past 32 bits.
-func (t *translator) wide(x *ast.BinaryExpr) bool {
-	if !isInteger(t.info.TypeOf(x.X)) || isDuration(t.info.TypeOf(x.X)) {
-		return false
-	}
-	return t.model.wides() || pastChecker(t.info.Types[x.X].Value) || pastChecker(t.info.Types[x.Y].Value)
+// wide reports an integer that may be past 32 bits.
+func (t *translator) wide(e ast.Expr) bool {
+	typ := t.info.TypeOf(e)
+	return t.large && isInteger(typ) && !isDuration(typ)
 }
 
 // wideOrder writes such a comparison. The operators end the check at a number

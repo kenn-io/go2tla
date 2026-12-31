@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/constant"
 	"go/token"
+	"go/types"
 	"math"
 	"slices"
 	"strconv"
@@ -11,14 +12,9 @@ import (
 )
 
 // A constant above the largest int64, as math.MaxUint64, is past every integer
-// the model holds. Compared with one, it still has an answer: the integer is
-// below such a constant. bigCompare reads that comparison as its answer. A
-// constant like it anywhere else, as in arithmetic, is refused where it is read.
-//
-// A constant past 32 bits only, as math.MaxInt64, is compared in the same way
-// where every integer of the scenario is within them, which most programs that
-// name one do: they compare with it and store nothing. The model holds one
-// that is stored (see wideints.go).
+// the model holds. It is read where it is compared with one, as the span of its
+// value (see wideints.go), and in min (see minMax). Anywhere else, as in
+// arithmetic, it is refused where it is read.
 
 // beyond says where a constant integer lies past int64: 1 above it, -1 below
 // it, or 0 within it or for anything else.
@@ -33,53 +29,13 @@ func (l *lowerer) beyond(e ast.Expr) int {
 	return constant.Sign(v)
 }
 
-// past is beyond for what the integers of the scenario can be.
-func (l *lowerer) past(e ast.Expr) int {
-	if !l.wides() && l.isPast(e) {
-		return constant.Sign(l.info.value(e).Value)
+// comparand reads one side of a comparison as a value of the type to.
+func (l *lowerer) comparand(e ast.Expr, to types.Type) string {
+	if k, _ := l.kindOf(l.info.TypeOf(e)); k == integer && l.beyond(e) != 0 {
+		l.widen()
+		return wideText(l.info.value(e).Value)
 	}
-	return l.beyond(e)
-}
-
-// bigCompare reads a comparison of an integer with a constant past what the
-// integers of the scenario can be, and reports false for any other expression.
-func (l *lowerer) bigCompare(x *ast.BinaryExpr) (string, bool) {
-	switch x.Op {
-	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
-	default:
-		return "", false
-	}
-	op, other, side := x.Op, x.X, l.past(x.Y)
-	if left := l.past(x.X); left != 0 {
-		// C < v is v > C.
-		op, other, side = flipped[op], x.Y, left
-	}
-	if side == 0 || l.past(other) != 0 {
-		return "", false
-	}
-	if k, _ := l.kindOf(l.info.TypeOf(other)); k != integer {
-		return "", false
-	}
-	// Go evaluates the other side, with its checks.
-	l.numeric(other)
-	below := side > 0
-	switch op {
-	case token.EQL:
-		return "FALSE", true
-	case token.NEQ:
-		return "TRUE", true
-	case token.LSS, token.LEQ:
-		return boolText(below), true
-	default:
-		return boolText(!below), true
-	}
-}
-
-// flipped gives the comparison with its sides swapped.
-var flipped = map[token.Token]token.Token{
-	token.EQL: token.EQL, token.NEQ: token.NEQ,
-	token.LSS: token.GTR, token.GTR: token.LSS,
-	token.LEQ: token.GEQ, token.GEQ: token.LEQ,
+	return l.numericAs(e, to)
 }
 
 func boolText(b bool) string {

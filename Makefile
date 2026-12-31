@@ -4,7 +4,7 @@
 # repositories keep it.
 GH_ACTIONS_LOCK_VERSION ?= $(shell sed -nE "s/^[[:space:]]*\"?ghActionsLock\"?:[[:space:]]*[\"']([^\"']*)[\"'].*/\1/p" renovate.json)
 
-.PHONY: gh-actions-lock-install actions-lock actions-lock-check clockmix
+.PHONY: gh-actions-lock-install actions-lock actions-lock-check clockmix intmix
 
 gh-actions-lock-install:
 	@test -n "$(GH_ACTIONS_LOCK_VERSION)" || { echo "constraints.ghActionsLock is missing from renovate.json" >&2; exit 1; }
@@ -29,3 +29,7 @@ clockmix:
 	go test -count=1 $(CLOCKMIX) -run TestNoCheck -args -probe -results=$(CURDIR)/clockmix.json
 	go run $(CLOCKMIX)/gen -kept -observed clockmix.json -o $(CLOCKMIX)/programs_test.go
 	rm -f clockmix.json
+
+# Write the programs of the intmix test again, after a change to its generator
+intmix:
+	go run ./internal/scenarios/intmix/gen -kept -o internal/scenarios/intmix/programs_test.go

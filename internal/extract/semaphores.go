@@ -43,7 +43,7 @@ func (l *lowerer) newSemaphore(call *ast.CallExpr) {
 		l.refuse(call.Pos(), "semaphore.NewWeighted makes an object on the right of && or ||, which a scenario check does not read yet: call it on a line of its own")
 		return
 	}
-	size := l.value(call.Args[0], types.Typ[types.Int64])
+	size := l.numericAs(call.Args[0], types.Typ[types.Int64])
 	key := l.local("semaphore", l.info.TypeOf(call))
 	l.objectAt(call.Pos(), key, "[z |-> "+size+", c |-> 0]", semaphoreSite, nil)
 	l.setResults(call, key)
@@ -103,6 +103,10 @@ func (l *lowerer) semaphore(call *ast.CallExpr, method string, receiver ast.Expr
 	stop := l.methodStop(call, "semaphore.Weighted."+method)
 	next := l.next()
 	free := object + ".c + " + n + " <= " + object + ".z"
+	if l.wides() {
+		// Only the size may be past 32 bits: what is held is a count.
+		free = "~GoIntLess(" + object + ".z, " + object + ".c + " + n + ")"
+	}
 	switch method {
 	case "Acquire":
 		result := l.local("result", types.Universe.Lookup("error").Type())

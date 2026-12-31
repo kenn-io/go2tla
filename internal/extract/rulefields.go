@@ -15,13 +15,21 @@ func (t *translator) mapEntry(x *ast.IndexExpr, path string, typ types.Type) str
 		t.refuse(x.Pos(), "a rule does not look up %s: its key holds a %s, a pointer of another package whose identity the check may not know; keep what the rule needs in a field of its own, or compare the handle with nil", types.ExprString(x), types.TypeString(kt, func(p *types.Package) string { return p.Name() }))
 		return "FALSE"
 	}
-	table, key := t.expr(x.X), t.compared(x.Index)
+	table, key, held := t.expr(x.X), "", ""
+	if t.wide(x.Index) {
+		// No map has a key past 32 bits: the code that stores one ends the
+		// check. The checker cannot compare one with the keys there are.
+		key = t.expr(x.Index)
+		held = "GoIntHeld(" + key + ") /\\ "
+	} else {
+		key = t.compared(x.Index)
+	}
 	zero := t.model.zero(typ)
 	if m, ok := t.info.TypeOf(x.X).Underlying().(*types.Map); ok && compares(typ, computedType) && t.model.p != nil && holdsMap(t.model.p.madeMaps, m) {
 		// As knownEntry has it for the code.
 		zero = `Assert(FALSE, "` + UnknownEntry + `")`
 	}
-	return "(IF " + table + ` # "" /\ ` + key + " \\in DOMAIN goHeap[" + table + "] THEN goHeap[" + table + "][" + key + "]" + path + " ELSE " + zero + ")"
+	return "(IF " + table + ` # "" /\ ` + held + key + " \\in DOMAIN goHeap[" + table + "] THEN goHeap[" + table + "][" + key + "]" + path + " ELSE " + zero + ")"
 }
 
 // read follows explicit and promoted fields as a single path. Only

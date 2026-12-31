@@ -317,6 +317,10 @@ func Compile(ctx context.Context, pkg Package, s Scenario) (*Program, error) {
 	// a call already lowered. Revisit a branch when we learn the Go
 	// type behind its tag. Each retry resolves at least one more tag.
 	receivers := &receiverSet{tags: make(map[string]types.Type), makers: make(map[string]bool), boxed: make(map[string]types.Type)}
+	for _, rule := range s.Rules {
+		// A rule may compare any integer of the state with its constant.
+		receivers.wides = receivers.wides || namesLarge(pkg.Info, rule.Func)
+	}
 	l := lowerScenario(ctx, pkg, s, receivers)
 	for l.retryDispatch {
 		l = lowerScenario(ctx, pkg, s, receivers)
