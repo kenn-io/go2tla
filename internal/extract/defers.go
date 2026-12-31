@@ -105,7 +105,7 @@ func (l *lowerer) deferred(s *ast.DeferStmt) {
 			held = value
 		}
 	} else if receiver != nil {
-		keep(receiver, l.expr(receiver), l.info.TypeOf(receiver))
+		keep(receiver, l.numeric(receiver), l.info.TypeOf(receiver))
 	}
 	for _, part := range parts {
 		keep(part, l.carry(part), l.info.TypeOf(part))

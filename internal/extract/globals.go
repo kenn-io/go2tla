@@ -129,7 +129,7 @@ func (l *lowerer) packageValue(e ast.Expr, v *types.Var) string {
 	case k == callable:
 		return l.packageFunc(e, v, value)
 	case l.info.value(value).Value != nil:
-		return l.value(value, v.Type())
+		return l.numericAs(value, v.Type())
 	}
 	if arg, text := l.newErrorText(value); arg != nil && l.printable(arg, text) {
 		return l.globalError(globalSite+" "+v.Name(), plainError(quote(text)))
@@ -305,7 +305,7 @@ func (l *lowerer) packageTable(e ast.Expr, v *types.Var, elem types.Type, m *typ
 				l.refuse(element.Pos(), "a scenario check does not read a slice written with an index before an element yet")
 				return zero
 			}
-			value = l.value(element, elem)
+			value = l.numericAs(element, elem)
 		}
 		if m != nil {
 			entries[i] = mapPair{l.value(pair.Key, m.Key()), value}

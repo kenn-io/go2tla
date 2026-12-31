@@ -177,6 +177,9 @@ func (l *lowerer) spanWithin(pos token.Pos, value string) string {
 // cannot make a number past 32 bits, so the check does not know one of a
 // longer duration.
 func (l *lowerer) spanNumber(pos token.Pos, value string) string {
+	if l.wides() {
+		return l.takenFrom(pos, "an integer of a time.Duration", l.ifLength(pos, "an integer of a time.Duration", value, "GoIntOf("+value+")"))
+	}
 	return l.counted(pos, "an integer of a time.Duration", value, "GoSpanSmall("+value+")", "GoSpanNumber("+value+")")
 }
 

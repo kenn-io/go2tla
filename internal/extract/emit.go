@@ -523,7 +523,7 @@ func (p *Program) Flow(contract, rules string) string {
 		b.WriteString(lengthReason + " == " + quote(p.unknownLength()) + "\n")
 	}
 	// A rule may compare with an integer past 32 bits where the code has none.
-	wides := p.wides || strings.Contains(rules, "GoIntSame(") || strings.Contains(rules, "GoIntLess(")
+	wides := p.wides || strings.Contains(rules, "GoIntSame(") || strings.Contains(rules, "GoIntLess(") || strings.Contains(rules, "GoIntHeld(")
 	if p.wides {
 		b.WriteString("\\* The states a step may end in, each behind its text.\nGoKeyed(states) == {<<ToString(t), t>> : t \\in states}\n")
 	}

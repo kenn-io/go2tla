@@ -181,7 +181,7 @@ func TestATimeTheModelCannotHoldEndsTheCheck(t *testing.T) {
 		want string
 	}{
 		"seconds past 2038":    {func(b *box) { b.ok = time.Unix(2_000_000_000, 0).Add(3650*day).Unix() > 5 }, "time.Time.Unix"},
-		"millions of years on": {func(b *box) { b.at = time.Unix(1<<60, 0); b.ok = b.at.Add(290 * 365 * day).IsZero() }, "32 bits"},
+		"millions of years on": {func(b *box) { b.at = time.Unix(1<<60, 0); b.ok = b.at.Add(290 * 365 * day).IsZero() }, "more than a billion days from 1970"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			scenariotest.Run(t, fresh, tc.run)

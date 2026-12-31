@@ -21,15 +21,37 @@ func (l *lowerer) mapOf(e ast.Expr) *types.Map {
 	return m
 }
 
-// mapHolds says whether the map m holds the key k.
-func mapHolds(m, k string) string {
+// mapHolds says whether the map m, of type t, holds the key k. No map holds an
+// integer past 32 bits, since a store under one ends the check, and the checker
+// cannot compare one with the keys there are.
+func (l *lowerer) mapHolds(t *types.Map, m, k string) string {
+	if l.wideKey(t) {
+		return "(GoIntHeld(" + k + ") /\\ " + holdsKey(m, k) + ")"
+	}
+	return holdsKey(m, k)
+}
+
+func holdsKey(m, k string) string {
 	return "(" + m + ` # "" /\ ` + k + " \\in DOMAIN s.h[" + m + "])"
+}
+
+func (l *lowerer) wideKey(t *types.Map) bool {
+	k, _ := l.kindOf(t.Key())
+	return k == integer && l.wides()
+}
+
+// lookupKey is mapKey for a use that only asks whether the map holds the key.
+func (l *lowerer) lookupKey(e ast.Expr, t *types.Map) string {
+	if l.wideKey(t) {
+		return l.numericAs(e, t.Key())
+	}
+	return l.mapKey(e, t.Key())
 }
 
 // mapRead reads m[k]. A nil map, and a key the map does not hold, give the
 // zero value.
-func mapRead(m, k, zero string) string {
-	return "(IF " + mapHolds(m, k) + " THEN s.h[" + m + "][" + k + "] ELSE " + zero + ")"
+func (l *lowerer) mapRead(t *types.Map, m, k, zero string) string {
+	return "(IF " + l.mapHolds(t, m, k) + " THEN s.h[" + m + "][" + k + "] ELSE " + zero + ")"
 }
 
 // mapStore gives the clauses that put v under k in the map m. A key the
@@ -48,9 +70,9 @@ func (l *lowerer) index(x *ast.IndexExpr, m *types.Map) string {
 	if !l.held(x.Pos(), m.Elem(), types.ExprString(x)) {
 		return "FALSE"
 	}
-	m0, k := l.expr(x.X), l.mapKey(x.Index, m.Key())
+	m0, k := l.expr(x.X), l.lookupKey(x.Index, m)
 	l.knownEntry(x.Pos(), m, m0, k)
-	return mapRead(m0, k, l.zero(m.Elem()))
+	return l.mapRead(m, m0, k, l.zero(m.Elem()))
 }
 
 // Evaluate entries in Go order. Each later entry overrides the map

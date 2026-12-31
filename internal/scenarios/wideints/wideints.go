@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"sync/atomic"
 	"time"
+
+	"golang.org/x/sync/semaphore"
 )
 
 type box struct {
@@ -24,11 +26,26 @@ type box struct {
 	pair  [2]int64
 	inner limits
 	held  any
+	part  *part
+	seen  map[int64]int
 	count atomic.Int64
 	out   int64
 }
 
 type limits struct{ low, high int64 }
+
+type part struct{ n int64 }
+
+// limits stores small integers only.
+func (b *box) limits() {
+	b.part = &part{n: 9}
+	b.seen = map[int64]int{3: 5}
+}
+
+func (b *box) largeParts() {
+	b.part = &part{n: quota}
+	b.part = &part{n: 3}
+}
 
 func fresh() *box { return &box{small: 7} }
 
@@ -39,8 +56,7 @@ func (b *box) is(got, want int64) {
 	}
 }
 
-// The limit is compared with and never stored, so every integer the model
-// holds is a number.
+// The limit is compared with and never stored.
 func (b *box) onlyCompares() {
 	if b.small < math.MaxInt64 && math.MinInt64 <= b.small && b.small != 1<<40 {
 		b.out = 42
@@ -173,6 +189,119 @@ func limitOf(name string) int64 {
 		return math.MaxInt64
 	}
 	return 3
+}
+
+type bytes int64
+
+func (n bytes) half() int64 { return int64(n) / 2 }
+
+const quota = 10 << 30
+
+var (
+	maxBytes int64 = quota
+	tiers          = []int64{1, quota, -quota}
+	byName         = map[string]int64{"all": quota}
+	settings       = limits{low: 1, high: quota}
+)
+
+// signs puts a sign, parentheses and conversions around a held limit.
+func (b *box) signs() {
+	b.limit = quota
+	plus := +b.limit
+	minus := -(+(b.limit))
+	b.is(plus+minus+int64(bytes((b.limit)))+int64(uint64(b.limit)), 2*quota)
+}
+
+func (b *box) packageVariables() {
+	b.is(maxBytes+tiers[1]+tiers[2]+byName["all"]+settings.high, 3*quota)
+}
+
+func (b *box) moves() {
+	b.limit = quota
+	at := &b.limit
+	half := bytes(b.limit).half()
+	queue := make(chan int64, 1)
+	queue <- *at
+	got := <-queue
+	twice := func(n int64) int64 { return n + n }
+	sizes := map[string]int64{"a": got}
+	sizes["a"] += 1
+	total := int64(0)
+	for _, n := range []int64{quota, 5} {
+		total += n
+	}
+	b.is(twice(half)+sizes["a"]+total, 3*quota+6)
+}
+
+// weighs has a semaphore as large as a memory budget.
+func (b *box) weighs() {
+	budget := semaphore.NewWeighted(quota)
+	if budget.TryAcquire(1) {
+		budget.Release(1)
+		b.out = 42
+	}
+}
+
+// The other side of a comparison with a constant past 32 bits passes them too,
+// though no integer the code stores does. blocks*4096 >= 1<<32 read as false,
+// and nothing computed the product.
+func (b *box) onlyTheResultIsLarge() {
+	blocks, most, least, square, one := int64(1<<20), math.MaxInt32, math.MinInt32+1, 1<<30, 1
+	if blocks*4096 >= 1<<32 && most+1 >= 1<<31 && least-2 <= math.MinInt32-1 && square*square == 1<<60 && one<<31 == 2147483648 {
+		b.out = 42
+	}
+}
+
+func (b *box) aLocalResultIsLarge() {
+	blocks := int64(1 << 20)
+	size := blocks * 4096
+	if size >= 1<<32 {
+		b.out = 42
+	}
+}
+
+// The least 32-bit number is itself, however it is computed.
+func (b *box) oneForm() {
+	x := int64(1 << 31)
+	b.seen = map[int64]int{math.MinInt32: 42}
+	b.out = int64(b.seen[-x])
+}
+
+// storesOneNumber stores the same number twice, computed in two ways.
+func (b *box) storesOneNumber() {
+	x := int64(1 << 31)
+	b.count.Store(-x)
+	b.count.Store(math.MinInt32)
+}
+
+func (b *box) neverExpires() {
+	b.limit = 253402300799
+	b.at = time.Unix(b.limit, 0)
+	inMillis, inMicros := time.UnixMilli(b.limit*1000), time.UnixMicro(b.limit*1000000)
+	if b.at.Equal(time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)) && inMillis.Equal(b.at) && inMicros.Equal(b.at) {
+		b.out = 42
+	}
+}
+
+func (b *box) rangesOverALargeNumber() {
+	n := int64(1 << 31)
+	for i := range n {
+		if i == 2 {
+			b.out += 40
+			break
+		}
+		b.out++
+	}
+}
+
+// looksUp asks a map for keys past 32 bits, which it does not hold.
+func (b *box) looksUp() {
+	b.seen = map[int64]int{3: 41}
+	key := int64(1 << 40)
+	_, held := b.seen[key]
+	if b.seen[key] == 0 && b.seen[math.MaxInt64] == 0 && !held {
+		b.out = int64(b.seen[key-1<<40+3]) + 1
+	}
 }
 
 // What the model does not follow.
