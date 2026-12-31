@@ -31,6 +31,9 @@ import (
 type GoRule struct {
 	Name string
 	Func ast.Node
+	// State is set for a state the scenario has to reach. It is read as a rule
+	// is, and is not one that holds.
+	State bool
 }
 
 // TranslatedRule is a Go rule translated into a TLA+ expression.
@@ -78,6 +81,8 @@ type translator struct {
 	// model holds, or a constant the rule names. A variable of the rule may
 	// have such a constant, so all its comparisons then allow for one.
 	large bool
+	// marks notes which conditions of the rule the search reads, or is nil.
+	marks *ruleMarks
 }
 
 func (t *translator) refuse(pos token.Pos, format string, args ...any) {
@@ -104,6 +109,10 @@ func (t *translator) rule(r GoRule) string {
 		if param := t.info.Defs[name]; param != nil {
 			t.names[param] = "goRoot"
 		}
+	}
+	t.marks = nil
+	if !r.State {
+		t.markRule(r.Name, body)
 	}
 	return t.block(body.List, "FALSE", false)
 }
@@ -318,7 +327,7 @@ func (t *translator) rangeExists(outer rangeInfo, body []ast.Stmt) string {
 		}
 		part := n.(ast.Expr)
 		expr := t.expr(part)
-		if !t.model.info.references(part, inner.obj) && (len(inside) == 0 || safeToHoist(t.info, part, outer.obj)) {
+		if !t.model.info.references(part, inner.obj) && (len(inside) == 0 || t.marks == nil && safeToHoist(t.info, part, outer.obj)) {
 			before = append(before, expr)
 		} else {
 			inside = append(inside, expr)
@@ -501,8 +510,18 @@ func (t *translator) helper(call *ast.CallExpr, name string) bool {
 	return fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "go.kenn.io/go2tla" && fn.Name() == name
 }
 
-// expr writes an expression of a rule.
+// expr writes an expression of a rule, and marks one that is a condition.
 func (t *translator) expr(e ast.Expr) string {
+	text := t.plain(e)
+	if t.marks != nil {
+		if n, ok := t.marks.parts[e]; ok {
+			return t.marks.rule.Of(n, text)
+		}
+	}
+	return text
+}
+
+func (t *translator) plain(e ast.Expr) string {
 	tv := t.info.Types[e]
 	if tv.Value != nil {
 		switch tv.Value.Kind() {

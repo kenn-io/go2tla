@@ -817,18 +817,29 @@ A `Scenario` can pass even when the same rule fails in Go. Check these assumptio
 
 ### Conditions that only went one way
 
-When `Verify` on `Scenario` or `SourceScenario` finishes the search and the rules hold, it logs conditions of the checked code that only went one way. A pass says nothing about the code behind the other way. When it fails on a state in `Reached`, the list can show why that state was missed. For a five-item shelf with two callers taking one each:
+When `Verify` on `Scenario` or `SourceScenario` finishes and the rules hold, it logs this. On a `Reached` failure, it can show why a state was missed. It is information, never failing a test or changing a result. `Check` and `ExpectViolation` omit it. A broken rule, deadlock, panic or stopped check logs nothing, because the search did not see every order. `go test` shows a passing test's log only with `-v`. Run a new check once with `-v` and read it, even when your make target or CI omits `-v`.
+
+The first part covers `Rules`, naming a rule when a guard hid conditions that can return false, leaving them unchecked. Guards are an early `if g { return true }` that always returned, `!g || x` or `if g` with `g` never true, a forbidden `a && b` with `a` never true, or a `go2tla.All` loop with no objects made. The line gives the guard and first condition behind it. It stays silent where it cannot tell: `n == 0 || n == 1` lists allowed values (not named when `n` stays 0), and in `a && b`, when `a` held and `b` never did, the code may prevent that state. Silence does not prove a rule was tested; `Reached` does. For a rule starting `if p.running == 0 { return true }` when code raises and lowers `running` in one step:
+
+```text
+go2tla: the rules hold, but these were not put to the test in any state:
+  WithinLimit  pool_test.go:10:5  p.running == 0  is never false, so the rule never came to  p.running <= p.limit
+```
+
+For `!go2tla.Done("a") || x`, `x` is never false once `a` is done in a passing check. That is what a pass means, not a reason to name the rule. TLA+ contract rules and `Reached` functions are ignored.
+
+The second part covers callers' code:
 
 ```text
 go2tla: the rules hold, but these conditions only ever went one way:
   shelf.go:27:5  s.left == 0  is never true
 ```
 
-`go test` shows a passing test's log only with `-v`. It is information and never fails a test or changes the result. `Check` and `ExpectViolation` do not produce it. A broken rule, deadlock, panic or stopped check logs no list, because the search did not see every order.
+No order took the other way, so a pass says nothing about the code behind it. `is never evaluated` means no caller reached it, omitted when another listed condition explains it. Conditions hiding writes to a field a rule reads come first, then other writes to shared state, then the rest. At most ten lines appear, with a line counting any missing; set `GO2TLA_ONE_WAY=all` to show all.
 
-`is never true` and `is never false` mean an evaluated condition always gave the other value. `never evaluated` means no caller reached it (one line, position only). Conditions count across callers: one taken both ways is not listed.
+It checks `if` and `for` conditions, cases of a `switch` with or without a value, and each `&&` or `||` operand in them, not `select`, type switches, `range` or other boolean expressions. Conditions count across all callers.
 
-It looks at `if` and `for` conditions, the cases of a `switch` with or without a value, and each operand of `&&` and `||` in them. It does not look at `select`, a type switch, `range` or a boolean expression anywhere else, such as in an assignment. Error comparisons with `nil` that never saw an error and constant `switch` cases are counted on a last `not listed:` line; an error that always comes is listed. Omitted: conditions in `_test.go` files (stubs and callers too) or followed library source, constant conditions and those only `Setup` runs. If the checker's answer is missing or unreadable, the log says so instead of showing nothing.
+The last `not listed:` line counts: error comparisons with `nil` that never saw an error (an error that always comes is listed); other `nil` comparisons unless code behind one sets a field a rule reads; constant `switch` cases; conditions behind these, and in unreached functions, like one fitting a callback but never passed. Omitted: code conditions in `_test.go` files (stubs too, not `Rules`) or followed library source, constant conditions and those only `Setup` runs. If the checker's answer is missing or unreadable, the log says so.
 
 ### Calls outside the package
 

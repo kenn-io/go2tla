@@ -123,7 +123,11 @@ func OneWay(to *oneway.Report) Option { return func(o *Options) { o.OneWay = to 
 // LogOneWay writes them to the test's log, where there is anything to say.
 func LogOneWay(t testing.TB, r oneway.Report) {
 	t.Helper()
-	if text := r.String(); text != "" {
+	more := "GO2TLA_ONE_WAY=all lists every line"
+	if os.Getenv("GO2TLA_ONE_WAY") == "all" {
+		more = ""
+	}
+	if text := r.Text(more); text != "" {
 		t.Log(text)
 	}
 }

@@ -164,8 +164,8 @@ func quotesTheOneWayLog(t *testing.T, dir string, sh func(command string, env ..
 		wantOutput(t, logged, strings.TrimSpace(line))
 	}
 	write(t, dir, example, competing)
-	if out, err := sh("go test -count=1 -v -run Reserve ./shop"); err != nil || strings.Contains(out, "only ever went one way") {
-		t.Errorf("want no condition to go one way with one item: %v\n%s", err, out)
+	if out, err := sh("go test -count=1 -v -run Reserve ./shop"); err != nil || strings.Contains(out, "go2tla: the rules hold") {
+		t.Errorf("want everything put to the test with one item: %v\n%s", err, out)
 	}
 }
 

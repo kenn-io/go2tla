@@ -187,14 +187,19 @@ A state the scenario starts in is reached too, so name what a caller did: `go2tl
 
 Done when the check passes with a name for each such state.
 
-Where the rules hold, `Verify` logs the conditions of the checked code that only ever went one way in its search. `go test -v` shows the log. With `&shelf{}` in the `Setup` of step 4, which forgets the item, nobody is ever served, and `SoldOnce` still passes:
+Then read what the check did not test. Where the rules hold, `Verify` logs it, and `go test` shows the log only with `-v`. So run a new or changed check once with `-v` and read it, also in a repository whose make target or CI runs without `-v`. With `&shelf{}` in the `Setup` of step 4, which forgets the item, nobody is ever served, and `SoldOnce` still passes:
 
 ```text
+go2tla: the rules hold, but these were not put to the test in any state:
+  SoldOnce  shelf_go2tla_test.go:16:42  s.ann  is never true, so the rule never came to  s.bob
 go2tla: the rules hold, but these conditions only ever went one way:
   shelf.go:15:5  s.left == 0  is never false
 ```
 
-Read each line as code the check says nothing about. If the rule depends on the other way, change `Setup`, the callers or a stub until both ways are taken. The list has no conditions of test files or library source, and only counts the comparisons with `nil` of errors that never came. It says which way a condition went, not that the callers met there, so it does not replace `Reached`. Where a state is missed, look here first for the reason.
+- **Not put to the test**: the condition the line names kept the search from the conditions at which the rule can fail, so the pass says nothing about them. Fix this before you trust the check. Either the scenario never gets there, so change `Setup` or the callers, or the code changes a value and restores it in one step, so the rule needs a value that is there between two steps. The log stays silent where it is in doubt, so no line does not mean that a rule was tested.
+- **Only one way**: the check says nothing about the code on the other side. The first lines matter most: they kept the search from code that sets what a rule reads. If a rule depends on that code, change `Setup`, the callers or a stub until both ways are taken.
+
+A list with more than ten lines is cut, and `GO2TLA_ONE_WAY=all` shows it whole. The list says which way a condition went, not that the callers met there, so it does not replace `Reached`. Where a state is missed, look here first for the reason.
 
 ## 7. Add the control
 

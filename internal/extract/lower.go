@@ -14,6 +14,7 @@ import (
 	otelattribute "go.opentelemetry.io/otel/attribute"
 	"golang.org/x/tools/go/cfg"
 
+	"go.kenn.io/go2tla/internal/oneway"
 	"go.kenn.io/go2tla/internal/telemetry"
 	"go.kenn.io/go2tla/internal/tla"
 )
@@ -24,6 +25,14 @@ func newLowerer(pkg Package, p *Program) *lowerer {
 
 // lowerer turns the functions of a scenario into routines.
 type lowerer struct {
+	// branching is the condition being lowered, and behinds what runs only
+	// through each part of one (see behind.go).
+	branching  branching
+	behinds    map[ast.Expr]oneway.Behind
+	calleeCode map[*ast.BlockStmt]oneway.Code
+	ruleFields map[*types.Var]bool
+	// picked is the body of the function chosen for a call through a value.
+	picked *ast.BlockStmt
 	// contract is set where the scenario has no rules in Go: a TLA+ contract
 	// reads the model.
 	contract bool
@@ -609,8 +618,12 @@ func (l *lowerer) indexBody(body *ast.BlockStmt) roles {
 // body walks the statements of the current frame's function. Its returns
 // go to the frame's exit.
 func (l *lowerer) body(body *ast.BlockStmt) {
+	if body != l.picked {
+		l.p.marks.Entered(l.position(body.Pos()))
+	}
 	roles := l.indexBody(body)
 	graph := cfg.New(body, func(*ast.CallExpr) bool { return true })
+	defer func(outer branching) { l.branching = outer }(l.branching)
 	tags := map[*ast.SwitchStmt]string{}
 	tests := roles.typeTests(graph)
 	blocks := make([]int, len(graph.Blocks))
@@ -698,6 +711,7 @@ func (l *lowerer) body(body *ast.BlockStmt) {
 				l.jump(pos, yes)
 				continue
 			}
+			l.branching = branching{graph, b, cond}
 			// The true edge enters the body of the if, for or case.
 			stmt := b.Succs[0].Stmt
 			l.stating = stmt.Pos()

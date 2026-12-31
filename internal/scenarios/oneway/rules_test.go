@@ -1,0 +1,268 @@
+package oneway
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+
+	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/scenariotest"
+)
+
+const (
+	untested = "go2tla: the rules hold, but these were not put to the test in any state:\n"
+	oneWay   = "go2tla: the rules hold, but these conditions only ever went one way:\n"
+)
+
+// text runs Verify, which has to pass, and returns what it logged without the
+// positions.
+func text[T any](t *testing.T, check go2tla.Scenario[T]) string {
+	t.Helper()
+	scenariotest.Checker(t)
+	got, failed := verify(t, check)
+	if failed {
+		t.Fatalf("want a pass, got %s", got)
+	}
+	return position.ReplaceAllString(got, "")
+}
+
+// The positions change with every edit here, and oneway_test.go has some.
+var position = regexp.MustCompile(`\w+\.go:\d+:\d+  `)
+
+func jobs(run func(*pool), rule func(*pool) bool) go2tla.Scenario[*pool] {
+	return go2tla.Scenario[*pool]{
+		Setup:  func() *pool { return &pool{limit: 2} },
+		Actors: map[string]func(*pool){"a": run, "b": run},
+		Rules:  map[string]func(*pool) bool{"R": rule},
+	}
+}
+
+func idleFirst(p *pool) bool {
+	if p.running == 0 {
+		return true
+	}
+	return p.running <= p.limit
+}
+
+func afterACheck(p *pool) bool {
+	if p.limit < 0 {
+		return false
+	}
+	if p.running == 0 && p.peak == 0 {
+		return true
+	}
+	return p.running <= p.limit
+}
+
+func idleOr(p *pool) bool { return p.running == 0 || p.running <= p.limit }
+
+func ifClosed(p *pool) bool { return !p.closed || p.running == 0 }
+
+func afterClose(p *pool) bool {
+	if p.closed {
+		if p.running > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func closedAndBusy(p *pool) bool { return !(p.closed && p.running > 0) }
+
+func onceDone(p *pool) bool { return !go2tla.Done("a") || p.running <= 1 }
+
+func plain(p *pool) bool { return p.running <= p.limit }
+
+func notNil(p *pool) bool { return p == nil || p.running <= p.limit }
+
+func allowed(p *pool) bool { return p.running == 0 || p.running == 1 || p.running == 2 }
+
+func allowedOneByOne(p *pool) bool {
+	if p.running == 0 {
+		return true
+	}
+	if p.running == 1 {
+		return true
+	}
+	return p.running == 2
+}
+
+func eitherIsFine(p *pool) bool { return p.running == 0 || p.limit == 2 }
+
+func busyAndClosed(p *pool) bool {
+	if p.limit > 0 && p.running > 0 && p.closed {
+		return false
+	}
+	return true
+}
+
+func byCase(p *pool) bool {
+	if p.running == 0 {
+		return p.peak == 0
+	}
+	return p.running <= p.limit
+}
+
+// The pool changes and restores its count in one step, so no state has a job
+// running. A guard that always holds then keeps a rule from what it is about.
+func TestARuleThatIsNeverPutToTheTest(t *testing.T) {
+	idle := "p.running == 0  is never false, so the rule never came to  p.running <= p.limit"
+	closed := "p.closed  is never true, so the rule never came to  p.running "
+	for name, tc := range map[string]struct {
+		rule        func(*pool) bool
+		step, apart string
+	}{
+		"an early return": {idleFirst, idle, ""},
+		"an early return after a check of something else": {
+			afterACheck, "p.running == 0 && p.peak == 0  is never false, so the rule never came to  p.running <= p.limit", "",
+		},
+		"an early return as an or":     {idleOr, idle, ""},
+		"a condition that never holds": {ifClosed, closed + "== 0", closed + "== 0"},
+		"an if that is never entered":  {afterClose, closed + "> 0", closed + "> 0"},
+		"a state that never begins":    {closedAndBusy, closed + "> 0", closed + "> 0"},
+
+		// Its second operand is never false, as in every check that passes.
+		"once a caller is done": {onceDone, "", ""},
+		"no guard":              {plain, "", ""},
+		"a guard against nil":   {notNil, "", ""},
+		// Always the first of the values that are allowed.
+		"a list of values":           {allowed, "", ""},
+		"a list of values, by an if": {allowedOneByOne, "", ""},
+		"two states that are fine":   {eitherIsFine, "", ""},
+		// The limit is above 0, and that nothing runs may be what the code is
+		// for.
+		"a forbidden state that begins": {busyAndClosed, "", ""},
+		"a rule for each case":          {byCase, "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for run, want := range map[string]string{"step": tc.step, "apart": tc.apart} {
+				call := (*pool).run
+				if run == "apart" {
+					call = (*pool).runApart
+				}
+				if want != "" {
+					want = untested + "  R  " + want + "\n"
+				}
+				if got := text(t, jobs(call, tc.rule)); got != want {
+					t.Errorf("%s: got\n%swant\n%s", run, got, want)
+				}
+			}
+		})
+	}
+}
+
+// What it means: a rule that breaks as soon as it is put to the test holds too.
+func TestWhatNeverPutToTheTestMeans(t *testing.T) {
+	broken := func(p *pool) bool {
+		if p.running == 0 {
+			return true
+		}
+		return false
+	}
+	jobs((*pool).run, broken).Verify(t)
+	jobs((*pool).runApart, broken).ExpectViolation(t, "R")
+}
+
+type desk struct {
+	left int
+	free bool
+}
+
+type clerk struct {
+	d       *desk
+	holding bool
+}
+
+func (c *clerk) take() { c.holding = true }
+
+func apart(d *desk) bool {
+	for _, a := range go2tla.All[*clerk]() {
+		for _, b := range go2tla.All[*clerk]() {
+			if a != b && a.holding && b.holding {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// A rule about two that hold needs one that holds while another is there.
+func TestARuleOverObjects(t *testing.T) {
+	check := go2tla.Scenario[*desk]{
+		Setup:  func() *desk { return &desk{} },
+		Actors: map[string]func(*desk){"a": func(d *desk) { d.left++ }},
+		Rules:  map[string]func(*desk) bool{"Apart": apart},
+	}
+	for _, step := range []struct {
+		what, want string
+		add        func(*desk)
+	}{
+		{"no clerk", "go2tla.All[*clerk]()  is always empty, so the rule never came to  b.holding", nil},
+		{"one clerk", "a != b  is never true, so the rule never came to  b.holding", func(d *desk) { (&clerk{d: d}).take() }},
+		// One holds while the other is there. That the other never does may be
+		// what the code is for.
+		{"two clerks", "", func(d *desk) { d.free = (&clerk{d: d}).holding }},
+	} {
+		if step.add != nil {
+			check.Actors[step.what] = step.add
+		}
+		want := step.want
+		if want != "" {
+			want = untested + "  Apart  " + want + "\n"
+		}
+		if got := text(t, check); got != want {
+			t.Errorf("%s: got\n%swant\n%s", step.what, got, want)
+		}
+	}
+}
+
+func visiting(run func(*lookups)) go2tla.Scenario[*lookups] {
+	return go2tla.Scenario[*lookups]{
+		Setup:  func() *lookups { return &lookups{} },
+		Actors: map[string]func(*lookups){"a": run},
+		Rules:  map[string]func(*lookups) bool{"Hits": func(l *lookups) bool { return l.hits >= 0 }},
+	}
+}
+
+// The model has a choice for every function that fits a callback. Those no
+// state calls are counted.
+func TestFunctionsNoCallerComesTo(t *testing.T) {
+	got := text(t, visiting(func(l *lookups) { l.hit(1) }))
+	if want := oneWay + "  n > 5  is never true\n  not listed: 2 conditions in functions no caller came to\n"; got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+	// Control: a caller that comes to the other function.
+	got = text(t, visiting(func(l *lookups) { l.hit(9); l.hit(1); l.miss(1) }))
+	if want := oneWay + "  n > 5  is never true\n  n < 0  is never true\n"; got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
+// First what a rule reads, then what the callers share, then the rest. A
+// comparison with nil is listed only where the code behind it sets a field a
+// rule reads.
+func TestTheMostUsefulLineIsFirst(t *testing.T) {
+	got := text(t, visiting(func(l *lookups) { l.touch(0) }))
+	want := oneWay + `  n > 3  is never true
+  l.last != nil  is never true
+  n > 2  is never true
+  n > 1  is never true
+  not listed: 1 other comparison with nil
+`
+	if got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
+func TestAConditionBehindAListedOneIsLeftOut(t *testing.T) {
+	// record runs with 4, so its first condition is evaluated and the second
+	// is not.
+	got := text(t, visiting(func(l *lookups) { l.touch(4) }))
+	if !strings.Contains(got, "n > 4  is never true") || strings.Contains(got, "n < 9") {
+		t.Errorf("want the condition that explains the other, got %s", got)
+	}
+	// Control: with 5 the second is evaluated.
+	if got = text(t, visiting(func(l *lookups) { l.touch(5) })); !strings.Contains(got, "n < 9  is never false") {
+		t.Errorf("got %s", got)
+	}
+}

@@ -25,7 +25,7 @@ func (l *logged) Log(args ...any) { fmt.Fprintln(&l.text, args...) }
 func (l *logged) Fatal(...any)    { l.failed = true; runtime.Goexit() }
 
 // verify runs Verify and returns what it logged, and whether it failed.
-func verify(t *testing.T, check go2tla.Scenario[*sale], opts ...go2tla.Option) (string, bool) {
+func verify[T any](t *testing.T, check go2tla.Scenario[T], opts ...go2tla.Option) (string, bool) {
 	t.Helper()
 	scenariotest.Checker(t)
 	l := &logged{TB: t}
@@ -99,7 +99,7 @@ func TestWhatIsListed(t *testing.T) {
 		},
 		"an error that never comes": {
 			calling(func(s *sale) { s.checkout(5) }),
-			"  shelf.go:50:5  price > 100  is never true\n  shelf.go:64:19  price > 50  is never true\n  never evaluated: shelf.go:59:6\n  not listed: 2 comparisons of an error with nil that never saw an error\n",
+			"  shelf.go:64:19  price > 50  is never true\n  shelf.go:50:5  price > 100  is never true\n  not listed: 2 comparisons of an error with nil that never saw an error, 1 condition in the code behind these\n",
 		},
 		"an error with a type of its own": {
 			calling(func(s *sale) { s.refund(5) }),
@@ -107,7 +107,7 @@ func TestWhatIsListed(t *testing.T) {
 		},
 		"an error that always comes": {
 			calling(func(s *sale) { s.checkout(500) }),
-			"  shelf.go:50:5  price > 100  is never false\n  shelf.go:58:5  err != nil  is never false\n  shelf.go:59:6  errors.Is(err, errSoldOut)  is never false\n  never evaluated: shelf.go:64:19\n  not listed: 1 comparison of an error with nil that never saw an error\n",
+			"  shelf.go:58:5  err != nil  is never false\n  shelf.go:50:5  price > 100  is never false\n  shelf.go:59:6  errors.Is(err, errSoldOut)  is never false\n",
 		},
 		"cases of a switch": {
 			calling(func(s *sale) { s.sort(large, small) }),
