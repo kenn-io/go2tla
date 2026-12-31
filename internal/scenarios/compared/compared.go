@@ -357,6 +357,16 @@ func (b *box) switched() {
 	}
 }
 
+// switchedSlice writes through the variable of a case into the slice itself.
+func (b *box) switchedSlice() {
+	s := []int{0}
+	switch v := any(s).(type) {
+	case []int:
+		v[0] = number(b.in)
+	}
+	b.setHit(s[0] == 404)
+}
+
 func (b *box) allocated() {
 	p := new(number(b.in))
 	b.setHit(*p > 5)

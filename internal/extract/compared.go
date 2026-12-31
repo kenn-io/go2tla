@@ -1203,7 +1203,7 @@ func (f *flow) typeSwitch(x *ast.TypeSwitchStmt) {
 	}
 	for _, clause := range x.Body.List {
 		if v, ok := f.info.Implicits[clause].(*types.Var); ok {
-			f.assign(v, assign.Rhs[0])
+			f.give(v, f.from(assign.Rhs[0]), v.Type())
 		}
 	}
 }
