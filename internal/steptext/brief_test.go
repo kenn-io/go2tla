@@ -2,6 +2,7 @@ package steptext
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -17,6 +18,14 @@ func TestALongLineBreaksBetweenItsLargestParts(t *testing.T) {
 		"not in a text": {
 			`d.name: "" -> "` + long + `, ` + long + `"`,
 			`d.name: "" -> "` + long + `, ` + long + `"`,
+		},
+		"not in a type": {
+			`new Cache[int, string] {a: "` + long + `", b: "` + long + `"}  (cache.go:3)`,
+			`new Cache[int, string] {a: "` + long + `",` + "\n    " + `b: "` + long + `"}  (cache.go:3)`,
+		},
+		"a place does not count": {
+			`d.name: "" -> f(1, 2, "` + long + long[:20] + `")  (somewhere/file.go:100)`,
+			`d.name: "" -> f(1, 2, "` + long + long[:20] + `")  (somewhere/file.go:100)`,
 		},
 		"a part longer than a line": {
 			`f("` + long + long + `", 2)`,
@@ -70,5 +79,16 @@ func TestAReceiverIsNoFunction(t *testing.T) {
 		if got, ok := w.function(parse(text)); !ok || got != want {
 			t.Errorf("%s: got %s, want %s", text, got, want)
 		}
+	}
+}
+
+// Objects that one place made alike have one line, and one that differs, or is
+// missing from the row, has its own.
+func TestObjectsAlikeShareALine(t *testing.T) {
+	lines := []string{"new n#A.10 = 0", "new n#A.2 = 0", "new n#A.1 = 0", "new n#A.3 = 0", "new n#A.4 = 5", "new n#A.6 = 0", "new n#A.7 = 0"}
+	slices.SortFunc(lines, byNumber)
+	want := []string{"new n#A.1 to 3 = 0", "new n#A.4 = 5", "new n#A.6 = 0", "new n#A.7 = 0", "new n#A.10 = 0"}
+	if got := together(lines); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

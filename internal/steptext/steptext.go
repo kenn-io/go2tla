@@ -14,6 +14,7 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -136,7 +137,7 @@ func (r *Reader) changes(header, by string, was, is state, gets func(actor, valu
 			s.add(name, nil, parse(old), parse(is.rest[name]))
 		}
 	}
-	return slices.Concat(s.parts[:]...), s.left
+	return together(slices.Concat(s.parts[:]...)), s.left
 }
 
 // The parts of a step's text, in the order a reader needs them: what other
@@ -166,10 +167,14 @@ func (r *Reader) Final() []string {
 		case !r.touched(id) && !held[id]:
 			still++
 		default:
-			lines = append(lines, wrap(s.whole(name, last.heap.items[i]), "      "))
+			lines = append(lines, s.whole(name, last.heap.items[i]))
 		}
 	}
-	slices.Sort(lines)
+	slices.SortFunc(lines, byNumber)
+	lines = together(lines)
+	for i, line := range lines {
+		lines[i] = wrap(line, "      ")
+	}
 	if still > 0 {
 		lines = append(lines, fmt.Sprintf("(objects that no step changed, not shown: %d)", still))
 	}
@@ -508,7 +513,7 @@ func (s *step) place(places []token.Position) string {
 		return ""
 	}
 	places = inOrder(places)
-	line := func(p token.Position) string { return p.Filename + ":" + strconv.Itoa(p.Line) }
+	line := func(p token.Position) string { return near(p.Filename) + ":" + strconv.Itoa(p.Line) }
 	at := line(places[0])
 	if len(places) == 2 {
 		if places[0].Filename == places[1].Filename {
@@ -516,10 +521,19 @@ func (s *step) place(places []token.Position) string {
 		}
 		return at + " or " + line(places[1])
 	}
-	if strings.Contains(s.header, at+":") {
+	if strings.Contains(s.header, places[0].Filename+":"+strconv.Itoa(places[0].Line)+":") {
 		return ""
 	}
 	return at
+}
+
+// near shortens the path of a file outside the package, as one of a library
+// is, to its directory and its name. The line of the step has all of it.
+func near(file string) string {
+	if !filepath.IsAbs(file) {
+		return file
+	}
+	return filepath.Base(filepath.Dir(file)) + "/" + filepath.Base(file)
 }
 
 func inOrder(places []token.Position) []token.Position {

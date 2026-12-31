@@ -1,6 +1,7 @@
 package steptext
 
 import (
+	"cmp"
 	"go/constant"
 	"go/types"
 	"regexp"
@@ -187,26 +188,35 @@ const (
 	further = "    "
 )
 
+// position is the place that ends a line.
+var position = regexp.MustCompile(`  \([^()"]+\)$`)
+
 // wrap breaks a long line after commas, between its largest parts: in a call,
 // between two arguments sooner than between two fields of one. A part that is
-// longer than a line stays whole.
+// longer than a line stays whole, and so do the arguments of a type. The place
+// at the end does not count.
 func wrap(line, indent string) string {
+	place := position.FindString(line)
+	line = strings.TrimSuffix(line, place)
 	var out strings.Builder
 	room := width
 	for utf8.RuneCountInString(line) > room {
-		at, least, depth, size := 0, 0, 0, 0
+		at, least, size := 0, 0, 0
+		var open []bool // for each bracket, whether it is one of a type
 		for i, last := 0, 0; i < len(line) && (at == 0 || size < room); i++ {
 			switch line[i] {
 			case '"':
 				i = tla.SkipString(line, i)
-			case '(', '[', '{':
-				depth++
+			case '(', '{':
+				open = append(open, false)
+			case '[':
+				open = append(open, i > 0 && tla.IdentChar(line[i-1]))
 			case ')', ']', '}':
-				depth--
+				open = open[:max(0, len(open)-1)]
 			case ',':
 				size, last = size+utf8.RuneCountInString(line[last:i+1]), i+1
-				if (at == 0 || size <= room && depth <= least) && strings.HasPrefix(line[i:], ", ") {
-					at, least = i+1, depth
+				if (at == 0 || size <= room && len(open) <= least) && strings.HasPrefix(line[i:], ", ") && !slices.Contains(open, true) {
+					at, least = i+1, len(open)
 				}
 			}
 		}
@@ -216,5 +226,47 @@ func wrap(line, indent string) string {
 		out.WriteString(line[:at] + "\n" + indent + further)
 		line, room = line[at+1:], width-len(further)
 	}
-	return out.String() + line
+	return out.String() + line + place
+}
+
+// numbered is a line about one of the objects that a place in the code made,
+// up to its number, the number, and what the line says of it.
+var numbered = regexp.MustCompile(`^([^#"]*#(?:[^#"\s]*\.)?)(\d+)( .*)$`)
+
+// together states in one line what several objects have in common that one
+// place made one after the other: job#A.1 to 3 {}.
+func together(lines []string) []string {
+	var out []string
+	for i := 0; i < len(lines); {
+		first := numbered.FindStringSubmatch(lines[i])
+		next, number := i+1, 0
+		if first != nil {
+			number, _ = strconv.Atoi(first[2])
+		}
+		for ; first != nil && next < len(lines); next++ {
+			m := numbered.FindStringSubmatch(lines[next])
+			if m == nil || m[1] != first[1] || m[3] != first[3] || m[2] != strconv.Itoa(number+next-i) {
+				break
+			}
+		}
+		if next-i < 3 {
+			out = append(out, lines[i])
+			i++
+			continue
+		}
+		out = append(out, first[1]+first[2]+" to "+strconv.Itoa(number+next-i-1)+first[3])
+		i = next
+	}
+	return out
+}
+
+// byNumber orders lines as text, and by number where they differ in one.
+func byNumber(a, b string) int {
+	x, y := numbered.FindStringSubmatch(a), numbered.FindStringSubmatch(b)
+	if x == nil || y == nil || x[1] != y[1] {
+		return strings.Compare(a, b)
+	}
+	m, _ := strconv.Atoi(x[2])
+	n, _ := strconv.Atoi(y[2])
+	return cmp.Or(m-n, strings.Compare(a, b))
 }

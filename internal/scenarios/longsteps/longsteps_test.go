@@ -53,8 +53,7 @@ Admin  longsteps.go:140:8  s.mu.Unlock
           service.mu: locked by Admin -> unlocked
 Client  longsteps.go:97:2  s.mu.RLock
           service.mu: unlocked -> 1 reading
-          Client is about to return {owner: "eu", version: 3, limit: 2,
-              ttl: 1m0s} from service.lookup  (longsteps.go:101 or 103)
+          Client is about to return {owner: "eu", version: 3, limit: 2, ttl: 1m0s} from service.lookup  (longsteps.go:101 or 103)
           Client defers s.mu.RUnlock() with s = service  (longsteps.go:98)
           Client's found: nil -> lease  (longsteps.go:99)
           Client's ok: false -> true  (longsteps.go:99)
@@ -62,8 +61,7 @@ Admin  longsteps.go:131:2  s.mu.Lock  (waits for the readers)
           service.mu: 1 reading -> 1 reading, Admin waits to write
 Client  longsteps.go:98:8  s.mu.RUnlock
           service.mu: 1 reading, Admin waits to write -> Admin waits to write
-          Client's a: {} -> {lease: {owner: "eu", version: 3, attempt: 1, limit: 2, ttl: 1m0s},
-              granted: true}  (longsteps.go:118)
+          Client's a: {} -> {lease: {owner: "eu", version: 3, attempt: 1, limit: 2, ttl: 1m0s}, granted: true}  (longsteps.go:118)
 Admin  longsteps.go:131:2  s.mu.Lock  (has the lock)
           service.leases["eu"] deleted, was lease  (longsteps.go:132)
 Admin  longsteps.go:134:2  s.mu.Unlock
