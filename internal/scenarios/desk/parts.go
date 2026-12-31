@@ -176,3 +176,30 @@ func (s *Shelf) Peek() {
 	s.count = view[:3][1]
 	s.mu.Unlock()
 }
+
+// Shrink takes the second item out through a variable that nothing reads after.
+func (s *Shelf) Shrink() {
+	xs := s.items
+	s.mu.Lock()
+	xs = append(xs[:1], xs[2:]...)
+	s.count = len(xs)
+	s.mu.Unlock()
+}
+
+// Second reads the second item where it is.
+func (s *Shelf) Second() {
+	s.mu.Lock()
+	s.count = s.items[1]
+	s.mu.Unlock()
+}
+
+// Widen keeps the first item, and makes its list longer again later.
+func (s *Shelf) Widen() {
+	s.mu.Lock()
+	head := s.items[:1]
+	s.mu.Unlock()
+	s.mu.Lock()
+	head = head[:2]
+	s.count = head[1]
+	s.mu.Unlock()
+}

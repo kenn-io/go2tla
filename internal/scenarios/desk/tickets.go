@@ -12,6 +12,7 @@ type Office struct {
 	seats  int
 	last   int64
 	source source
+	rep    report
 }
 
 type source interface{ begin() (ticket, error) }
@@ -109,4 +110,15 @@ func (o *Office) itself() []int {
 	defer o.mu.Unlock()
 	src := []int{1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000}
 	return src
+}
+
+// Defers gives a deferred call the report that it returns, and no variable has it.
+func (o *Office) Defers() { _ = o.deferred() }
+
+func (o *Office) deferred() report {
+	o.mu.Lock()
+	o.rep = report{title: "the office at noon", seats: 2, taken: 7, last: 12}
+	defer o.mu.Unlock()
+	defer func(x report) { o.seats = x.seats }(o.rep)
+	return o.rep
 }

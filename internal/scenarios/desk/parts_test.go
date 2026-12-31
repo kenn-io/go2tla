@@ -86,7 +86,7 @@ func TestAUsedResultIsNotCalledUnused(t *testing.T) {
 		Setup: newOffice, Actors: map[string]func(*Office){"Ann": (*Office).Work},
 		Rules: map[string]func(*Office) bool{"Rule": func(o *Office) bool { return o.seats > 0 }},
 	}, "Rule")
-	if text := strings.Join(v.Steps, "\n"); strings.Contains(text, "has the result of") || !strings.Contains(text, "Ann's raw: nil -> paper#Ann.1  (tickets.go:63)") {
+	if text := strings.Join(v.Steps, "\n"); strings.Contains(text, "has the result of") || !strings.Contains(text, "Ann's raw: nil -> paper#Ann.1  (tickets.go:64)") {
 		t.Errorf("want the variable and no unused result:\n%s", text)
 	}
 }
@@ -144,7 +144,6 @@ func TestAReturnedValueIsNotRepeated(t *testing.T) {
 // A write to an array shows for everyone who has a part of it: the line of one
 // slice does not tell the holder of another that its elements changed.
 func TestAWriteToASharedArrayShows(t *testing.T) {
-	threeItems := func() *Shelf { return &Shelf{items: []int{1, 2, 3}, line: make(chan []int)} }
 	for name, test := range map[string]struct {
 		actors map[string]func(*Shelf)
 		rule   func(*Shelf) bool
@@ -152,6 +151,7 @@ func TestAWriteToASharedArrayShows(t *testing.T) {
 	}{
 		"held by another":         {map[string]func(*Shelf){"Ann": (*Shelf).Send, "Bob": (*Shelf).Drop}, func(s *Shelf) bool { return s.count != 3 }, true},
 		"held by a shorter slice": {map[string]func(*Shelf){"Ann": (*Shelf).Peek, "Bob": (*Shelf).Drop}, func(s *Shelf) bool { return s.count != 3 }, true},
+		"widened again":           {map[string]func(*Shelf){"Ann": (*Shelf).Widen, "Bob": (*Shelf).Drop}, notThree, true},
 		"a result not used yet":   {map[string]func(*Shelf){"Ann": (*Shelf).Hand, "Bob": (*Shelf).Drop}, func(s *Shelf) bool { return s.count != 3 }, true},
 		"on its way to a caller":  {map[string]func(*Shelf){"Ann": (*Shelf).Get, "Bob": (*Shelf).Give}, func(s *Shelf) bool { return s.count != 3 }, true},
 		"held by one":             {map[string]func(*Shelf){"Bob": (*Shelf).Drop}, func(*Shelf) bool { return !go2tla.Done("Bob") }, false},
@@ -167,6 +167,35 @@ func TestAWriteToASharedArrayShows(t *testing.T) {
 				t.Errorf("want the write to the shared array: %v\n%s", test.shows, text)
 			}
 		})
+	}
+}
+
+// The line of a variable that is done with does not stand in for a field that has
+// the same array: the field is where others read the write.
+func TestADeadVariableHidesNoWrite(t *testing.T) {
+	v := scenariotest.Printed(t, go2tla.Scenario[*Shelf]{
+		Setup: threeItems, Actors: map[string]func(*Shelf){"Ann": (*Shelf).Second, "Bob": (*Shelf).Shrink}, Rules: map[string]func(*Shelf) bool{"Rule": notThree},
+	}, "Rule")
+	text := strings.Join(v.Steps, "\n")
+	for _, want := range []string{"Bob's xs: [1, 2, 3] -> [1, 3]", "Shelf.items[1] ([]int#1): 2 -> 3  (parts.go:184)"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the text has no %q:\n%s", want, text)
+		}
+	}
+}
+
+func threeItems() *Shelf     { return &Shelf{items: []int{1, 2, 3}, line: make(chan []int)} }
+func notThree(s *Shelf) bool { return s.count != 3 }
+
+// A value is not named after what a deferred call keeps of it, nor after the
+// parameter that the call will have.
+func TestAReturnedValueIsNotNamedAfterADeferredCall(t *testing.T) {
+	v := scenariotest.Printed(t, go2tla.Scenario[*Office]{
+		Setup: newOffice, Actors: map[string]func(*Office){"Ann": (*Office).Defers},
+		Rules: map[string]func(*Office) bool{"Rule": func(*Office) bool { return !go2tla.Done("Ann") }},
+	}, "Rule")
+	if text := strings.Join(v.Steps, "\n"); !strings.Contains(text, `Ann is about to return {title: "the office at noon", seats: 2, taken: 7, last: 12} from Office.deferred`) {
+		t.Errorf("want the value itself:\n%s", text)
 	}
 }
 

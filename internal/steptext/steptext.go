@@ -519,6 +519,10 @@ type step struct {
 	// lines that show one.
 	shown        map[cellOf]int
 	past, opened map[cellOf]bool
+	// alive counts those of the lines that are about a place some code may still
+	// read, and dead is set while they are about a variable that no code does.
+	alive map[cellOf]int
+	dead  bool
 	// final is set for the last state, which has no step before it.
 	final bool
 	// mayRun has the instructions a caller may have run where no way is known.
@@ -541,14 +545,14 @@ type step struct {
 type returned struct {
 	line        int
 	actor, text string
-	typ         types.Type
+	slot        extract.Slot
 	value       *node
 }
 
 type variable struct {
-	actor, name string
-	typ         types.Type
-	value       *node
+	actor string
+	slot  extract.Slot
+	value *node
 }
 
 // cellOf is one element of an array of the heap.
@@ -566,7 +570,7 @@ type element struct {
 }
 
 func (r *Reader) step(was, is state) *step {
-	return &step{Reader: r, was: was, is: is, shown: map[cellOf]int{}, past: map[cellOf]bool{}, opened: map[cellOf]bool{}, mayRun: map[string][]int{}}
+	return &step{Reader: r, was: was, is: is, shown: map[cellOf]int{}, alive: map[cellOf]int{}, past: map[cellOf]bool{}, opened: map[cellOf]bool{}, mayRun: map[string][]int{}}
 }
 
 func (s *step) say(format string, args ...any) {
@@ -577,6 +581,9 @@ func (s *step) say(format string, args ...any) {
 		// An element that another line of Go gave keeps a line of its own.
 		if at, ok := s.gave(cell); ok && (!at.IsValid() || known && slices.ContainsFunc(places, func(p token.Position) bool { return sameLine(p, at) })) {
 			s.shown[cell]++
+			if !s.dead {
+				s.alive[cell]++
+			}
 		}
 	}
 	clear(s.opened)
@@ -1110,6 +1117,8 @@ func (s *step) locals() {
 		}
 		slots := s.calls(actor, to)
 		for i, slot := range slots {
+			// A variable that is done with tells nothing of who still has the array.
+			s.dead = !slot.Live
 			if live[slot.Frame] && !alive(slot) && (i == 0 || slots[i-1].Frame != slot.Frame) {
 				s.follow(followed{at: slot.At}, func() { s.say("%s returns from %s", actor, slot.Func) })
 			}
@@ -1122,7 +1131,7 @@ func (s *step) locals() {
 				break
 			}
 			if slot.Var != "" && !slot.Shared {
-				s.variables = append(s.variables, variable{actor, slot.Var, slot.Type, now})
+				s.variables = append(s.variables, variable{actor, slot, now})
 			}
 			old := s.earlier(slot, alive(slot), was)
 			given := s.variable(actor, slot, old)
@@ -1160,6 +1169,7 @@ func (s *step) locals() {
 			}
 			s.follow(given, func() { s.local(actor, slot, old, now, func() string { return s.kept(slot, slots, is) }) })
 		}
+		s.dead = false
 	}
 }
 
@@ -1309,7 +1319,7 @@ func (s *step) keeps(actor string, slot extract.Slot, is *node) {
 	case slot.Returns:
 		value := s.after().value(is, slot.Type)
 		s.say("%s is about to return %s from %s", actor, value, slot.Func)
-		s.returned = append(s.returned, returned{len(s.parts[s.part]) - 1, actor, value, slot.Type, is})
+		s.returned = append(s.returned, returned{len(s.parts[s.part]) - 1, actor, value, slot, is})
 	default:
 		used, known := s.used(actor, slot)
 		switch {
@@ -1323,25 +1333,40 @@ func (s *step) keeps(actor string, slot extract.Slot, is *node) {
 	}
 }
 
-// shorten names the variable that holds a long value which is about to be
-// returned, in place of the value, where a line of the step shows it for the
-// variable. The two have to be one value: a copy of a slice reads the same and has
-// an array of its own.
+// shorten names the variable that a return statement gave back, in place of a long
+// value, where a line of the step shows the value for the variable. The statement
+// has to have read it, and it to have that value still: a copy of a slice reads the
+// same and has an array of its own.
 func (s *step) shorten() {
 	for _, r := range s.returned {
 		if len(r.text) <= 40 {
 			continue
 		}
 		for _, v := range s.variables {
-			of := v.actor + "'s " + v.name
-			if v.actor != r.actor || !same(v.value, r.value) || v.typ == nil || r.typ == nil || !types.Identical(v.typ, r.typ) ||
-				!slices.ContainsFunc(s.parts[own], func(line string) bool { return strings.HasPrefix(line, of) && strings.Contains(line, r.text) }) {
+			of := v.actor + "'s " + v.slot.Var
+			if v.actor != r.actor || !same(v.value, r.value) || v.slot.Type == nil || r.slot.Type == nil || !types.Identical(v.slot.Type, r.slot.Type) ||
+				!slices.ContainsFunc(s.parts[own], func(line string) bool { return strings.HasPrefix(line, of) && strings.Contains(line, r.text) }) || !s.gaveBack(r, v) {
 				continue
 			}
 			s.parts[own][r.line] = strings.Replace(s.parts[own][r.line], r.text, "what "+of+" is", 1)
 			break
 		}
 	}
+}
+
+// gaveBack reports that the instruction which gave the result its value read the
+// variable, whichever way the step went.
+func (s *step) gaveBack(r returned, v variable) bool {
+	read, known := s.agreed(func(read bool, in ran) bool {
+		if in.actor != r.actor {
+			return read
+		}
+		if _, sets := s.p.Uses(in.actor, in.pc, r.slot.Key); sets {
+			read, _ = s.p.Uses(in.actor, in.pc, v.slot.Key)
+		}
+		return read
+	})
+	return read && known
 }
 
 // arrays says what changed in arrays, last: a slice that is itself shown shows
@@ -1364,7 +1389,7 @@ func (s *step) arrays() {
 	}
 	s.part = shared
 	for _, e := range s.written {
-		if at := (cellOf{e.array, e.index}); s.shown[at] > 0 && s.shown[at] >= s.holders(at) && (s.past[at] || e.was == nil) {
+		if at := (cellOf{e.array, e.index}); s.shown[at] > 0 && s.alive[at] >= s.holders(at) && (s.past[at] || e.was == nil) {
 			// The line of a slice shows what the element was and is, and nobody
 			// else has it without a line of its own.
 			continue
