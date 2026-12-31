@@ -33,10 +33,10 @@
       "datasourceTemplate": "github-release-attachments"
     },
     {
-      "description": ["The same release where only its number is written: go2tla.Version and the pin that developers of this repository use."],
+      "description": ["The same release in go2tla.Version. The mise manager updates the pin that developers of this repository use, with its checksums in mise.lock."],
       "customType": "regex",
-      "managerFilePatterns": ["/^internal/everystate/release\\.go$/", "/^mise\\.toml$/"],
-      "matchStrings": ["const Version = \"(?<currentValue>[^\"]+)\"", "\"github:mattzcarey/everystate\" = \"(?<currentValue>[^\"]+)\""],
+      "managerFilePatterns": ["/^internal/everystate/release\\.go$/"],
+      "matchStrings": ["const Version = \"(?<currentValue>[^\"]+)\""],
       "depNameTemplate": "mattzcarey/everystate",
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v(?<version>.+)$"
@@ -46,12 +46,11 @@
       "customType": "regex",
       "managerFilePatterns": [
         "/^AGENTS\\.md$/",
-        "/^docs/(?:adopting|frontend-trace-checking|getting-started|reference)\\.md$/",
+        "/^docs/(?:adopting|getting-started|reference)\\.md$/",
         "/^examples/forge/review-draft/README\\.md$/",
         "/^internal/everystate/pin/main\\.go$/"
       ],
       "matchStrings": [
-        "github:mattzcarey/everystate@(?<currentValue>\\d+\\.\\d+\\.\\d+)",
         "\\[Everystate\\]\\(https://github\\.com/mattzcarey/everystate\\) (?<currentValue>\\d+\\.\\d+\\.\\d+)",
         "is tested (?:against|with) \\(`(?<currentValue>\\d+\\.\\d+\\.\\d+)`\\)",
         "shortest recorded counterexample with Everystate (?<currentValue>\\d+\\.\\d+\\.\\d+)",
@@ -129,12 +128,6 @@
       "matchPackageNames": ["golangci/golangci-lint"],
       "groupName": "golangci-lint",
       "groupSlug": "golangci-lint"
-    },
-    {
-      "description": ["The custom managers above update the Everystate pin in mise.toml."],
-      "matchManagers": ["mise"],
-      "matchPackageNames": ["mattzcarey/everystate"],
-      "enabled": false
     },
     {
       "description": ["Group kenn-io releases. The shared release-age preset lets them skip the wait and the weekly window."],

@@ -44,14 +44,17 @@ jobs:
         with:
           persist-credentials: false
 
-      # mise.toml pins Go and Everystate, the model checker. With CI set, a
-      # test that needs the checker fails when it is missing instead of
-      # skipping, so the tests cannot pass without this step.
+      # mise.toml and mise.lock pin Go and Everystate, the model checker. With
+      # CI set, a test that needs the checker fails when it is missing instead
+      # of skipping, so the tests cannot pass without this step.
       - name: Install mise tools
         uses: jdx/mise-action@v5.2.7
         with:
           cache: true
           install: true
+
+      - name: Check that mise.lock matches mise.toml
+        run: mise lock --check
 
       - uses: kenn-io/kit/.github/actions/kit-retry@v0.82.0
 

@@ -58,7 +58,7 @@ From the repository root, run Everystate's `conform` subcommand on all four chec
 cd examples/forge/review-draft
 for trace in traces/ci-empty.jsonl traces/ci-draft.jsonl traces/timestamp.jsonl traces/ci-keyed.jsonl; do
   echo "$trace"
-  mise x 'github:mattzcarey/everystate@0.4.14' -- \
+  mise exec -- \
     everystate conform -json -trace "$trace" ReviewDraft.tla
   echo "exit=$?"
 done
@@ -70,13 +70,13 @@ done
 
 ```sh
 FORGE_DIR=/absolute/path/to/forge \
-  mise x 'github:mattzcarey/everystate@0.4.14' -- ./check.sh
+  mise exec -- ./check.sh
 ```
 
 **Prerequisites for `check.sh`:**
 
 - A local `kenn-io/forge` checkout with frontend dependencies installed (`$FORGE_DIR/node_modules/vite-plus/bin/vp`) and Playwright Chromium available.
-- Everystate on `PATH` (or via `mise x` / `EVERYSTATE_BIN`).
+- Everystate on `PATH` (or via `mise exec` / `EVERYSTATE_BIN`).
 
 On Forge `d3671044b`, all four freshly recorded traces conformed. The table below describes the pre-fix recordings shipped with this example.
 
