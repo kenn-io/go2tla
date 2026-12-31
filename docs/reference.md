@@ -598,10 +598,11 @@ func TestLostUpdateNeedsTheLock(t *testing.T) {
 - **`Setup`** builds what the callers share and returns it. It runs once, alone, before any caller.
 - **`Actors`** names the callers. Each takes what `Setup` returned and runs once. A caller is a function literal, a declared function, or a method written as `(*counter).add`.
 - **`Rules`** states the rules in Go. See [Rules in Go](#rules-in-go).
+- **`Reached`** names states the check must come to, written like `Rules`. See [States a check must reach](#states-a-check-must-reach).
 - **`Contract`** is the path of a TLA+ contract that states the rules instead, with its `.cfg` file beside it. A check needs `Rules` or `Contract`, and refuses both.
 - **`FollowLibrarySource`** lets checks with Go rules read some simple library functions. It defaults to false. See [Following library source](#following-library-source).
 - **`Stubs`** stands in for calls the tool cannot read. See [Stubs](#stubs).
-- **`Verify`, `ExpectViolation`, `Check` and `Generate`** are methods of the scenario, and mean what the functions of those names mean for a `Model`. `MaxStates` applies.
+- **`Verify`, `ExpectViolation`, `Check` and `Generate`** are methods of the scenario, and mean what the functions of those names mean for a `Model`. `MaxStates` applies. `Check` can also return `*Unreached` when the rules hold and a state in `Reached` is never reached.
 - **`SourceScenario{File, Setup, Actors, Contract}`** names the same functions by name, for code the test binary does not build, such as a fixture under `testdata`. `File` is any Go file of the package.
 
 The functions are never called. The tool asks the Go runtime where each function value's code is and reads that code.
@@ -736,12 +737,45 @@ go2tla.Scenario[*election]{Setup: newElection, Actors: actors, Rules: map[string
 
 A rule is never run. The check reads its source and writes it as TLA+ over the state the model keeps: the parameter is `goRoot`, and a rule that reads only `All` and `Done` may leave it unnamed, as `func(*election) bool`, a field read through a pointer reads `goHeap`, `go2tla.All[*T]()` is every object of `T` made so far (`GoObjects`), and `go2tla.Done(name)` is whether that caller has returned (`GoDone`). A rule reads comparisons of booleans, integers, strings and pointers to structs, the ordering of integers and of strings, which compares their bytes as Go does, `&&`, `||`, `!`, field reads of those types and of structs, a map's entry, which is the zero value where the map does not hold the key, and a field of one that is a struct, as `c.states["a"].State`, `Load` of a typed atomic, constants, `if`, `return`, a variable declared with `:=`, and a range over `go2tla.All` whose returns all give one value, `true` or `false`, as a search does. Anything else is refused with its place, arithmetic included: compare the values instead. A rule's name is letters, digits and `_`, and does not start with `Go` or `go`. `go2tla.Done` names a caller of the scenario: a name that is not one is refused. A check takes its rules in Go or from a contract, not both. Calling `All` or `Done` anywhere else panics. Two types can print the same, as `holder[ID]` of an `ID` the package declares and of an `ID` a function declares. A rule with `go2tla.All` over one of them is refused where the scenario also makes the other: rename one.
 
+### States a check must reach
+
+A check also passes when callers never get to the interesting state, as when `Setup` leaves enough for everyone; the rules hold and the pass says nothing about that state. `Reached` (`map[string]func(T) bool`) names states that must each be true in at least one state of some order, possibly different orders. This check starts with five items for two callers:
+
+```go
+func inStock(s *sale) bool    { return s.shelf.left >= 0 }
+func bobRefused(s *sale) bool { return go2tla.Done("Bob") && !s.bob }
+
+go2tla.Scenario[*sale]{
+	Setup: func() *sale { return &sale{shelf: &shelf{left: 5}} },
+	Actors: map[string]func(*sale){
+		"Ann": func(s *sale) { s.ann = s.shelf.reserve() },
+		"Bob": func(s *sale) { s.bob = s.shelf.reserve() },
+	},
+	Rules:   map[string]func(*sale) bool{"InStock": inStock},
+	Reached: map[string]func(*sale) bool{"BobRefused": bobRefused},
+}.Verify(t)
+```
+
+`Verify` fails the test with this message:
+
+```text
+go2tla: the rules hold, but no order of the callers reaches BobRefused. The pass says nothing about it
+```
+
+With one item (`left: 1`), the same check passes, because Bob can come second.
+
+- **Form.** Entries are read like `Rules`, never run, with the same Go, `go2tla.All`, `go2tla.Done` and name limits. One name cannot be in both; `Reached` needs `Rules` and is refused alone or with `Contract`. With a contract, state the opposite as an invariant and use `ExpectViolation`. `Generate` ignores `Reached`; `SourceScenario` has no such field.
+- **States.** States count where rules are tested: what `Setup` returns and states between steps, not what `Setup` or a step passes through. A condition already true at the start is met at once: `!s.bob` is, `go2tla.Done("Bob") && !s.bob` is not.
+- **Verdicts.** It is one search. When rules hold and states are missed, `Check` returns `*Unreached` (neither `*Violation` nor `*Unfinished`; read with `errors.As`), listing every missed name sorted in `States []string`. A broken rule, deadlock, panic or `*Unfinished` stands alone and says nothing about missed states; a search `MaxStates` stopped never says a state cannot be reached. `ExpectViolation` stops at its rule's counterexample, so unmet states do not matter. If the rule holds, the test fails and reports any missed state too.
+- **Evaluation.** Reading a value the check does not know ends with `*Unfinished` whose `Reason` names the state, only before the condition is first true; after that it is not read again. Reading through a nil pointer fails with an error, as a rule does: test for nil first, `s.lease != nil && s.lease.open`.
+
 ### What a passing check does not prove
 
 A `Scenario` can pass even when the same rule fails in Go. Check these assumptions before relying on the result.
 
 - **Writes.** The [outside-call policy](#writes-to-shared-memory) recognizes the common writers of the standard library. For any other call the check reads the library's source for [what it may write](#what-a-library-call-may-write), and refuses a call that may write memory your code reads.
 - **Results.** The check explores [a sample of results](#sampled-results). A branch that needs a signed integer greater than 5 can go untested.
+- **States never reached.** A check also passes when the callers never get to the interesting state, for example because `Setup` leaves enough for everyone, so the pass says nothing about that state. Name those states in `Reached`; see [States a check must reach](#states-a-check-must-reach).
 - **Stored callbacks.** A library can keep a callback in a [private field](#callbacks-and-channels-in-helpers) and run it later. The check can miss the writes it makes.
 - **Panics.** When the policy [skips a callback](#callbacks-passed-to-library-calls), it also misses a panic inside it. A passing check cannot establish that the callback returns safely.
 
