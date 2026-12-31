@@ -5,12 +5,13 @@ import (
 	"testing"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
 // A contract that defines a name of the generated module is refused. Were one
 // of the two used in place of the other, the check would not be of this model.
 func TestAModelsContractCannotDefineAGeneratedName(t *testing.T) {
-	needChecker(t)
+	scenariotest.Checker(t)
 	const body = `EXTENDS Integers
 VARIABLES loaded, loads
 vars == <<loaded, loads>>

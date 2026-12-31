@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
 // Read test and non-test files together, functions from another package
@@ -19,7 +20,7 @@ import (
 // verifies a rule and requires its control to violate the rule.
 func TestScenarioWithTrimpath(t *testing.T) {
 	go2tla.ParallelGo(t)
-	needChecker(t)
+	scenariotest.Checker(t)
 	tests := []string{"TestAnAtomicAddIsOneStep", "TestARuleReadsAFieldInACell", "TestAStandardLibraryErrorReadsItsText"}
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-trimpath", "-count=1", "-v",
 		"-run", "^("+strings.Join(tests, "|")+")$",
@@ -41,7 +42,7 @@ func TestScenarioWithTrimpath(t *testing.T) {
 // Neither file is visible to go list unless it gets the test binary's tag.
 func TestScenarioWithTrimpathAndTags(t *testing.T) {
 	go2tla.ParallelGo(t)
-	needChecker(t)
+	scenariotest.Checker(t)
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-trimpath", "-tags=feature", "-count=1", "-v", "./internal/scenarios/tagged")
 	cmd.Env = append(os.Environ(), "GOFLAGS=")
 	out, err := cmd.CombinedOutput()

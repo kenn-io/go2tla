@@ -6,24 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"go.kenn.io/go2tla/internal/everystate"
+	"go.kenn.io/go2tla/internal/scenariotest"
 )
-
-func requireChecker(t *testing.T) {
-	t.Helper()
-	if _, err := everystate.Find(t.Context(), os.Stderr); err != nil {
-		if os.Getenv("CI") != "" || os.Getenv("GO2TLA_REQUIRE_EVERYSTATE") != "" {
-			t.Fatal(err)
-		}
-		t.Skip(err)
-	}
-}
 
 // The model is read from the files the build tags select, so the second
 // run must be built with the same tags. The fixture has two bodies for one
 // function, and its test passes only when the one the model read runs.
 func TestSecondProcessIsBuiltAsTheFirst(t *testing.T) {
-	requireChecker(t)
+	scenariotest.Checker(t)
 	out, err := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-tags=conformancetag,locked", "./tagged").CombinedOutput()
 	if err != nil {
 		t.Fatalf("want the tagged fixture to pass: %v\n%s", err, out)
@@ -32,7 +22,7 @@ func TestSecondProcessIsBuiltAsTheFirst(t *testing.T) {
 
 // Each broken fixture must fail its own test and report why.
 func TestConformFailsItsTest(t *testing.T) {
-	requireChecker(t)
+	scenariotest.Checker(t)
 	out, err := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-run", "^(TestNothingRan|TestSecondRunFails|TestTwice|TestWrongFollow)$", "./testdata/broken").CombinedOutput()
 	if err == nil {
 		t.Fatalf("want the tests to fail, and they passed:\n%s", out)
@@ -53,7 +43,7 @@ func TestConformFailsItsTest(t *testing.T) {
 // The calling test still reports coverage whether -cover comes from
 // the command line or GOFLAGS.
 func TestCoverageSubprocess(t *testing.T) {
-	requireChecker(t)
+	scenariotest.Checker(t)
 	for _, how := range []struct{ goflags, arg string }{{"", "-cover"}, {"-cover", ""}} {
 		args := []string{"test", "-count=1", "-v", "-run", "^TestAddConforms$"}
 		if how.arg != "" {

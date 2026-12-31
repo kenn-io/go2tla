@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"go.kenn.io/go2tla"
-	"go.kenn.io/go2tla/internal/everystate"
+	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
 const placeholderFailure = "invariant-init RuleNotWrittenYet violated"
@@ -161,7 +161,7 @@ func module(t *testing.T, fixture string) (dir, file string, test func(wantFailu
 	if testing.Short() {
 		t.Skip("builds a module")
 	}
-	requireChecker(t)
+	scenariotest.Checker(t)
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -391,7 +391,7 @@ func (s *S) f() {
 // A version manager's shim can print warnings on standard error before it
 // runs the checker. They are not the checker's version line.
 func TestDoctorReadsTheVersionPastWarnings(t *testing.T) {
-	real := requireChecker(t)
+	real := scenariotest.Checker(t)
 	shim := write(t, t.TempDir(), "everystate", "#!/bin/sh\necho 'shim WARN something is out of date' >&2\nexec "+real+" \"$@\"\n")
 	if err := os.Chmod(shim, 0o700); err != nil {
 		t.Fatal(err)
@@ -443,20 +443,6 @@ func TestInitNamesCallersApart(t *testing.T) {
 	if test := s.files[s.test]; !strings.HasPrefix(test, "package cache_test\n") {
 		t.Errorf("starter declares the wrong package:\n%s", test[:40])
 	}
-}
-
-// requireChecker returns the checker these tests run, found the way the
-// package finds it. Without one it skips, or fails where CI is set.
-func requireChecker(t *testing.T) string {
-	t.Helper()
-	found, err := everystate.Find(t.Context(), os.Stderr)
-	if err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatal(err)
-		}
-		t.Skip(err)
-	}
-	return found.Path
 }
 
 func TestScanSkipsWhatTheGoToolSkips(t *testing.T) {
@@ -864,7 +850,7 @@ func flat(source string) string {
 // for every caller, or one each. Only the author decides. One each finds the
 // lost update.
 func TestInitTellsApartTwoLocksSpelledAlike(t *testing.T) {
-	requireChecker(t)
+	scenariotest.Checker(t)
 	dir := t.TempDir()
 	contract := write(t, dir, "Conns.tla", staleWrite)
 	write(t, dir, "Conns.cfg", "INIT GoInit\nNEXT GoNext\nINVARIANT NoLostUpdate\n")

@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
 const writeSkill, resultSkill = "go2tla-write-check", "go2tla-check-result"
@@ -37,7 +39,7 @@ func skillModule(t *testing.T) (dir string, sh func(command string, env ...strin
 	if testing.Short() {
 		t.Skip("builds a module")
 	}
-	requireChecker(t)
+	scenariotest.Checker(t)
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)

@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"go.kenn.io/go2tla"
-	"go.kenn.io/go2tla/internal/everystate"
+	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
 // collector is an OTLP/HTTP endpoint that keeps what it is sent.
@@ -84,9 +84,7 @@ func added(c *counter) bool { return !(go2tla.Done("A") && go2tla.Done("B")) || 
 // of every stage, and the checker's numbers as metrics labelled by the
 // test, before their test ends.
 func TestCheckSendsTracesAndMetrics(t *testing.T) {
-	if _, err := everystate.Find(t.Context(), os.Stderr); err != nil && os.Getenv("CI") == "" {
-		t.Skip(err)
-	}
+	scenariotest.Checker(t)
 	// A run before this one, as with -count=2, sent its own.
 	collector.Lock()
 	collector.spans, collector.metrics = nil, nil
