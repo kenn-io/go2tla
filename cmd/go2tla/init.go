@@ -13,7 +13,7 @@ import (
 	"strings"
 	"unicode"
 
-	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/engine"
 	"go.kenn.io/go2tla/internal/tla"
 )
 
@@ -25,7 +25,7 @@ type starter struct {
 	untyped string
 	// model is what the written test declares, with File as given on the
 	// command line. The test names the file relative to its own directory.
-	model    go2tla.Model
+	model    engine.Model
 	contract string
 	// files maps a base name to its content.
 	files map[string]string
@@ -38,7 +38,7 @@ const placeholder = "RuleNotWrittenYet"
 // functions first use them, and what it tells the author about the rest.
 type declared struct {
 	keys    []string
-	entries map[string]go2tla.Primitive
+	entries map[string]engine.Primitive
 	// types gives the Go type of each key, for a comment.
 	types map[string]string
 	// unmodeled gives, for a call, why its sync type has no built-in meaning.
@@ -65,8 +65,8 @@ type declared struct {
 // values, such as s.mu on two types, is one entry too, and the check asks
 // whether it is one value. Joining and splitting are the author's to do,
 // with Name and ByActor.
-func recognize(outlines []go2tla.Outline) (declared, error) {
-	d := declared{entries: map[string]go2tla.Primitive{}, types: map[string]string{}, unmodeled: map[string]string{}}
+func recognize(outlines []engine.Outline) (declared, error) {
+	d := declared{entries: map[string]engine.Primitive{}, types: map[string]string{}, unmodeled: map[string]string{}}
 	first := map[string]int{}
 	for i, o := range outlines {
 		if o.Untyped != "" {
@@ -79,7 +79,7 @@ func recognize(outlines []go2tla.Outline) (declared, error) {
 				}
 				continue
 			}
-			entry := go2tla.Primitive{Kind: site.Kind}
+			entry := engine.Primitive{Kind: site.Kind}
 			if known, ok := d.entries[site.Key]; ok {
 				if known.Kind != entry.Kind {
 					return d, fmt.Errorf("%s is a %s in %s and a %s in %s; a Sync entry has one Kind, so one check cannot hold both",
@@ -115,7 +115,7 @@ func recognize(outlines []go2tla.Outline) (declared, error) {
 
 // drop leaves refused keys for the author to bind by hand. Keep the
 // probe and the starter in sync, including the order of surviving keys.
-func (d *declared) drop(probe map[string]go2tla.Primitive, why string, refused func(string) bool) bool {
+func (d *declared) drop(probe map[string]engine.Primitive, why string, refused func(string) bool) bool {
 	before := len(d.keys)
 	d.keys = slices.DeleteFunc(d.keys, func(key string) bool {
 		if !refused(key) {
@@ -136,7 +136,7 @@ func declaredKey(d declared, key string) bool {
 }
 
 // literal writes a Sync entry as Go source.
-func literal(p go2tla.Primitive) string {
+func literal(p engine.Primitive) string {
 	fields := []string{"Kind: go2tla." + string(p.Kind)}
 	if p.Name != "" {
 		fields = append(fields, fmt.Sprintf("Name: %q", p.Name))
@@ -160,9 +160,9 @@ func capitalized(function string) string {
 // build starts a check of the functions in file. One function is run by every
 // actor. Several functions race each other, one actor each.
 func build(file string, functions []string, contract string, actors []string, follow map[string]string) (starter, error) {
-	var outlines []go2tla.Outline
+	var outlines []engine.Outline
 	for _, function := range functions {
-		o, err := go2tla.Inspect(file, function)
+		o, err := engine.Inspect(file, function)
 		if err != nil {
 			return starter{}, err
 		}
@@ -206,7 +206,7 @@ func build(file string, functions []string, contract string, actors []string, fo
 	base := filepath.Base(file)
 	s := starter{
 		contract: contract,
-		model:    go2tla.Model{Actors: actors, Calls: map[string][]string{}},
+		model:    engine.Model{Actors: actors, Calls: map[string][]string{}},
 		test:     snake(contract) + "_go2tla_test.go",
 	}
 	var selection, running string
@@ -215,11 +215,11 @@ func build(file string, functions []string, contract string, actors []string, fo
 		selection = fmt.Sprintf("File: %q, Function: %q,", base, outlines[0].Function)
 		running = strings.Join(actors, " and ") + " each run " + outlines[0].Function + "."
 	} else {
-		s.model.Processes = map[string]go2tla.Process{}
+		s.model.Processes = map[string]engine.Process{}
 		selection = "Processes: map[string]go2tla.Process{\n"
 		var runs []string
 		for i, o := range outlines {
-			s.model.Processes[actors[i]] = go2tla.Process{File: file, Function: o.Function}
+			s.model.Processes[actors[i]] = engine.Process{File: file, Function: o.Function}
 			selection += fmt.Sprintf("%q: {File: %q, Function: %q},\n", actors[i], base, o.Function)
 			runs = append(runs, actors[i]+" runs "+o.Function+".")
 		}
@@ -236,11 +236,11 @@ func build(file string, functions []string, contract string, actors []string, fo
 	if len(follow) > 0 {
 		s.model.Follow = follow
 		var err error
-		if outlines, err = go2tla.InspectModel(s.model); err != nil {
+		if outlines, err = engine.InspectModel(s.model); err != nil {
 			return starter{}, err
 		}
 	}
-	followed := func(o go2tla.Outline, key string) bool {
+	followed := func(o engine.Outline, key string) bool {
 		_, own := follow[o.Function+": "+key]
 		_, plain := follow[key]
 		return own || plain
@@ -259,13 +259,13 @@ func build(file string, functions []string, contract string, actors []string, fo
 	sync.choices, sync.dropped = map[string]bool{}, map[string]string{}
 	probe := s.model
 	for {
-		_, err := go2tla.Generate(probe, contract)
-		if err == nil || errors.Is(err, go2tla.ErrUnboundGo) {
+		_, err := engine.Generate(probe, contract)
+		if err == nil || errors.Is(err, engine.ErrUnboundGo) {
 			break // the starter's first run reports it
 		}
 		// A value not at a place the check can follow is left for the
 		// author to bind by hand.
-		if place, ok := errors.AsType[*go2tla.SyncPlaceError](err); ok {
+		if place, ok := errors.AsType[*engine.SyncPlaceError](err); ok {
 			if !sync.drop(probe.Sync, err.Error(), func(key string) bool { return key == place.Key }) {
 				return starter{}, err
 			}
@@ -273,7 +273,7 @@ func build(file string, functions []string, contract string, actors []string, fo
 		}
 		// A value the code may replace has no built-in meaning here. Its
 		// calls are left for the author to bind.
-		if write, ok := errors.AsType[*go2tla.SyncWriteError](err); ok {
+		if write, ok := errors.AsType[*engine.SyncWriteError](err); ok {
 			// An unknown write may replace any value. OnceFunc holders
 			// have the Kind of the sync.Once they contain.
 			if !sync.drop(probe.Sync, write.Error(), func(key string) bool {
@@ -283,7 +283,7 @@ func build(file string, functions []string, contract string, actors []string, fo
 			}
 			continue
 		}
-		choice, ok := errors.AsType[*go2tla.SyncChoiceError](err)
+		choice, ok := errors.AsType[*engine.SyncChoiceError](err)
 		if !ok {
 			return starter{}, err
 		}
@@ -355,7 +355,7 @@ Init == %[4]s = "start"
 			key := limited(o, c.Key, c.Ambiguous)
 			switch {
 			case c.Conflict || followed(o, c.Key) || !first(&seenCalls, key):
-			case c.Sync != "" && declaredKey(sync, c.Sync) && sync.entries[c.Sync].Kind != go2tla.Once:
+			case c.Sync != "" && declaredKey(sync, c.Sync) && sync.entries[c.Sync].Kind != engine.Once:
 				// Sync gives the call its meaning.
 			case c.Sync != "" && declaredKey(sync, c.Sync):
 				// Sync decides which caller runs the function. An action
@@ -445,7 +445,7 @@ Init == %[4]s = "start"
 			}
 		}
 	}
-	goKey := func(g go2tla.GoSite) string {
+	goKey := func(g engine.GoSite) string {
 		if len(keyOwners[g.Key]) > 1 {
 			return g.Qualified
 		}
@@ -525,8 +525,8 @@ func TestGo2tla%[3]s(t *testing.T) {
 	// The first probe checks the actual starter. Only dropping a key
 	// after a provisional sharing choice can leave it unchecked.
 	if len(sync.choices) > 0 && len(sync.dropped) > 0 {
-		var choice *go2tla.SyncChoiceError
-		if _, err := go2tla.Generate(s.model, contract); err != nil && !errors.Is(err, go2tla.ErrUnboundGo) && !errors.As(err, &choice) {
+		var choice *engine.SyncChoiceError
+		if _, err := engine.Generate(s.model, contract); err != nil && !errors.Is(err, engine.ErrUnboundGo) && !errors.As(err, &choice) {
 			return starter{}, err
 		}
 	}
@@ -535,10 +535,10 @@ func TestGo2tla%[3]s(t *testing.T) {
 
 // withLiterals adds, after each outline, the outline of every function
 // literal its go statements start.
-func withLiterals(outlines []go2tla.Outline) []go2tla.Outline {
-	var all []go2tla.Outline
-	var visit func(go2tla.Outline)
-	visit = func(o go2tla.Outline) {
+func withLiterals(outlines []engine.Outline) []engine.Outline {
+	var all []engine.Outline
+	var visit func(engine.Outline)
+	visit = func(o engine.Outline) {
 		all = append(all, o)
 		for _, g := range o.Goroutines {
 			if g.Body != nil {
@@ -554,7 +554,7 @@ func withLiterals(outlines []go2tla.Outline) []go2tla.Outline {
 
 // limited spells a key that two of the functions use for different things
 // so that it binds in o alone.
-func limited(o go2tla.Outline, key string, ambiguous bool) string {
+func limited(o engine.Outline, key string, ambiguous bool) string {
 	if ambiguous {
 		return o.Function + ": " + key
 	}

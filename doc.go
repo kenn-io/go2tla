@@ -113,9 +113,7 @@
 // [Model] with a TLA+ contract, along with [Check], [Verify],
 // [ExpectViolation], [Generate], [GenerateSync], [ErrorGuard], and [Conform]
 // (which checks a model against real runs). Use [SourceScenario] to name
-// scenario functions in files the test binary does not build. The inspection
-// API ([Inspect], [InspectFile], [InspectModel], [LoadTypes], [Selector], and
-// [SyncHazards]) exists for tooling such as cmd/go2tla.
+// scenario functions in files the test binary does not build.
 //
 // # Further reading
 //

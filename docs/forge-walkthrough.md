@@ -27,8 +27,8 @@ FORGE_DIR=/absolute/path/to/forge go test -count=1 -v ./examples/forge
 | Cleanup (`defer`) | Binds the deferred callee in `Calls` (e.g., `"release": {"Release"}`). | Detects `defer release()`, emits a registration step (`goDeferred'[self] = TRUE`), and executes `IF goDeferred[self] THEN Release(self) ELSE UNCHANGED vars` on **every** `return`. |
 | Side-effecting calls | `Calls`: maps formatted Go callee spellings to 1+ TLA+ action names. | Inserts one atomic step per listed action in order (creating intermediate PCs where other actors can interleave) and errors if any bound callee is missing, nested, or short-circuited. |
 | Branch guards | `Conditions`: maps Go expressions (or `init; cond` `if`-headers) to TLA+ predicates. | Composes Go `!`, `&&`, `||`, parentheses, and `true`/`false`; negates guards on `else` edges; makes unmapped branches nondeterministic (exploring both paths). |
-| Inline admission callback | [`ErrorGuard`](../guard.go): locates the callback call site, maps its branch predicates, and lists `Refused` error expressions. | Reads the callback's ordered `if cond { return err }` clauses and final `return` directly from Go AST and synthesizes a nested TLA+ `IF ... THEN ... ELSE ...` expression. |
-| Concurrency & property | Bounded `Actors` list, independent contract `.tla` (`Init`, `vars`, actions, invariant/property), and sibling `.cfg`. | Generates `GoFlow.tla` instantiating every step for every actor, runs Everystate, and rewrites `ActorNStepM` traces into actor names and Go source positions in [`*go2tla.Violation`](../verify.go). |
+| Inline admission callback | [`ErrorGuard`](../go2tla.go): locates the callback call site, maps its branch predicates, and lists `Refused` error expressions. | Reads the callback's ordered `if cond { return err }` clauses and final `return` directly from Go AST and synthesizes a nested TLA+ `IF ... THEN ... ELSE ...` expression. |
+| Concurrency & property | Bounded `Actors` list, independent contract `.tla` (`Init`, `vars`, actions, invariant/property), and sibling `.cfg`. | Generates `GoFlow.tla` instantiating every step for every actor, runs Everystate, and rewrites `ActorNStepM` traces into actor names and Go source positions in [`*go2tla.Violation`](../results.go). |
 
 ---
 
@@ -99,7 +99,7 @@ Notice why Forge did not need any edits to run `go2tla`: `mergePRWithBodyAdmitte
 
 ### Extracting the callback predicate with `ErrorGuard`
 
-Because `mergePRWithBodyAdmitted` receives the worker's guard through a function parameter `admit`, [`forge_test.go`](../examples/forge/forge_test.go#L19-L28) uses [`go2tla.ErrorGuard`](../guard.go) to read the actual callback from `deferred_merge.go`:
+Because `mergePRWithBodyAdmitted` receives the worker's guard through a function parameter `admit`, [`forge_test.go`](../examples/forge/forge_test.go#L19-L28) uses [`go2tla.ErrorGuard`](../go2tla.go) to read the actual callback from `deferred_merge.go`:
 
 ```go
 callback := go2tla.ErrorGuard{
@@ -156,7 +156,7 @@ model := go2tla.Model{
 Three bindings determine which paths Everystate explores.
 
 1. **Splitting `enqueue` into two actions (`{"Submit", "Accept"}`):** Calling GitHub/GitLab to enqueue is not instantaneous. Splitting the call creates an intermediate program counter between sending the request (`Submit`) and learning it was accepted (`Accept`), so the checker can interleave the other actor right in the middle of the RPC.
-2. **Disambiguating `err != nil` with an `if`-header key:** `mergePRWithBodyAdmitted` has many `if err != nil` checks. In [`model.go`](../model.go), `headers()` indexes every `if init; cond` by `"<formatted init>; <formatted cond>"` and checks that key before bare `cond`. So `"err := admit(queueMutator != nil); err != nil"` receives `guard` from `ErrorGuard.Predicate()`, while every other `"err != nil"` maps to `"FALSE"` (modeling the happy-path scenario where lookups and provider calls do not error).
+2. **Disambiguating `err != nil` with an `if`-header key:** `mergePRWithBodyAdmitted` has many `if err != nil` checks. In [`model.go`](../internal/engine/model.go), `headers()` indexes every `if init; cond` by `"<formatted init>; <formatted cond>"` and checks that key before bare `cond`. So `"err := admit(queueMutator != nil); err != nil"` receives `guard` from `ErrorGuard.Predicate()`, while every other `"err != nil"` maps to `"FALSE"` (modeling the happy-path scenario where lookups and provider calls do not error).
 3. **Leaving irrelevant checks unmapped:** Conditions like `mr == nil` or `body.DeleteWorkspaceID != ""` are omitted from `Conditions`, so Everystate explores **both** outcomes nondeterministically without forcing you to stub every branch in a 240-line handler.
 
 ---

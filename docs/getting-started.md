@@ -15,10 +15,10 @@ To add a check to a repository you already have, [the adoption guide](adopting.m
 
 ## Step 1: Run a passing check and a deliberate failure
 
-To get a checkout, run `gh repo clone kenn-io/go2tla`. From the checkout root, run the tests of the root package.
+To get a checkout, run `gh repo clone kenn-io/go2tla`. From the checkout root, run one of go2tla's own tests.
 
 ```sh
-go test -count=1 -v -run '^TestQueuedWorker$' .
+go test -count=1 -v -run '^TestQueuedWorker$' ./internal/engine
 ```
 
 Expected output:
@@ -29,11 +29,11 @@ Expected output:
 PASS
 ```
 
-Look closely at what [`TestQueuedWorker`](../verify_test.go) just verified.
+Look closely at what [`TestQueuedWorker`](../internal/engine/verify_test.go) just verified.
 
 ### The Go function under test
 
-[`testdata/merge/merge.go`](../testdata/merge/merge.go) models two callers hitting the same merge-admission function for one pull request—an immediate user request (`deferred == false`) and a background "merge after CI" worker (`deferred == true`):
+[`testdata/merge/merge.go`](../internal/engine/testdata/merge/merge.go) models two callers hitting the same merge-admission function for one pull request—an immediate user request (`deferred == false`) and a background "merge after CI" worker (`deferred == true`):
 
 ```go
 //tla:process
@@ -54,7 +54,7 @@ The `//tla:process` doc comment marks this function so `go2tla.Model` can locate
 
 ### The test bindings
 
-In [`verify_test.go`](../verify_test.go), the test names two concurrent actors and maps Go calls and conditions to the TLA+ contract:
+In [`verify_test.go`](../internal/engine/verify_test.go), the test names two concurrent actors and maps Go calls and conditions to the TLA+ contract:
 
 ```go
 model := go2tla.Model{
@@ -72,7 +72,7 @@ model := go2tla.Model{
 		"queued":       "TRUE",
 	},
 }
-go2tla.Verify(t, model, "examples/forge/Queue.tla")
+go2tla.Verify(t, model, "../../examples/forge/Queue.tla")
 ```
 
 Two choices in this test affect the schedules Everystate explores.
@@ -86,7 +86,7 @@ On the unmodified `merge.go`, Everystate exhaustively explores all **33 distinct
 
 ### Deliberate failing run
 
-Right after `go2tla.Verify` passes, [`TestQueuedWorker`](../verify_test.go) creates a temporary mutated copy of `merge.go` that moves the intact guard **outside** the lock:
+Right after `go2tla.Verify` passes, [`TestQueuedWorker`](../internal/engine/verify_test.go) creates a temporary mutated copy of `merge.go` that moves the intact guard **outside** the lock:
 
 ```go
 if deferred && r.superseded {

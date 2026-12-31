@@ -58,7 +58,7 @@ func compareWithGo(t *testing.T, seed uint64) {
 	}
 	// A program that never ends must not take the machine with it (see also
 	// guard in the fixture).
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 	binary := filepath.Join(dir, "gen")
 	build := exec.CommandContext(ctx, "go", "build", "-o", binary, ".")

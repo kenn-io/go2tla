@@ -112,7 +112,7 @@
     {
       "description": [
         "go.mod, experiments/ordering/go.mod, mise.toml and the docs name the same Go.",
-        "For a new minor release, check the functions in internal/effects/readers.go and the literal names in scenario_locate.go against its source, and change the Go version in .roborev.toml."
+        "For a new minor release, check the functions in internal/effects/readers.go and the literal names in internal/engine/scenario_locate.go against its source, and change the Go version in .roborev.toml."
       ],
       "matchDepNames": ["go"],
       "groupName": "Go dependencies",

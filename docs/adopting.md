@@ -2,7 +2,7 @@
 
 A check lives beside the code it reads: a Go test, a TLA+ contract and a three-line config in the package directory. The Go source stays as it is. You do not annotate it, split functions, or rewrite loops to suit the tool.
 
-Two callers ask an empty cache for a value. Can both run the loader? Try the steps below with [cache.go](../testdata/cache/cache.go), then use the same commands on a function in your own module.
+Two callers ask an empty cache for a value. Can both run the loader? Try the steps below with [cache.go](../internal/engine/testdata/cache/cache.go), then use the same commands on a function in your own module.
 
 ## 1. Add the command
 
@@ -22,7 +22,7 @@ For this walkthrough, start at the root of a clean go2tla checkout. Build the co
 ```sh
 go build -o ./go2tla ./cmd/go2tla
 mkdir demo
-cp testdata/cache/cache.go demo/
+cp internal/engine/testdata/cache/cache.go demo/
 ./go2tla scan ./demo
 ```
 
@@ -110,7 +110,7 @@ Both callers see an empty cache before either loads the value. The test passes b
 --- PASS: TestGo2tlaLoadCheck (0.14s)
 ```
 
-[The repository test](../verify_test.go) runs this check as `TestLoadOnce`. To follow calls into helpers, see [Followed calls](reference.md#followed-calls). For a check that reads the data directly from Go, see [the lease example](../examples/leasetunnel).
+[The repository test](../internal/engine/verify_test.go) runs this check as `TestLoadOnce`. To follow calls into helpers, see [Followed calls](reference.md#followed-calls). For a check that reads the data directly from Go, see [the lease example](../examples/leasetunnel).
 
 ## 6. Run it on every change
 
