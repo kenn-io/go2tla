@@ -69,7 +69,8 @@ func TestBoundaryAgreement(t *testing.T) {
 		{"sampled result", `["7.result"] = 23`, `["7.result"] = 1`},
 	} {
 		t.Run(change.name, func(t *testing.T) {
-			expected(t, run(broken(t, flow, change.from, change.to)), "", extract.Rule(1))
+			err := run(broken(t, flow, change.from, change.to))
+			Expected(t, err, err, "", extract.Rule(1))
 		})
 	}
 }

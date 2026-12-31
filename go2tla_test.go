@@ -227,13 +227,18 @@ func TestOptionsAndFailuresCrossTheBorder(t *testing.T) {
 	if !ok || stopped.Limit != 1 {
 		t.Fatalf("want a search stopped at 1 state, got %v", err)
 	}
-	verify, done := &told{TB: t}, make(chan bool)
-	go func() {
-		defer close(done)
-		check.Verify(verify, MaxStates(1))
-	}()
-	<-done
-	if !matches[*Unfinished](verify.failed) {
-		t.Errorf("Verify fails the test with %v, want an *Unfinished", verify.failed)
+	for name, fail := range map[string]func(testing.TB){
+		"Verify":          func(t testing.TB) { check.Verify(t, MaxStates(1)) },
+		"ExpectViolation": func(t testing.TB) { check.ExpectViolation(t, "NeverOverdrawn", MaxStates(1)) },
+	} {
+		control, done := &told{TB: t}, make(chan bool)
+		go func() {
+			defer close(done)
+			fail(control)
+		}()
+		<-done
+		if !matches[*Unfinished](control.failed) {
+			t.Errorf("%s fails the test with a %T, want an *Unfinished", name, control.failed)
+		}
 	}
 }

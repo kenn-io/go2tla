@@ -46,15 +46,17 @@ func Report(t testing.TB, err error) {
 // ExpectViolation is go2tla.ExpectViolation.
 func ExpectViolation(t testing.TB, model Model, contract, name string, opts ...Option) *Violation {
 	t.Helper()
-	return expected(t, Check(TestContext(t), model, contract, opts...), contract, name)
+	err := Check(TestContext(t), model, contract, opts...)
+	return Expected(t, err, err, contract, name)
 }
 
-// expected returns the counterexample for the rule called name that err
-// holds, and fails the test for any other result of a check. The empty name
+// Expected returns the counterexample for the rule called name that err
+// holds, and fails the test for any other result of a check. It gives the test
+// shown, which is err as the caller of the check knows it. The empty name
 // is a deadlock's. A program that stopped has that name too and meets no
 // expectation: a control waits for a rule to break or for callers to block
 // each other, and a crash is neither.
-func expected(t testing.TB, err error, contract, name string) *Violation {
+func Expected(t testing.TB, err, shown error, contract, name string) *Violation {
 	t.Helper()
 	if v, ok := errors.AsType[*Violation](err); ok && v.Name == name && v.Status != "panic" {
 		return v
@@ -68,7 +70,7 @@ func expected(t testing.TB, err error, contract, name string) *Violation {
 	}
 	unchecked(t, err)
 	if _, stopped := errors.AsType[*Unfinished](err); stopped {
-		t.Fatal(err)
+		t.Fatal(shown)
 	}
 	t.Fatalf("go2tla: expected %s, got: %v", want, err)
 	return nil

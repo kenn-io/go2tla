@@ -93,7 +93,8 @@ func (s Scenario[T]) Verify(t testing.TB, opts ...Option) {
 // checkers skip on a developer machine and fail in CI; see [ErrNoChecker].
 func (s Scenario[T]) ExpectViolation(t testing.TB, name string, opts ...Option) *Violation {
 	t.Helper()
-	return (*Violation)(engine.Scenario[T](s).ExpectViolation(t, name, inner(opts)...))
+	err := engine.Scenario[T](s).Check(engine.TestContext(t), inner(opts)...)
+	return (*Violation)(engine.Expected(t, err, public(err), s.Contract, name))
 }
 
 // SourceScenario is a [Scenario] whose functions are named as strings rather
@@ -138,7 +139,8 @@ func (s SourceScenario) Verify(t testing.TB, opts ...Option) {
 // and fail in CI; see [ErrNoChecker].
 func (s SourceScenario) ExpectViolation(t testing.TB, name string, opts ...Option) *Violation {
 	t.Helper()
-	return (*Violation)(engine.SourceScenario(s).ExpectViolation(t, name, inner(opts)...))
+	err := engine.SourceScenario(s).Check(engine.TestContext(t), inner(opts)...)
+	return (*Violation)(engine.Expected(t, err, public(err), s.Contract, name))
 }
 
 // All stands, in a rule of a Scenario, for every object of the type P that
