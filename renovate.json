@@ -1,11 +1,17 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "FORGE_REF in .github/workflows/ci.yml is not tracked. The tests in examples/t3code name commits that are not on Forge's main, and only the last commit of Forge's pull request 2239 reaches them all. It moves by hand, together with those tests and the line numbers in docs/forge-walkthrough.md.",
+    "Text that reports what one release did is not tracked: the run excerpts in examples/*/README.md, experiments/equivalence/README.md, the paragraph on search limits in docs/reference.md, and the comments that name an Everystate or Go release. Change the version there only with a new run or a new check.",
+    "Go modules under testdata are fixtures. A test may need the versions they name, so ignorePaths leaves them out."
+  ],
   "addLabels": ["dependencies"],
   "extends": ["config:recommended", "schedule:weekly", "github>kenn-io/actions//renovate/release-age"],
   "timezone": "America/New_York",
   "enabledManagers": ["github-actions", "gomod", "mise", "custom.regex"],
   "osvVulnerabilityAlerts": true,
   "prCreation": "not-pending",
+  "ignorePaths": ["**/testdata/**"],
   "constraints": {
     "ghActionsLock": "v0.5.1"
   },
@@ -34,6 +40,42 @@
       "depNameTemplate": "mattzcarey/everystate",
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "description": ["The same release in the docs and commands that say which one go2tla runs. config:recommended ignores examples/, so ignorePaths above replaces its list."],
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^AGENTS\\.md$/",
+        "/^docs/(?:adopting|frontend-trace-checking|getting-started|reference)\\.md$/",
+        "/^examples/forge/review-draft/README\\.md$/",
+        "/^internal/everystate/pin/main\\.go$/"
+      ],
+      "matchStrings": [
+        "github:mattzcarey/everystate@(?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "\\[Everystate\\]\\(https://github\\.com/mattzcarey/everystate\\) (?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "is tested (?:against|with) \\(`(?<currentValue>\\d+\\.\\d+\\.\\d+)`\\)",
+        "shortest recorded counterexample with Everystate (?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "(?:internal/everystate/pin|\\[VERSION\\], as) (?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "mattzcarey/everystate",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "description": ["The oldest Go that the docs ask for, which is the go line of go.mod."],
+      "customType": "regex",
+      "managerFilePatterns": ["/^README\\.md$/", "/^docs/getting-started\\.md$/"],
+      "matchStrings": ["Go (?<currentValue>\\d+\\.\\d+\\.\\d+) or later"],
+      "depNameTemplate": "go",
+      "datasourceTemplate": "golang-version"
+    },
+    {
+      "description": ["The golangci-lint that docs/getting-started.md builds the plugin with. Nothing else in the repository pins it."],
+      "customType": "regex",
+      "managerFilePatterns": ["/^docs/getting-started\\.md$/"],
+      "matchStrings": ["(?:`golangci-lint` |\\nversion: )(?<currentValue>v\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "golangci/golangci-lint",
+      "datasourceTemplate": "github-releases"
     }
   ],
   "packageRules": [
@@ -49,17 +91,34 @@
       "groupSlug": "github-actions"
     },
     {
-      "description": ["One pull request moves the version and every checksum of Everystate, so that CI runs the release before users get it."],
+      "description": [
+        "One pull request moves the version and every checksum of Everystate, so that CI runs the release before users get it.",
+        "Before you merge, follow \"A new Everystate release\" in AGENTS.md. On the branch, run the tests of examples/idleclose, examples/jwks and examples/leasetunnel again and copy their output and the new version into each README.md. Check that the paragraph on search limits in docs/reference.md still holds."
+      ],
       "matchPackageNames": ["mattzcarey/everystate"],
       "groupName": "Everystate",
       "groupSlug": "everystate"
     },
     {
-      "description": ["go.mod and mise.toml pin the same Go."],
-      "matchManagers": ["mise"],
+      "description": [
+        "go.mod, experiments/ordering/go.mod, mise.toml and the docs name the same Go.",
+        "For a new minor release, check the functions in internal/effects/readers.go and the literal names in scenario_locate.go against its source, and change the Go version in .roborev.toml."
+      ],
       "matchDepNames": ["go"],
       "groupName": "Go dependencies",
       "groupSlug": "go-dependencies"
+    },
+    {
+      "description": ["Renovate leaves a go line alone while the new release satisfies it. This rule moves it with mise.toml."],
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["golang"],
+      "rangeStrategy": "bump"
+    },
+    {
+      "description": ["No CI job runs golangci-lint. On the branch, follow step 3 of docs/getting-started.md with the new version, and change the output on that page if it differs."],
+      "matchPackageNames": ["golangci/golangci-lint"],
+      "groupName": "golangci-lint",
+      "groupSlug": "golangci-lint"
     },
     {
       "description": ["The custom managers above update the Everystate pin in mise.toml."],

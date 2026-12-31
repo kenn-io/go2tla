@@ -35,14 +35,14 @@
 
 ## A new Everystate release
 
-Renovate opens one pull request that changes `release.go` and `mise.toml` together. To do it by hand, run this from the root of the repository:
+Renovate opens one pull request that changes `release.go`, `mise.toml` and the docs that name the release. It leaves text that reports a run, such as the excerpts in `examples/*/README.md`, so run those examples again on its branch. To move the release by hand, run this from the root of the repository:
 
 ```sh
 go run ./internal/everystate/pin 0.4.14
 mise install
 ```
 
-It fetches every file of that release and writes the version and the checksums. Without a version it changes nothing and fails where a file on GitHub, `release.go` and `mise.toml` disagree. CI runs it so.
+The first command fetches every file of that release and writes the version and the checksums into `release.go` and `mise.toml`. Without a version the command changes nothing and fails where a file on GitHub, `release.go` and `mise.toml` disagree. CI runs it so. It does not write the docs: find the old number with `git grep` and change it there.
 
 Read what changed between the two releases before you merge. Look for a missed violation that was fixed, since a user of the older go2tla may have a wrong pass: say so in the pull request. Look for input that is refused now, and run the whole suite.
 
