@@ -811,7 +811,7 @@ The policy tries combinations of the following results, subject to the rules for
 - Signed integers take −1, 0 or 1. Unsigned integers take 0 or 1. Both also take [values from your code](#values-from-your-code).
 - Strings take the empty string, one other text, or a text from your code. A value held whole takes its zero value or one other value. An array takes its zero value, or one with another first element, or with every element made up where they hold a time or a duration. A `time.Duration` [may have any length](#durations), and a `time.Time` is zero or [compares either way](#times-and-the-clock).
 - An `error` is `nil` or an error of another package.
-- A struct is one of two values: its zero value, or one whose every field takes the set's other value, as `{"{text}", 1, ...}`; a pointer to such a struct is `nil` or a new object made that way. Two values, however many fields, keep the states few. The numbers and texts your code compares [vary on their own](#values-from-your-code). A field of a type the check cannot make up, such as a slice, a map or a pointer, keeps its zero value in both. Its other fields do not vary on their own, so a rule such as `cfg.Enabled || cfg.Verbose` passes for a decoded `cfg`, where Go breaks it.
+- A struct is one of two values: its zero value, or one whose every field takes the set's other value, as `{"{text}", 1, ...}`; a pointer to such a struct is `nil` or a new object made that way. Two values, however many fields, keep the states few. The numbers and texts your code compares [vary on their own](#values-from-your-code). A field of a type the check cannot make up, such as a slice, a map or a pointer, keeps its zero value in both. Its other fields do not vary on their own, so a rule such as `cfg.Enabled == cfg.Verbose` passes for a decoded `cfg`, where Go breaks it.
 - A slice is `nil` or a new slice of one element, made up as the set makes a value of its element type; a slice of pointers or of slices is `nil` only.
 - A map is `nil` or has one entry. The key and value take the nonzero sample or a value from your code, so a lookup of any other key misses. Where the values hold a time or a duration, reading such a key as `m[k]` ends the check, since the zero it gives would be exact, and that holds for every map of the type in the scenario. `v, ok := m[k]` reads it, with `ok` false. A slice value has one element. An empty interface value holds a value of another package. The check refuses maps with a key or value it cannot make up.
 - A pointer to a boolean, an integer, a string or a value held whole other than a `time.Time`, as the `*int64` `proto.Int64` gives, is `nil` or a new cell that holds the set's value other than the zero one, -1 for a signed integer, or a value from your code.
@@ -836,7 +836,7 @@ func (b *bulk) order(quantity string) {
 - The constants part the numbers into ranges, and each range that -1, 0 and 1 leave out gets one value. For `n > 10 && n < 20` those are 11 and 20. A constant the code tests with `==` or `!=` is tried itself.
 - A text takes each constant it is compared with: `"ready"` and `"done"` for a `switch` with those cases.
 - A comparison counts in the code the callers run and in a rule in Go. So do a `case`, `slices.Contains`, and a lookup `m[k]` in a map whose keys are constants.
-- The check follows the value through variables, fields, elements, arguments, results, channels, atomics, conversions between integers, and a constant added to it. What it is compared with may be a constant, or a variable or a field that your code gives one.
+- The check follows the value through variables, fields, elements, arguments, results, channels, atomics, conversions between integers, and a constant added to it, also in place as `n++`. What it is compared with may be a constant, or a variable or a field that your code gives one.
 - One variable stands for all of its values, and one field for that field of every object. So the check may try a value no comparison needs. That costs states and hides nothing.
 - Fields of a struct that your code compares take their values in every combination, up to 64 for one struct. Past that they take them together.
 
@@ -899,7 +899,7 @@ The following rules apply to comparisons and map keys.
 **Branches the sample misses**
 
 - A check that passes covers the values listed above, not every result the call could give in Go: a branch that needs another value is not taken. The check does not look for the value that `n*10 > 25`, `len(s) > 40` or `n%8 == 5` needs, nor for one in a comparison with a number the code computes, as `n > used` after `used += 2`, or with one only a TLA+ contract names.
-- An integer past 32 bits is not tried, so `n > 1<<40` stays false.
+- An integer past 32 bits is not tried, so `n > 1<<40` stays false. Nor is one that only wraps around to the number asked for, as for `int8(n) < 0` of an unsigned `n`.
 - A field of a made-up struct that the check cannot make up is always its zero value, so code that ranges over its slice never sees an element.
 - A made-up slice never has more than one element, so code that needs two never runs.
 

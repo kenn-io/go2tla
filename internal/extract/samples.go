@@ -28,41 +28,55 @@ import (
 // moreValues gives those values for the one made, of type t, beside the
 // policy's own.
 func (l *lowerer) moreValues(made madeUp, t types.Type, own []string) []string {
-	if l.receivers == nil {
-		return nil
-	}
-	d, ok := l.receivers.demands[made]
 	k, _ := l.kindOf(t)
-	if !ok || k != integer && k != text {
+	if l.receivers == nil || k != integer && k != text {
 		return nil
 	}
 	var more []string
-	if k == text {
+	for _, v := range l.receivers.demands[made].values(t, own) {
+		more = append(more, v.literal())
+	}
+	return more
+}
+
+// literal writes a number or a text as the model holds it.
+func (v flowConst) literal() string {
+	if v.isText {
+		return quote(v.text)
+	}
+	return Integer(v.number)
+}
+
+// values gives the number or the text of type t for each way the comparisons d
+// can go that none of own takes.
+func (d demand) values(t types.Type, own []string) []flowConst {
+	var more []flowConst
+	if isString(t) {
 		for _, text := range slices.Sorted(maps.Keys(d.texts)) {
-			if value := quote(text); unkept(text) == "" && !slices.Contains(own, value) {
-				more = append(more, value)
+			if unkept(text) == "" && !slices.Contains(own, quote(text)) {
+				more = append(more, flowConst{text: text, isText: true})
 			}
 		}
 		return more
 	}
-	return numbersFor(d, t, own)
+	for _, n := range numbersFor(d, t, own) {
+		more = append(more, flowConst{number: n})
+	}
+	return more
 }
 
-// numbersFor gives a number of the integer type t for each way the comparisons d
-// can go that none of own takes.
-func numbersFor(d demand, t types.Type, own []string) []string {
-	var more []string
+// numbersFor is values for the integer type t.
+func numbersFor(d demand, t types.Type, own []string) []int64 {
+	var more []int64
 	least, most := bounds(t)
 	tried := map[int64]bool{}
 	for _, value := range own {
-		if n, err := strconv.ParseInt(value, 10, 64); err == nil {
-			tried[n] = true
-		}
+		tried[parsed(value)] = true
 	}
 	add := func(n int64) {
 		if least <= n && n <= most && !pastChecker(constant.MakeInt64(n)) && !tried[n] {
 			tried[n] = true
-			more = append(more, number(n))
+			more = append(more, n)
 		}
 	}
 	for _, n := range slices.Sorted(maps.Keys(d.points)) {
@@ -101,6 +115,12 @@ func numbersFor(d demand, t types.Type, own []string) []string {
 	return more
 }
 
+// parsed reads a number of the policy's own.
+func parsed(value string) int64 {
+	n, _ := strconv.ParseInt(value, 10, 64)
+	return n
+}
+
 // bounds gives the least and the most the integer type t holds, up to the most
 // an int64 does.
 func bounds(t types.Type) (least, most int64) {
@@ -115,79 +135,86 @@ func bounds(t types.Type) (least, most int64) {
 	return -1 << (bits - 1), 1<<(bits-1) - 1
 }
 
-// maxFilled is how many further values of one struct the policy makes up.
+// maxFilled is how many values of one struct the policy makes up beside its own.
 const maxFilled = 64
 
-// moreFilled gives further values of a struct type t the policy fills. Each
-// field the code compares takes every value it needs, in every combination, and
-// any other field the one filled gives it. Where those are more than maxFilled,
-// the fields take their values together, and a branch that needs two fields to
-// differ may be left out. zero says that the policy gives the zero struct too.
-func (l *lowerer) moreFilled(call *ast.CallExpr, at int, t types.Type, zero bool) []string {
-	if l.receivers == nil || len(l.receivers.demands) == 0 {
-		return nil
-	}
-	choices := map[*types.Var][]string{}
-	var compared []*types.Var
-	for _, field := range l.madeFields(t) {
-		made := madeUp{idOf(call), at, field}
-		if _, ok := l.receivers.demands[made]; !ok || choices[field] != nil {
-			continue
-		}
-		none := l.zero(field.Type())
-		other, _ := nonzero(l.anyValues(field.Type()), none)
-		own := []string{other, none}
-		choices[field] = append(own, l.moreValues(made, field.Type(), own)...)
-		compared = append(compared, field)
-	}
-	if len(compared) == 0 {
-		return nil
-	}
-	if len(compared) == 1 && zero {
-		choices[compared[0]] = slices.Delete(choices[compared[0]], 1, 2)
-	}
+// combined picks one of each list of choices, in every combination where those are
+// at most maxFilled. Where there are more it picks the nth of each together, and a
+// branch that needs two of them to differ may be left out.
+func combined(choices [][]string) [][]string {
 	product, longest := 1, 0
-	for _, field := range compared {
-		product = min(product*len(choices[field]), maxFilled+2)
-		longest = max(longest, len(choices[field]))
+	for _, each := range choices {
+		product = min(product*len(each), maxFilled+1)
+		longest = max(longest, len(each))
 	}
-	var out []string
-	add := func(pick map[*types.Var]string) { out = append(out, l.filledWith(t, pick)) }
-	pick := map[*types.Var]string{}
-	if product > maxFilled+1 {
-		for i := 1; i < longest; i++ {
-			for _, field := range compared {
-				pick[field] = choices[field][min(i, len(choices[field])-1)]
+	var out [][]string
+	if product > maxFilled {
+		for i := range longest {
+			pick := make([]string, len(choices))
+			for at, each := range choices {
+				pick[at] = each[min(i, len(each)-1)]
 			}
-			add(pick)
+			out = append(out, pick)
 		}
 		return out
 	}
-	var choose func(i int, own bool)
-	choose = func(i int, own bool) {
-		if i == len(compared) {
-			if !own { // filled gives the one whose fields all take their first.
-				add(pick)
+	out = [][]string{nil}
+	for _, each := range choices {
+		var next [][]string
+		for _, pick := range out {
+			for _, v := range each {
+				next = append(next, append(slices.Clone(pick), v))
 			}
-			return
 		}
-		for n, v := range choices[compared[i]] {
-			pick[compared[i]] = v
-			choose(i+1, own && n == 0)
-		}
+		out = next
 	}
-	choose(0, true)
 	return out
 }
 
-// filledWith writes the struct filled gives, with the values in pick.
-func (l *lowerer) filledWith(t types.Type, pick map[*types.Var]string) string {
+// moreFilled gives further values of a struct type t the policy fills, beside own.
+// Each field the code compares takes every value it needs, and any other field the
+// one filled gives it.
+func (l *lowerer) moreFilled(call *ast.CallExpr, at int, t types.Type, own []string) []string {
+	if l.receivers == nil {
+		return nil
+	}
+	var paths []string
+	var choices [][]string
+	for _, field := range l.madeFields(t) {
+		made := madeUp{idOf(call), at, field.v.Origin()}
+		zero := l.zero(field.v.Type())
+		other, _ := nonzero(l.anyValues(field.v.Type()), zero)
+		each := []string{other, zero}
+		each = append(each, l.moreValues(made, field.v.Type(), each)...)
+		if _, compared := l.receivers.demands[made]; compared {
+			paths, choices = append(paths, field.path), append(choices, each)
+		}
+	}
+	if len(choices) == 0 {
+		return nil
+	}
+	var more []string
+	for _, pick := range combined(choices) {
+		values := make(map[string]string, len(paths))
+		for i, path := range paths {
+			values[path] = pick[i]
+		}
+		if v := l.filledWith(t, "", values); !slices.Contains(own, v) {
+			more = append(more, v)
+		}
+	}
+	return more
+}
+
+// filledWith writes the struct filled gives, with the values at their paths.
+func (l *lowerer) filledWith(t types.Type, path string, values map[string]string) string {
 	return l.recordValue(t.Underlying().(*types.Struct), func(f *types.Var) string {
-		if v, ok := pick[f.Origin()]; ok {
+		at := path + "." + f.Name()
+		if v, ok := values[at]; ok {
 			return v
 		}
 		if k, _ := l.kindOf(f.Type()); k == record {
-			return l.filledWith(f.Type(), pick)
+			return l.filledWith(f.Type(), at, values)
 		}
 		value, _ := nonzero(l.anyValues(f.Type()), l.zero(f.Type()))
 		return value
@@ -195,11 +222,18 @@ func (l *lowerer) filledWith(t types.Type, pick map[*types.Var]string) string {
 }
 
 // moreOf gives further values of the type t for what a call makes up at a place:
-// a struct, a number or a text. own are the values the policy gives it there.
+// a struct, an array, a number or a text. own are the values the policy gives it
+// there.
 func (l *lowerer) moreOf(call *ast.CallExpr, at int, t types.Type, own ...string) []string {
 	var more []string
-	if k, _ := l.kindOf(t); k == record {
-		more = l.moreFilled(call, at, t, slices.Contains(own, l.zero(t)))
+	if array := l.heldArray(t); array != nil {
+		// The policy's other array has its other value at the first index only, so
+		// that counts for none. Every element takes one from here.
+		for _, v := range l.moreValues(madeUp{call: idOf(call), at: at}, array.Elem(), []string{l.zero(array.Elem())}) {
+			more = append(more, "<<"+strings.TrimSuffix(strings.Repeat(v+", ", int(array.Len())), ", ")+">>")
+		}
+	} else if k, _ := l.kindOf(t); k == record {
+		more = l.moreFilled(call, at, t, own)
 		for i, v := range more {
 			more[i] = l.ownLengths(v)
 		}

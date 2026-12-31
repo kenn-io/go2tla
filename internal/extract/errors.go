@@ -194,18 +194,24 @@ func (l *lowerer) outsideAs(call *ast.CallExpr, t types.Type, name, walk, found 
 	choices := []string{state(write(found) + " = " + nilBox)}
 	l.makesNumbers(call, t)
 	// errors.AsType gives the error, and errors.As writes it through its target.
-	l.makesUp(madeUp{call: idOf(call)}, t)
+	at := 0
+	if len(call.Args) == 2 {
+		at = writtenAt(1)
+		l.makesUpIn(call, 1, t)
+	} else {
+		l.makesUp(madeUp{call: idOf(call)}, t)
+	}
 	if l.freshPointer(t) {
 		named := types.Unalias(t.Underlying().(*types.Pointer).Elem()).(*types.Named)
 		full, _ := l.filled(named)
 		pool := l.pool(call.Pos(), l.objectName(named), named)
 		l.check(walk+`.r = "outside" /\ `+pool.full, pool.halt)
-		for _, v := range append([]string{full}, l.moreOf(call, 0, named, full)...) {
+		for _, v := range append([]string{full}, l.moreOf(call, at, named, full)...) {
 			choices = append(choices, "(LET new == "+pool.next+" IN "+state(pool.put(v, "@"), write(found)+" = "+boxValue(name, "new"))+")")
 		}
 	} else if values := l.anyValues(t); values != nil {
 		zero := l.zero(t)
-		for _, v := range append(values, l.moreOf(call, 0, t, values...)...) {
+		for _, v := range append(values, l.moreOf(call, at, t, values...)...) {
 			if v != zero {
 				choices = append(choices, state(write(found)+" = "+boxValue(name, v)))
 			}

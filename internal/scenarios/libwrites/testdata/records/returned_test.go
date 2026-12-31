@@ -173,11 +173,11 @@ func TestAStubThatCallsAMethodOfAValue(t *testing.T) {
 		},
 		"a struct": {
 			func(l *loan) { dep.Double(l.row); l.same = l.row.N == 0 }, "dep.Double",
-			func(r *dep.Row) { r.N = r.Total()*r.Total() + 2 },
+			func(r *dep.Row) { _ = r.Total(); r.N = 2 },
 		},
 		"a struct held by value": {
 			func(l *loan) { dep.Double(&l.own); l.same = l.own.N == 0 }, "dep.Double",
-			func(r *dep.Row) { r.N = r.Total()*r.Total() + 2 },
+			func(r *dep.Row) { _ = r.Total(); r.N = 2 },
 		},
 		"a duration": {
 			func(l *loan) { dep.Settle(&l.span); l.same = l.span == 1500*time.Millisecond }, "dep.Settle",

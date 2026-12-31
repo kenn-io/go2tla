@@ -54,6 +54,18 @@ func TestABranchOnALibraryResultIsTaken(t *testing.T) {
 		"status":    {(*box).status, server.URL},
 		"failure":   {(*box).failure, "/no/such/file"},
 		"parts":     {(*box).parts, "power=on"},
+		"flagged":   {(*box).flagged, `{"Enabled": true}`},
+		"both":      {(*box).both, `{"Before": {"Code": 200}, "After": {"Code": 429}}`},
+		"predicate": {(*box).predicate, "100"},
+		"explicit":  {(*box).explicit, "done"},
+		"less":      {(*box).less, "11"},
+		"order":     {(*box).order, "11"},
+		"raised":    {(*box).raised, "4"},
+		"raised by": {(*box).raisedBy, "6"},
+		"added to":  {(*box).addedTo, "5"},
+		"errno":     {(*box).errno, "/no/such/file"},
+		"recursive": {(*box).recursive, "6"},
+		"digest":    {(*box).digest, "48"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := fresh()

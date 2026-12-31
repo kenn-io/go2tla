@@ -1244,13 +1244,10 @@ func (l *lowerer) fillFields(call *ast.CallExpr, argument int, fields [][]string
 	if !ok {
 		return
 	}
+	var places []place
 	var zeroes, others []string
-	type further struct {
-		at     place
-		values []string
-	}
-	var written []further
-	most := 0
+	var choices [][]string
+	further := false
 	for _, path := range fields {
 		fp, t := p, elem
 		var last *types.Var
@@ -1284,15 +1281,20 @@ func (l *lowerer) fillFields(call *ast.CallExpr, argument int, fields [][]string
 		}
 		zero := l.zero(t)
 		other, _ := nonzero(values, zero)
-		zeroes = append(zeroes, fp.store(zero)...)
-		others = append(others, fp.store(other)...)
+		zeroes, others = append(zeroes, zero), append(others, other)
 		made := madeUp{idOf(call), writtenAt(argument), last}
 		l.makesUp(made, t)
-		each := append([]string{other}, l.moreValues(made, t, []string{zero, other})...)
-		written = append(written, further{fp, each})
-		most = max(most, len(each))
+		each := []string{other, zero}
+		more := l.moreValues(made, t, each)
+		if l.receivers != nil {
+			if _, compared := l.receivers.demands[made]; !compared {
+				each = each[:1]
+			}
+		}
+		further = further || len(more) > 0
+		places, choices = append(places, fp), append(choices, append(each, more...))
 	}
-	if most > 1 {
+	if further {
 		l.receivers.tried[l.supplierName(call)] = true
 	}
 	next, settled := l.next(), l.settled()
@@ -1304,13 +1306,15 @@ func (l *lowerer) fillFields(call *ast.CallExpr, argument int, fields [][]string
 		// it is nil; the check does not follow which read stops first.
 		l.halts(call.Pos(), pointer+` = ""`, types.ExprString(call.Fun)+" is given a nil "+types.TypeString(l.info.TypeOf(e), l.qualify)+", which it reads through, which the check does not follow,")
 	}
-	outcomes := []string{outcome(nil), outcome(zeroes), outcome(others)}
-	for i := 1; i < most; i++ {
+	outcomes := []string{outcome(nil)}
+	for _, values := range slices.Concat([][]string{zeroes, others}, combined(choices)) {
 		var stores []string
-		for _, w := range written {
-			stores = append(stores, w.at.store(w.values[min(i, len(w.values)-1)])...)
+		for i, p := range places {
+			stores = append(stores, p.store(values[i])...)
 		}
-		outcomes = append(outcomes, outcome(stores))
+		if o := outcome(stores); !slices.Contains(outcomes, o) {
+			outcomes = append(outcomes, o)
+		}
 	}
 	l.emit(call.Pos(), "{"+strings.Join(outcomes, ", ")+"}")
 }

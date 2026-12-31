@@ -4,6 +4,8 @@
 package compared
 
 import (
+	"cmp"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 )
 
 type box struct {
@@ -171,6 +174,76 @@ func (b *box) failure() {
 	if path, ok := errors.AsType[*os.PathError](err); ok {
 		b.setHit(path.Op == "stat")
 	}
+}
+
+// flagged needs the zero of one field beside another that is not zero.
+func (b *box) flagged() {
+	var m struct {
+		Count   int
+		Enabled bool
+	}
+	if json.Unmarshal([]byte(b.in), &m) == nil {
+		b.setHit(m.Count == 0 && m.Enabled)
+	}
+}
+
+type part struct{ Code int }
+
+// both needs two values of one nested type to differ.
+func (b *box) both() {
+	var m struct{ Before, After part }
+	if json.Unmarshal([]byte(b.in), &m) == nil {
+		b.setHit(m.Before.Code == 200 && m.After.Code == 429)
+	}
+}
+
+// predicate gives the number to a named function through a library.
+func (b *box) predicate() { b.setHit(slices.ContainsFunc([]int{number(b.in)}, big)) }
+
+func (b *box) explicit() {
+	b.setHit(slices.Contains[[]string](b.names, strings.TrimSpace(b.in)))
+}
+
+func (b *box) less() { b.setHit(cmp.Less(10, number(b.in))) }
+
+func (b *box) order() { b.setHit(cmp.Compare(number(b.in), 10) > 0) }
+
+func (b *box) raised() {
+	n := number(b.in)
+	n++
+	b.setHit(n == 5)
+}
+
+func (b *box) raisedBy() {
+	n := number(b.in)
+	n += 3
+	b.setHit(n == 9)
+}
+
+func (b *box) addedTo() {
+	b.last.Store(int64(number(b.in)))
+	b.setHit(b.last.Add(1) == 6)
+}
+
+func (b *box) errno() {
+	_, err := os.Stat(b.in)
+	var errno syscall.Errno
+	b.setHit(errors.As(err, &errno) && errno == syscall.ENOENT)
+}
+
+// tree is a type that leads back to itself.
+type tree []tree
+
+func (b *box) recursive() {
+	var all tree
+	_ = json.Unmarshal([]byte(b.in), &all)
+	b.setHit(number(b.in) > 5)
+}
+
+// digest compares an element of an array the call gives.
+func (b *box) digest() {
+	sum := sha256.Sum256([]byte(b.in))
+	b.setHit(sum[1] == 0x01)
 }
 
 func (b *box) parts() {
