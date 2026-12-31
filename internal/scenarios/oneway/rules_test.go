@@ -256,6 +256,30 @@ func seated(d *desk) bool {
 
 type seat struct{ taken bool }
 
+func freeDesk(d *desk) bool {
+	for _, a := range go2tla.All[*clerk]() {
+		for _, b := range go2tla.All[*clerk]() {
+			if a.holding && a.d.free && b.holding {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// The desk is never free, so no state reads the last condition. There is a
+// clerk all the same, and one that holds, so no loop is empty.
+func TestALoopWithAnObjectIsNotEmpty(t *testing.T) {
+	check := go2tla.Scenario[*desk]{
+		Setup:  func() *desk { return &desk{} },
+		Actors: map[string]func(*desk){"a": func(d *desk) { (&clerk{d: d}).take() }},
+		Rules:  map[string]func(*desk) bool{"FreeDesk": freeDesk},
+	}
+	if got := text(t, check); got != "" {
+		t.Errorf("got %s", got)
+	}
+}
+
 // The loop that is named is the one that has no object.
 func TestARuleOverObjectsOfTwoTypes(t *testing.T) {
 	check := go2tla.Scenario[*desk]{

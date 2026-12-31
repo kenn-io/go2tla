@@ -338,11 +338,12 @@ func (t *translator) rangeExists(outer rangeInfo, s *ast.RangeStmt) string {
 	if len(inside) == 0 {
 		inside, before = before, nil
 	}
-	pred := inner.exists(t.object(loop, strings.Join(inside, " /\\ ")))
+	pred := inner.exists(strings.Join(inside, " /\\ "))
 	if len(before) != 0 {
 		pred = strings.Join(before, " /\\ ") + " /\\ " + pred
 	}
-	return outer.exists(t.object(s, pred))
+	// The inner range has an object wherever the outer one does.
+	return outer.exists(t.object(s, t.object(loop, pred)))
 }
 
 // safeToHoist reports whether expr can be evaluated ahead of earlier conjuncts
