@@ -13,8 +13,7 @@ Forge supports a **"merge after CI"** background worker for pull requests. Suppo
 From the `go2tla` checkout, set `FORGE_DIR` to a local Forge checkout. The excerpts, line numbers, and state counts below use [Forge revision `d3671044b`](https://github.com/kenn-io/forge/commit/d3671044b57a6669acfa9f6d8f0476326260828a).
 
 ```sh
-FORGE_DIR=/absolute/path/to/forge \
-  mise x 'github:mattzcarey/everystate@0.4.14' -- go test -count=1 -v ./examples/forge
+FORGE_DIR=/absolute/path/to/forge go test -count=1 -v ./examples/forge
 ```
 
 ## What the developer writes vs. what `go2tla` infers

@@ -60,11 +60,11 @@ A key that starts with a function and a colon applies in that function alone: `"
 
 ### A missing checker
 
-`Check` returns an error that wraps `ErrNoChecker` when the Everystate executable is not installed. `Verify` and `ExpectViolation` then skip the test, unless the `CI` or `GO2TLA_REQUIRE_EVERYSTATE` environment variable is set, in which case they fail it. `Check` looks for `everystate` on `PATH`. Set `EVERYSTATE_BIN` to use another executable. `Version` is the Everystate release this package is tested against.
+`Check` returns an error that wraps `ErrNoChecker` when no checker is available, such as with no network on the first run, a cache directory that cannot be written, or a platform Everystate has no release for. `Verify` and `ExpectViolation` then skip the test and say why and what to do, unless `CI` or `GO2TLA_REQUIRE_EVERYSTATE` is set, in which case they fail it. A download whose checksum does not match fails the test even without those variables. `Version` is the Everystate release this package is tested against (`0.4.14`). See [Running the checker](#running-the-checker) for how `Check` chooses and fetches the executable.
 
 `Check` looks for the checker last, so a wrong model, contract or config is still reported on a machine without it.
 
-An executable that returns no verdict and cannot report its version also counts as missing. That is what a version manager's shim does when no version is selected for the directory.
+An executable `EVERYSTATE_BIN` names that returns no verdict and cannot report its version also counts as missing. That is what a version manager's shim does when no version is selected for the directory. On `PATH`, such a shim is passed over.
 
 ### A search that is stopped
 
@@ -238,7 +238,7 @@ Install it with `go get -tool go.kenn.io/go2tla/cmd/go2tla` and run it as `go to
 | `scan [-all] [DIR\|FILE]` | Lists the non-test functions under `DIR`, or in one file, that take a lock or use a sync type with a built-in meaning, and can be modeled. It finds a lock by the method names `Lock`, `RLock` and `TryLock`, and says what the Go types make of it: `locks p.mu (sync.Mutex)`, or `locks s.mergeLocks (not a sync type)` for a lock of the code's own. `-all` also lists the ones that cannot, with the reason. In a Git repository it reads tracked and untracked files and leaves out ignored ones. It always leaves out `vendor`, `testdata`, `node_modules` and directories whose names start with a dot. |
 | `inspect [-follow CALL=FUNCTION] FILE [FUNCTION]` | Lists a function's calls, assignments, conditions, channel operations and `go` statements as the keys a model uses, and the sync types it uses as `Sync` entries, and names the function each call could follow. For a goroutine that runs a function literal it lists the literal's keys too. `-follow`, which may be repeated, also lists the function that call runs, with its keys spelled as the caller spells them. Without `FUNCTION` it summarizes every function in the file. |
 | `init [-contract NAME] [-actors A,B] [-follow CALL=FUNCTION] FILE FUNCTION...` | Writes `NAME.tla`, `NAME.cfg` and `name_go2tla_test.go` beside `FILE`. One function is run by every actor. Several functions race, one actor each. `-follow` writes a `Follow` entry and offers the keys of the function the call runs. The test declares in `Sync` the built-in sync values it can follow, in a followed function too, spelled as the caller spells it. Without the types it declares nothing and lists the locks it found by name as a commented `Sync`. For a mutex or a `Once` whose sharing the types cannot tell, it writes both choices as comments. It refuses to overwrite a file and refuses a function it cannot model. A `go` statement a model must bind is written as a commented `Go` line with both choices, so the starter's first run stops on it at its line. |
-| `doctor` | Prints the checker's version and path. Fails when the checker is missing or its version differs from `Version`. It reads the checker's standard output only, so warnings a version manager prints on standard error do not confuse it. |
+| `doctor` | Prints which checker a check runs, its version, and where it came from, and fetches `go2tla`'s own copy if there is none. Fails only if there is no checker or it does not run. Prints a warning for another version in `EVERYSTATE_BIN`. It reads the checker's standard output only, so warnings a version manager prints on standard error do not confuse it. |
 
 ## Binding rules
 
@@ -1489,7 +1489,7 @@ These are limits of the tool as it is now. None of them asks for a change in the
 - **1,000 instructions in one step, and 1,000 states.** Past either, the check ends with an `*Unfinished` that says where the step was, and names the loop when it was in one.
 - **16 objects for each caller at one place in the source.** The seventeenth ends the check with an `*Unfinished` that names the place.
 - **A `CONSTANT` in a contract.** A contract that declares one does not load, and the config takes no value for one.
-- **`TryLock` in a check written with `Model`.** That generator takes a free mutex on every `TryLock`, `RWMutex.TryLock` and `TryRLock`, where Go may return false. A rule that holds only when the call succeeds passes there. A check written as a scenario takes both results. Kata task `7sy4` tracks the change.
+- **`TryLock` in a check written with `Model`.** That generator takes a free mutex on every `TryLock`, `RWMutex.TryLock` and `TryRLock`, where Go may return false. A rule that holds only when the call succeeds passes there. A check written as a scenario takes both results. A change to have `Model` do the same is planned.
 - **Names that start with `Go` or `go`.** They belong to the generated modules. A contract that extends `GoData` and defines one of its names, as `GoDone` or `goStop`, is refused with the checker's error `Operator GoDone already defined or declared`. `GoData` extends the standard module `TLC`, so the same holds for the names of that module, as `Any` or `Print`.
 - **A rule that something eventually happens.** The model takes no fairness, so a caller may stay where it is for ever. `<>GoDone("A")` fails for a caller that always returns.
 - **Names a contract shares with the model, in a check written with `Model`.** That generator's module extends the contract, and TLA+ refuses two definitions of one name there. A contract that defines `GoInit`, `GoNext`, `GoActors` or `Actor1Step1` is refused with the checker's error that names it, `Operator GoInit already defined or declared` for one. A variable the contract declares as `goPC` or `goDeferred` is the generated module's own. A check written as a scenario keeps the two apart.
@@ -1541,7 +1541,7 @@ PASS
 
 A test or subtest calls `Conform` once, because the second run finds its callers by the test's name. A second call in one test fails with a message that says to give each call a subtest. A test may call `Conform` after its subtests have, and not before a subtest that calls it: in the second run a call that is not the one being recorded ends its test, so the subtest is never reached, and the error says so.
 
-Like `Verify`, `Conform` skips the test when the checker is not installed, and fails it when `CI` or `GO2TLA_REQUIRE_EVERYSTATE` is set.
+Like `Verify`, `Conform` skips the test when no checker is available, and fails it when `CI` or `GO2TLA_REQUIRE_EVERYSTATE` is set.
 
 ### Runs
 
@@ -1701,6 +1701,20 @@ Any other directive is an error, including `CHECK_DEADLOCK`, `CONSTANT` and `SPE
 When `Go` names at least one actor, `Check` adds `INVARIANT EveryGoStatementStartsANamedActor` to the config it gives the checker.
 
 ### Running the checker
+
+`Check` selects the Everystate executable in this order:
+
+1. The executable `EVERYSTATE_BIN` names, if it is set.
+2. An `everystate` on `PATH`, if it is exactly the release `go2tla` is tested with (`0.4.14`). `Check` passes over another version on `PATH`, because an older one may miss a violation.
+3. `go2tla`'s own copy.
+
+The first check on a machine that needs `go2tla`'s own copy downloads it from Everystate's GitHub release (about 2 MB) into the user's cache directory: `~/.cache/go2tla` on Linux, `~/Library/Caches/go2tla` on macOS, or `%LocalAppData%\go2tla` on Windows. Later runs use that copy and need no network. `go get` and `go build` download nothing. `go2tla` honors `HTTPS_PROXY` and `NO_PROXY`, and compares the download with a checksum in its source before it unpacks or runs it. A download that does not match fails the test, also on a developer's machine. When `go2tla` downloads the checker, it prints one line, which `go test` shows with `-v` or when a test fails.
+
+Everystate publishes releases for Linux and macOS on `amd64` and `arm64`, and Windows on `amd64`. On any other platform, build Everystate and set `EVERYSTATE_BIN`.
+
+`go tool go2tla doctor` says which checker a check runs, its version, and where it came from. It fetches the copy if there is none. It fails only if there is no checker or it does not run, and prints a warning for another version in `EVERYSTATE_BIN`.
+
+Without a checker (no network on the first run, a cache directory that cannot be written, or a platform Everystate has no release for), `Verify` and `ExpectViolation` skip the test and say why and what to do. With `CI` or `GO2TLA_REQUIRE_EVERYSTATE` set, they fail instead. A CI job needs no install step, only access to `github.com` on its first run or a cached directory.
 
 `Check` runs `everystate -json -config GoFlow.cfg GoFlow.tla` in a new process for each call. A result of `ok` with no reachable states is an error, so an `Init` that nothing satisfies cannot pass. When the checker cannot load the model, the error gives the checker's message and the directory where the generated module is kept.
 

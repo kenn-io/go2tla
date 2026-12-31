@@ -2,9 +2,9 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"errors"
 	"flag"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
 const placeholderFailure = "invariant-init RuleNotWrittenYet violated"
@@ -160,7 +161,7 @@ func module(t *testing.T, fixture string) (dir, file string, test func(wantFailu
 	if testing.Short() {
 		t.Skip("builds a module")
 	}
-	requireChecker(t)
+	scenariotest.Checker(t)
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -390,15 +391,32 @@ func (s *S) f() {
 // A version manager's shim can print warnings on standard error before it
 // runs the checker. They are not the checker's version line.
 func TestDoctorReadsTheVersionPastWarnings(t *testing.T) {
-	real := requireChecker(t)
+	real := scenariotest.Checker(t)
 	shim := write(t, t.TempDir(), "everystate", "#!/bin/sh\necho 'shim WARN something is out of date' >&2\nexec "+real+" \"$@\"\n")
 	if err := os.Chmod(shim, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("EVERYSTATE_BIN", shim)
-	if out := command(t, "doctor"); !strings.HasPrefix(out, "everystate "+go2tla.Version+" at "+shim) {
+	if out := command(t, "doctor"); out != "everystate "+go2tla.Version+" at "+shim+" (EVERYSTATE_BIN)\n" {
 		t.Fatalf("doctor did not report the version: %s", out)
 	}
+	// Another version is the user's choice, and doctor warns of it.
+	old := write(t, t.TempDir(), "everystate", "#!/bin/sh\necho 'everystate 0.4.6 - a TLA+ model checker'\n")
+	if err := os.Chmod(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EVERYSTATE_BIN", old)
+	if out := command(t, "doctor"); !strings.HasPrefix(out, "everystate 0.4.6 at "+old) || !strings.Contains(out, "may miss a violation") {
+		t.Fatalf("doctor does not warn of another version: %s", out)
+	}
+	// It fails where the checker does not run, and where there is none.
+	for _, bin := range []string{write(t, t.TempDir(), "everystate", "not a program"), filepath.Join(t.TempDir(), "missing")} {
+		t.Setenv("EVERYSTATE_BIN", bin)
+		if err := run(t.Context(), []string{"doctor"}, io.Discard); err == nil {
+			t.Errorf("doctor passes with %s", bin)
+		}
+	}
+	t.Setenv("EVERYSTATE_BIN", shim)
 	var help bytes.Buffer
 	if err := run(t.Context(), []string{"doctor", "-h"}, &help); !errors.Is(err, flag.ErrHelp) || strings.Contains(help.String(), shim) {
 		t.Fatalf("doctor -h ran the check instead of printing help: %v\n%s", err, help.String())
@@ -425,21 +443,6 @@ func TestInitNamesCallersApart(t *testing.T) {
 	if test := s.files[s.test]; !strings.HasPrefix(test, "package cache_test\n") {
 		t.Errorf("starter declares the wrong package:\n%s", test[:40])
 	}
-}
-
-// requireChecker returns the checker these tests run, found the way the
-// package finds it. Without one it skips, or fails where CI is set.
-func requireChecker(t *testing.T) string {
-	t.Helper()
-	name := cmp.Or(os.Getenv("EVERYSTATE_BIN"), "everystate")
-	path, err := exec.LookPath(name)
-	if err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatal(err)
-		}
-		t.Skipf("%s is not installed; run mise install", name)
-	}
-	return path
 }
 
 func TestScanSkipsWhatTheGoToolSkips(t *testing.T) {
@@ -847,7 +850,7 @@ func flat(source string) string {
 // for every caller, or one each. Only the author decides. One each finds the
 // lost update.
 func TestInitTellsApartTwoLocksSpelledAlike(t *testing.T) {
-	requireChecker(t)
+	scenariotest.Checker(t)
 	dir := t.TempDir()
 	contract := write(t, dir, "Conns.tla", staleWrite)
 	write(t, dir, "Conns.cfg", "INIT GoInit\nNEXT GoNext\nINVARIANT NoLostUpdate\n")

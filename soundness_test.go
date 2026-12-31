@@ -1,19 +1,17 @@
 package go2tla_test
 
 import (
-	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
 const unlocked = "testdata/unlocked/unlocked.go"
@@ -333,7 +331,7 @@ NoStaleConnection == ~stale
 // A rule under PROPERTY that is a plain state predicate is checked in the
 // first state only. It must not stand in for an invariant.
 func TestPropertyWithoutATemporalOperatorIsRejected(t *testing.T) {
-	real := needChecker(t)
+	real := scenariotest.Checker(t)
 	const body = `EXTENDS Naturals
 VARIABLES loaded, loads
 vars == <<loaded, loads>>
@@ -503,7 +501,7 @@ func TestInspectOffersNoKeyForAConstant(t *testing.T) {
 // The PROPERTY probe must answer without building the contract's initial
 // states. With 64 million of them it took seconds before.
 func TestPropertyProbeIgnoresTheSizeOfInit(t *testing.T) {
-	needChecker(t)
+	scenariotest.Checker(t)
 	const body = `EXTENDS Integers
 VARIABLES loaded, loads, a, b, c
 vars == <<loaded, loads, a, b, c>>
@@ -520,26 +518,4 @@ AtMostOneLoad == loads <= 1
 	if err := go2tla.Check(ctx, model, path); err == nil || !strings.Contains(err.Error(), "PROPERTY AtMostOneLoad is a state predicate") {
 		t.Fatalf("want the state predicate rejected quickly, got %v", err)
 	}
-}
-
-// needChecker returns the checker for a test that calls Check and reads its
-// error. Without one it skips, as Verify does, or fails where CI or
-// GO2TLA_REQUIRE_EVERYSTATE is set.
-func needChecker(t *testing.T) string {
-	t.Helper()
-	path, err := exec.LookPath(cmp.Or(os.Getenv("EVERYSTATE_BIN"), "everystate"))
-	if err == nil {
-		// The same test Check uses: a version manager's shim with no
-		// version chosen is found on PATH but prints no version.
-		if help, _ := exec.CommandContext(t.Context(), path, "-help").Output(); !bytes.HasPrefix(help, []byte("everystate ")) {
-			err = fmt.Errorf("%s is not a working checker", path)
-		}
-	}
-	if err != nil {
-		if os.Getenv("CI") != "" || os.Getenv("GO2TLA_REQUIRE_EVERYSTATE") != "" {
-			t.Fatal(err)
-		}
-		t.Skipf("everystate is not installed (%v); run mise install", err)
-	}
-	return path
 }

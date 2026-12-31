@@ -1,12 +1,12 @@
 package forge_test
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
-	"os"
 	"os/exec"
 	"testing"
+
+	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
 // The traces under review-draft/traces were recorded in a browser. This test
@@ -14,14 +14,7 @@ import (
 // states each result: Forge closed the Request changes form on a refresh in
 // the first two, at the line given here, and kept it open in the last two.
 func TestReviewDraftRecordedTraces(t *testing.T) {
-	name := cmp.Or(os.Getenv("EVERYSTATE_BIN"), "everystate")
-	bin, err := exec.LookPath(name)
-	if err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatal(err)
-		}
-		t.Skipf("%s is not installed; run mise install", name)
-	}
+	checker := scenariotest.Checker(t)
 	for _, tc := range []struct {
 		trace, status string
 		exit, line    int
@@ -32,7 +25,7 @@ func TestReviewDraftRecordedTraces(t *testing.T) {
 		{"ci-keyed", "conforms", 0, 0},
 	} {
 		t.Run(tc.trace, func(t *testing.T) {
-			out, err := exec.CommandContext(t.Context(), bin, "conform", "-json",
+			out, err := exec.CommandContext(t.Context(), checker, "conform", "-json",
 				"-trace", "review-draft/traces/"+tc.trace+".jsonl", "review-draft/ReviewDraft.tla").Output()
 			exit := 0
 			if failed := (*exec.ExitError)(nil); errors.As(err, &failed) {

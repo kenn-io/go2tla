@@ -1,17 +1,16 @@
 # <img src="docs/images/logo.svg" width="36" alt=""> go2tla
 
-The Go package `go.kenn.io/go2tla` turns a selected function's control flow into TLA+ and checks it from an ordinary Go test. With a `Model`, you name the concurrent callers, describe what the shared operations do, and state the rule they must obey. Declare a `sync.Mutex`, `sync.RWMutex` or `sync.Once` in `Model.Sync` and the generator supplies its meaning. The generator reads the order of branches, calls, and returns from Go. [Everystate](https://github.com/mattzcarey/everystate), the external checker, explores the resulting model.
+The Go package `go.kenn.io/go2tla` turns a selected function's control flow into TLA+ and checks it from an ordinary Go test. With a `Model`, you name the concurrent callers, describe what the shared operations do, and state the rule they must obey. Declare a `sync.Mutex`, `sync.RWMutex` or `sync.Once` in `Model.Sync` and the generator supplies its meaning. The generator reads the order of branches, calls, and returns from Go. `go2tla` fetches [Everystate](https://github.com/mattzcarey/everystate) to explore the resulting model.
 
 New to `go2tla` or model checking? Start with the [Introduction](docs/introduction.md).
 
-![How go2tla works. You write the setup, the callers and the rules in Go. It tries every order the callers can run in, and reports a pass or the steps that broke a rule. To use it, add the package, install the Everystate checker, write a Scenario, break the code on purpose to prove the check works, and run go test in CI.](docs/images/how-it-works.svg)
+![How go2tla works. You write the setup, the callers and the rules in Go. It tries every order the callers can run in, and reports a pass or the steps that broke a rule. To use it, add the package, write a Scenario, break the code on purpose to prove the check works, and run go test in CI.](docs/images/how-it-works.svg)
 
 ## Try it
 
-With Go 1.27.5 or later and [mise](https://mise.jdx.dev/) installed, run the standalone fixture from the root of this checkout. `mise install` puts the pinned checker on `PATH`.
+With Go 1.27.5 or later, run the standalone fixture from the root of this checkout. The first check [fetches the checker](docs/reference.md#running-the-checker).
 
 ```sh
-mise install
 go test -count=1 -v -run '^TestQueuedWorker$' .
 ```
 
@@ -102,9 +101,9 @@ func TestMerge(t *testing.T) {
 
 - [Introduction](docs/introduction.md). What `go2tla` solves, why regular tests and `-race` miss logic races, a runnable example, and what a passing check does and does not prove.
 - [Add a check to a repository you already have](docs/adopting.md). Find a function, write the starter files, state the rule, add a control, and run it from a hook and CI.
-- [Write your first check](docs/getting-started.md). Install the dependency, read a failure, and add the test helper and optional `golangci-lint` plugin to your project.
+- [Write your first check](docs/getting-started.md). Run a check, read a failure, and add the test helper and optional `golangci-lint` plugin to your project.
 - [Follow a merge through Forge](docs/forge-walkthrough.md). See how an admission callback, a lock, and a provider call become TLA+ transitions, and which assumptions the Go code leaves to you.
-- [Look up a binding or supported Go construct](docs/reference.md). It also covers the `go2tla` command and what happens when the checker is not installed.
+- [Look up a binding or supported Go construct](docs/reference.md). It also covers the `go2tla` command and how `go2tla` finds or fetches the checker.
 - [Replay a frontend bug](docs/frontend-trace-checking.md). Compare what Chromium observed on a background refresh with a hand-written rule for Forge's **Request changes** form.
 
 ## License

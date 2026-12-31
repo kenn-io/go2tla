@@ -154,7 +154,7 @@ func TestSplitBrainWithoutRecheck(t *testing.T) {
 }
 ```
 
-Because `read` lives in `election.go` and `claimAnyway` lives in `election_test.go`, steps 2 through 5 in the trace point at `election.go` and steps 6 through 9 point at `election_test.go`. To see both pass and fail in your terminal, run `mise install` from the root of this repo and run the package tests:
+Because `read` lives in `election.go` and `claimAnyway` lives in `election_test.go`, steps 2 through 5 in the trace point at `election.go` and steps 6 through 9 point at `election_test.go`. The first check [fetches Everystate](reference.md#running-the-checker). To see both pass and fail in your terminal, run the package tests from the root of this repo:
 
 ```sh
 go test -count=1 -v ./examples/leaderelection
@@ -235,7 +235,7 @@ If a function is too large or too tangled for a `Scenario`, there's a lower-leve
 
 ## Where to go next
 
-- **[Write your first check](getting-started.md):** install Everystate, walk through a counterexample trace, and set up the optional `golangci-lint` plugin.
+- **[Write your first check](getting-started.md):** run a check, walk through a counterexample trace, and set up the optional `golangci-lint` plugin.
 - **[Add a check to a repository you already have](adopting.md):** run `go2tla scan`, `inspect`, and `init` to find lock-taking functions, generate starter files, and wire checks into pre-commit hooks and CI.
 - **[When a scenario refuses a function](refusals.md):** read refusal messages and see how to handle calls the checker won't follow.
 - **[API and supported Go syntax](reference.md):** look up every option for `Scenario`, sync types, and what a passing check does not prove.

@@ -10,7 +10,6 @@ Two requests miss a signing key for the same issuer during one cooldown. In [ref
 ## Run it
 
 ```sh
-mise install
 go test -count=1 -v ./examples/jwks
 ```
 

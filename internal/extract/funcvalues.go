@@ -171,7 +171,7 @@ func (l *lowerer) methodValue(x *ast.SelectorExpr, sel *types.Selection) string 
 		return nilFunc
 	}
 	// Go keeps a nil pointer in the value; the method may never read it.
-	return funcValue(l.functionCandidate(x, fn).name, []string{l.expr(x.X)})
+	return funcValue(l.functionCandidate(x, fn).name, []string{l.numeric(x.X)})
 }
 
 // literalValue reads a function literal used as a value: its name, and

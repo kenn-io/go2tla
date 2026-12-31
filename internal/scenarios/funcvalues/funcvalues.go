@@ -327,3 +327,15 @@ func (s *store) declaredPair() {
 	count()
 	release()
 }
+
+type size int64
+
+func (n size) large() bool { return n > 1<<30 }
+
+// largeMethod keeps a method value made on an integer past 32 bits.
+func (s *store) largeMethod() {
+	n := size(1 << 32)
+	check := n.large
+	n = 1
+	s.ok = check() && !n.large()
+}

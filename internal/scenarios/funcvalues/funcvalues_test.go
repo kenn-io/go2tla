@@ -185,3 +185,14 @@ func TestAStubOfAMethodAndAnInterfaceCall(t *testing.T) {
 	scenariotest.PanicWithPrefix(t, stubbed((*store).addDirect, "Any", func(s *store) bool { return true }), "",
 		"panic: assignment to entry in nil map")
 }
+
+// A method value holds the integer past 32 bits it was made on.
+func TestAMethodValueOnALargeInteger(t *testing.T) {
+	s := fresh()
+	s.largeMethod()
+	if !s.ok {
+		t.Fatal("Go calls 1<<32 small")
+	}
+	scenariotest.Verify(t, fresh, (*store).largeMethod, "OK", isOK)
+	scenariotest.Breaks(t, fresh, (*store).largeMethod, "NotOK", func(s *store) bool { return !go2tla.Done("a") || !s.ok })
+}

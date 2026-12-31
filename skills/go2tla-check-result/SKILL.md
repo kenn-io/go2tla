@@ -1,6 +1,6 @@
 ---
 name: go2tla-check-result
-description: Act on the output of a go2tla model check. Use when a `TestGo2tla...` test or a test that calls `go2tla.Verify` or `ExpectViolation` fails, skips or stops, or when output says "violated after N steps", "deadlock after", "the scenario cannot be read", "Nothing was proven" or "everystate is not installed".
+description: Act on the output of a go2tla model check. Use when a `TestGo2tla...` test or a test that calls `go2tla.Verify` or `ExpectViolation` fails, skips or stops, or when output says "violated after N steps", "deadlock after", "the scenario cannot be read", "Nothing was proven" or "go2tla has no Everystate checker to run".
 ---
 
 # Act on a go2tla result
@@ -15,7 +15,7 @@ Only a finished search says anything about the code. Sort the output first:
 | `expected X to fail` | A control did not fail as it must | [Control](#control) |
 | `the scenario cannot be read` | A refusal. Nothing ran | [Refusal](#refusal) |
 | `Nothing was proven` | The search stopped early | [Unfinished](#unfinished) |
-| `--- SKIP`, `everystate is not installed` | No checker. Nothing ran | [Checker](#checker) |
+| `--- SKIP`, `go2tla has no Everystate checker to run` | No checker. Nothing ran | [Checker](#checker) |
 
 The rule, the control and the code under test are the evidence. Keep all three as strong as you found them. If the only way you see to a pass is to loosen a rule, delete a control, or stub the function whose order is being checked, stop and tell the user what the check says.
 
@@ -74,10 +74,14 @@ go list -m -f '{{.Dir}}' go.kenn.io/go2tla
 go tool go2tla doctor
 ```
 
-It prints the version to pin and how to install it, and it fails on a wrong version too. Do that and run the test again. A package that skipped its checks still ends in `ok`, so read `-v` output for `--- SKIP`, or make a missing checker fail:
+go2tla fetches the checker on the first check, from github.com into the user's cache directory. The message says what stopped it: no network, a directory it cannot write, or a platform without a release. `doctor` tries again and says which checker a check runs. Remove the cause, or set `EVERYSTATE_BIN` to an Everystate the user has, and run the test again. A sandbox without network needs one run outside it first.
+
+`the checksum does not match` is a failure, not a missing checker. Something changed the file on its way. Tell the user, and do not set `EVERYSTATE_BIN` to get past it.
+
+A package that skipped its checks still ends in `ok`, so read `-v` output for `--- SKIP`, or make a missing checker fail:
 
 ```sh
 GO2TLA_REQUIRE_EVERYSTATE=1 go test -count=1 -run '^TestGo2tla' ./shop
 ```
 
-If you cannot install it, report the check as not run.
+If there is still no checker, report the check as not run.

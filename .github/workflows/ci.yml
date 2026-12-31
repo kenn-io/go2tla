@@ -78,10 +78,15 @@ jobs:
       - name: Vet the ordering experiment
         run: go -C experiments/ordering vet ./...
 
-      # Fails when the installed checker is not the release that
-      # go2tla.Version names, so the mise pin and the package agree.
+      # The checker of mise.toml is the one go2tla runs only if the two name the
+      # same release.
       - name: Check the checker version
-        run: go run ./cmd/go2tla doctor
+        run: go run ./cmd/go2tla doctor | tee /dev/stderr | grep -F '(PATH)'
+
+      # Fetches each file of the release and compares it with the checksum in
+      # internal/everystate/release.go, and the version with mise.toml.
+      - name: Check the checker's checksums
+        run: kit-retry 3 5 go run ./internal/everystate/pin
 
       # Forge is a public repository, so the fetch needs no credential. The
       # examples read its source as text and never build or run it. The fetch
@@ -111,3 +116,40 @@ jobs:
             echo "::error::The tests above skipped. In CI every test must run."
             exit 1
           fi
+
+  # A user has Go and no checker. The first check fetches one.
+  own-checker:
+    name: Fetch the checker (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Go alone
+        uses: jdx/mise-action@v5.2.7
+        with:
+          cache: true
+          install: true
+          install_args: go
+
+      - name: Fetch the checker and run it
+        run: |
+          if command -v everystate; then
+            echo "::error::This job has to run without a checker on PATH."
+            exit 1
+          fi
+          go run ./cmd/go2tla doctor | tee "$RUNNER_TEMP/doctor.log"
+          grep -F "fetching the Everystate" "$RUNNER_TEMP/doctor.log"
+          grep -F "go2tla's own copy" "$RUNNER_TEMP/doctor.log"
+
+      # With CI set, an example fails where it has no checker.
+      - name: Run a check with it
+        run: go test -count=1 -v ./internal/everystate ./examples/semaphore

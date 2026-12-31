@@ -267,8 +267,8 @@ func TestMissingCheckerSkipsLocallyAndFailsInCI(t *testing.T) {
 	t.Setenv("CI", "")
 	t.Setenv("GO2TLA_REQUIRE_EVERYSTATE", "")
 
-	if err := go2tla.Check(t.Context(), model, contract); !errors.Is(err, go2tla.ErrNoChecker) || !strings.Contains(err.Error(), "mise install") {
-		t.Fatalf("want ErrNoChecker with the install step, got %v", err)
+	if err := go2tla.Check(t.Context(), model, contract); !errors.Is(err, go2tla.ErrNoChecker) || !strings.Contains(err.Error(), "unset it to have go2tla fetch") {
+		t.Fatalf("want ErrNoChecker with what to do, got %v", err)
 	}
 	helpers := map[string]func(testing.TB){
 		"Verify":          func(tb testing.TB) { go2tla.Verify(tb, model, contract) },

@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"go.kenn.io/go2tla/internal/everystate"
 	"go.kenn.io/go2tla/internal/telemetry"
 	"go.kenn.io/go2tla/internal/tla"
 )
@@ -118,14 +119,11 @@ func stateProperties(ctx context.Context, bin, root string, properties []string)
 	return found, nil
 }
 
-// checker finds the Everystate executable. EVERYSTATE_BIN overrides PATH.
-func checker() (string, error) {
-	bin := cmp.Or(os.Getenv("EVERYSTATE_BIN"), "everystate")
-	path, err := exec.LookPath(bin)
-	if err != nil {
-		return "", fmt.Errorf("%w (%v): add `\"github:mattzcarey/everystate\" = %q` under [tools] in mise.toml and run `mise install`, or set EVERYSTATE_BIN", ErrNoChecker, err, Version)
-	}
-	return path, nil
+// checker gives the path of the Everystate executable, and fetches one where
+// the machine has none. It says so on standard error.
+func checker(ctx context.Context) (string, error) {
+	found, err := everystate.Find(ctx, os.Stderr)
+	return found.Path, err
 }
 
 // verdict is what the checker said about one search.
@@ -178,7 +176,7 @@ func runSearch(ctx context.Context, root, cfg string, properties []string, contr
 	var report verdict
 	// Look for the checker last, so a wrong model, contract or config is
 	// reported on a machine that cannot run the check.
-	bin, err := checker()
+	bin, err := checker(ctx)
 	if err != nil {
 		return report, err
 	}
