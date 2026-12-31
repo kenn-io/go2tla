@@ -98,8 +98,8 @@ func (p *program) Slots(_ string, pc int) []extract.Slot {
 func (p *program) RanAt(string, int) token.Position      { return token.Position{} }
 func (p *program) Uses(string, int, string) (bool, bool) { return false, false }
 func (p *program) Variable(name string) string           { return name }
-func (p *program) WaitsFor(string, int) (string, string, []string, bool) {
-	return "", deskID, []string{"rw", "r"}, p.waits
+func (p *program) WaitsFor(string, int) (extract.LockPlace, bool) {
+	return extract.LockPlace{Object: deskID, Fields: []string{"rw", "r"}}, p.waits
 }
 
 func (p *program) Object(id string) (extract.Object, bool) {

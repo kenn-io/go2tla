@@ -32,7 +32,7 @@ func (l *lowerer) mutex(call *ast.CallExpr, method string, receiver ast.Expr, em
 		if setup {
 			// Setup takes the lock in one step or halts.
 			free += ` /\ ` + readers + " = 0"
-			owner = `"Setup"`
+			owner = quote(SetupOwner)
 		}
 		if rw && !setup {
 			first, second := *stop, *stop

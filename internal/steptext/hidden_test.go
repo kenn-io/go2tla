@@ -106,20 +106,16 @@ func (r *Reader) with(text map[string]string, roots map[string]*node) map[string
 // counts what they leave out.
 func (r *Reader) Changes(before, after map[string]string) []string {
 	was, is := r.state(before), r.state(after)
-	lines, left := r.changes("", "A", nil, was, is, func(actor, value string) bool { return r.takes(was, is, actor)[value] })
+	lines, left := r.changes("", "A", nil, was, is, func(string, extract.Slot, *node) bool { return false })
 	return append(lines, left.text()...)
 }
 
-// kept says how the text treats a slot of the model's own, by its path: it may
-// count the slot alone, or show the value unless a variable or an object gets
-// it in the same step.
-func (r *Reader) kept(path string) (slot extract.Slot, counted, shown bool) {
-	for _, slot := range r.calls("A", 2) {
-		if path == "goLocals A "+slot.Key && slot.Var == "" && slot.Defers == "" {
-			return slot, slot.From == "" && !slot.Returns, slot.From != "" || slot.Returns
-		}
-	}
-	return slot, false, false
+// counts reports a slot of the model's own, by its path, of which the text says
+// only that there is one.
+func (r *Reader) counts(path string) bool {
+	return slices.ContainsFunc(r.calls("A", 2), func(slot extract.Slot) bool {
+		return path == "goLocals A "+slot.Key && slot.Var == "" && slot.Defers == "" && slot.From == "" && !slot.Returns
+	})
 }
 
 // changed names the objects and the variables a step changed.
@@ -153,7 +149,7 @@ func (r *Reader) hidden(before, after map[string]string, text func(before, after
 			return
 		}
 		top := path
-		slot, counted, shown := r.kept(top)
+		counted := r.counts(top)
 		var walk func(path string, was, is *node, put func(*node))
 		walk = func(path string, was, is *node, put func(*node)) {
 			if was != nil && same(was, is) || counted && path != top {
@@ -166,16 +162,6 @@ func (r *Reader) hidden(before, after map[string]string, text func(before, after
 				if counted && how != "undone" {
 					put(is)
 					return
-				}
-				if shown {
-					// Such a value is counted, and has no line, where a
-					// variable or an object gets it too.
-					state := r.state(changed)
-					locals, _ := state.locals.at("A")
-					if now, ok := find(locals, slot); ok && r.takes(r.state(before), state, "A")[now.canon()] {
-						put(is)
-						return
-					}
 				}
 				if text(before, changed) == want {
 					missed = append(missed, path+" "+how+" "+is.text+" -> "+n.text)

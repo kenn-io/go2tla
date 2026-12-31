@@ -32,7 +32,7 @@ type Program interface {
 	StopAt(actor string, pc int) (extract.Stop, bool)
 	RanAt(actor string, pc int) token.Position
 	Uses(actor string, pc int, key string) (reads, sets bool)
-	WaitsFor(actor string, pc int) (slot, object string, fields []string, ok bool)
+	WaitsFor(actor string, pc int) (extract.LockPlace, bool)
 	Variable(name string) string
 }
 
@@ -46,10 +46,7 @@ type Reader struct {
 	// paths has the instructions each step ran, where the checker told them.
 	paths map[int][]ran
 	// ran names the caller whose step led to each state, where it is one.
-	ran []string
-	// last has the last step in which a value got to a variable of a caller or
-	// to an object. It is worked out once a step needs it.
-	last map[taking]int
+	ran  []string
 	left leftOut
 }
 
@@ -102,7 +99,7 @@ func (r *Reader) Step(n int, line string) string {
 	if n == 0 {
 		return line
 	}
-	lines, left := r.changes(line, r.by(n), r.paths[n], r.states[n-1], r.states[n], func(actor, value string) bool { return r.gets(n, actor, value) })
+	lines, left := r.changes(line, r.by(n), r.paths[n], r.states[n-1], r.states[n], func(actor string, slot extract.Slot, value *node) bool { return r.handsOver(n, actor, slot, value) })
 	r.left.passing += left.passing
 	r.left.working += left.working
 	if len(r.paths[n]) == 0 && (r.by(n) != "" || r.starts(n)) {
@@ -142,7 +139,7 @@ func moved(actor, by string, was, is state) bool {
 // changes lists what differs between two states. header is the step's own line
 // and by the caller that took it, with the path it went. gets reports a value that a caller gives to a
 // variable or an object in this step or a later one.
-func (r *Reader) changes(header, by string, path []ran, was, is state, gets func(actor, value string) bool) ([]string, leftOut) {
+func (r *Reader) changes(header, by string, path []ran, was, is state, gets func(actor string, slot extract.Slot, value *node) bool) ([]string, leftOut) {
 	s := r.step(was, is)
 	s.gets, s.header, s.by, s.path = gets, header, by, path
 	s.heap()
@@ -250,6 +247,10 @@ func (r *Reader) Holder(actor string) string {
 	switch stop, _ := r.p.StopAt(holder, pc); {
 	case holder == "":
 		return ""
+	case holder == extract.SetupOwner:
+		// A caller may have that name too, and the state does not tell the two
+		// apart.
+		return ", held by " + holder
 	case holder == actor:
 		return ", which " + actor + " itself holds"
 	case stop.Part == 2 && asks && first == lock:
@@ -264,22 +265,40 @@ func (r *Reader) Holder(actor string) string {
 // that has to change first: the name of who has it, or the count of readers.
 // For a mutex the two are one.
 func (r *Reader) awaits(in state, actor string) (lock, part *node, ok bool) {
-	_, _, fields, ok := r.p.WaitsFor(actor, in.pc(actor))
+	at, ok := r.p.WaitsFor(actor, in.pc(actor))
 	if !ok {
 		return nil, nil, false
 	}
-	part, ok = in.object(r.lockedObject(in, actor))
+	if at.Local {
+		part, ok = r.slotOf(in, actor, at.Slot)
+	} else {
+		part, ok = in.object(r.lockedObject(in, actor))
+	}
 	lock = part
-	for _, field := range fields {
+	for _, field := range at.Fields {
 		if ok {
 			lock = part
 			part, ok = part.at(field)
 		}
 	}
+	if !ok {
+		return nil, nil, false
+	}
 	if _, rw := lock.fields("w", "r"); !rw {
 		lock = part
 	}
-	return lock, part, ok
+	return lock, part, true
+}
+
+// slotOf reads the slot of a caller that has a key.
+func (r *Reader) slotOf(in state, actor, key string) (*node, bool) {
+	locals, _ := in.locals.at(actor)
+	for _, slot := range r.calls(actor, in.pc(actor)) {
+		if slot.Key == key {
+			return find(locals, slot)
+		}
+	}
+	return nil, false
 }
 
 // touched reports an object that a step made or changed. Where there is no
@@ -463,7 +482,7 @@ type step struct {
 	// parts holds the lines, and part is where say puts one.
 	parts [parts][]string
 	part  int
-	gets  func(actor, value string) bool
+	gets  func(actor string, slot extract.Slot, value *node) bool
 	left  leftOut
 	// header is the step's own line, and by the caller that took the step,
 	// where it is one.
@@ -505,28 +524,24 @@ func (r *Reader) step(was, is state) *step {
 
 func (s *step) say(format string, args ...any) {
 	line := fmt.Sprintf(format, args...)
+	s.parts[s.part] = append(s.parts[s.part], line+s.where(line))
+}
+
+// sayOf is say for a line that shows a value of a Go type.
+func (s *step) sayOf(t types.Type, format string, args ...any) {
 	if s.on != nil {
-		if at := s.place(s.lastChange(*s.on)); at != "" && !names(line, at) {
-			line += "  (" + at + ")"
-		}
+		on := *s.on
+		on.typ = t
+		s.follow(on, func() { s.say(format, args...) })
+		return
 	}
-	s.parts[s.part] = append(s.parts[s.part], line)
+	s.say(format, args...)
 }
 
 // names reports a line that has a place in it already.
 func names(line, place string) bool {
 	_, after, found := strings.Cut(line, place)
 	return found && (after == "" || after[0] < '0' || after[0] > '9')
-}
-
-// place names the line of an instruction. The step starts at the place of its
-// header, which needs no second mention.
-func (s *step) place(at token.Position) string {
-	line := ":" + strconv.Itoa(at.Line)
-	if !at.IsValid() || strings.Contains(s.header, at.Filename+line+":") {
-		return ""
-	}
-	return near(at.Filename) + line
 }
 
 // near shortens the path of a file outside the package, as one of a library
@@ -570,7 +585,7 @@ func (s *step) add(path string, t types.Type, was, is *node) {
 	}
 	moved := s.moved(t, was, is)
 	before, after := s.pair(t, was, is, moved != "")
-	s.say("%s: %s -> %s%s", path, before, after, moved)
+	s.sayOf(t, "%s: %s -> %s%s", path, before, after, moved)
 }
 
 // locked reports a struct with a lock that changed, which has a line of its own.
@@ -706,7 +721,7 @@ func (s *step) heap() {
 			// Left out as in the text of a struct.
 		case !old:
 			s.part = made
-			s.makes(id, o, is)
+			s.makes(id, is)
 			s.part = shared
 		default:
 			s.follow(s.ofObject(id), func() { s.change(id, o, was, is) })
@@ -732,27 +747,11 @@ func (r *Reader) zeroField(id string, n *node) bool {
 	return o.Kind == extract.StructObject && zero(n, o.Type)
 }
 
-// makes says that the step made an object, and where. A variable has the line
-// that gave it its value, which its declaration need not.
-func (s *step) makes(id string, o extract.Object, is *node) {
+// makes says that the step made an object.
+func (s *step) makes(id string, is *node) {
 	f := s.ofObject(id)
-	if o.Kind != extract.CellObject {
-		f = followed{at: s.made(id)}
-	}
+	f.whole = id
 	s.follow(f, func() { s.say("new %s", s.whole(id, is)) })
-}
-
-// made gives the place that made an object, unless its name has it.
-func (s *step) made(id string) token.Position {
-	if strings.Contains(s.names[id], "@") {
-		return token.Position{}
-	}
-	for _, in := range s.path {
-		if _, there := in.heap.at(id); there {
-			return s.p.RanAt(in.actor, in.pc)
-		}
-	}
-	return token.Position{}
 }
 
 // change says what differs in one object.
@@ -860,7 +859,7 @@ func (s *step) changeMap(id string, t types.Type, was, is *node) bool {
 			if j := slices.Index(oldKeys, key); j >= 0 {
 				s.add(at(key), m.Elem(), old[j], items[i])
 			} else {
-				s.say("%s = %s", at(key), s.after().value(items[i], m.Elem()))
+				s.sayOf(m.Elem(), "%s = %s", at(key), s.after().value(items[i], m.Elem()))
 			}
 		})
 	}
@@ -977,12 +976,18 @@ func (s *step) locals() {
 				readable[slot.Key] = slot.Live
 			}
 		}
+		// A call the step entered is another one than any that stood there
+		// before, as in the next turn of a loop.
+		alive := func(slot extract.Slot) bool { return live[slot.Frame] && s.entered(actor, slot) < 0 }
 		if to == 1 && s.p.Caller(actor) {
 			continue
 		}
 		slots := s.calls(actor, to)
 		for i, slot := range slots {
-			if !live[slot.Frame] && (i == 0 || slots[i-1].Frame != slot.Frame) {
+			if live[slot.Frame] && !alive(slot) && (i == 0 || slots[i-1].Frame != slot.Frame) {
+				s.follow(followed{at: slot.At}, func() { s.say("%s returns from %s", actor, slot.Func) })
+			}
+			if !alive(slot) && (i == 0 || slots[i-1].Frame != slot.Frame) {
 				s.follow(followed{at: slot.At}, func() { s.enter(actor, is, slots[i:]) })
 			}
 			now, ok := find(is, slot)
@@ -990,20 +995,20 @@ func (s *step) locals() {
 				s.say("%s's locals: %s -> %s", actor, text(was), s.raw(is.text, 0))
 				break
 			}
-			old := s.earlier(slot, live[slot.Frame], was)
+			old := s.earlier(slot, alive(slot), was)
 			given := s.variable(actor, slot, old)
 			_, certain := s.passed(slot, now)
 			switch {
-			case !live[slot.Frame] && slot.Given && slot.Var != "":
+			case !alive(slot) && slot.Given && slot.Var != "":
 				// The line of the call has the value, or the name alone. Then
 				// what the parameter holds now has a line of its own.
 				if !certain && !slot.Place {
-					s.follow(given, func() { s.say("%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after())) })
+					s.follow(given, func() { s.sayOf(slot.Type, "%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after())) })
 				}
 				continue
-			case slot.Part != "" && certain && s.arms(slot, slots, live[slot.Frame], was, is):
+			case slot.Part != "" && certain && s.arms(slot, slots, alive(slot), was, is):
 				continue
-			case same(old, now) && slot.Var != "" && !slot.Shared && !slot.Beside && !readable[slot.Key] && !noError(slot.Type, now):
+			case same(old, now) && slot.Var != "" && !slot.Shared && !slot.Beside && !(readable[slot.Key] && alive(slot)) && !noNews(slot.Type, now):
 				// No code could read the variable before the step.
 				if at, ok := s.givenAgain(actor, slot, old); ok {
 					s.follow(followed{at: at}, func() { s.say("%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after())) })
@@ -1015,15 +1020,16 @@ func (s *step) locals() {
 	}
 }
 
-// noError reports a nil error, which is what a reader takes for granted.
-func noError(t types.Type, n *node) bool {
-	return t != nil && types.Identical(t, types.Universe.Lookup("error").Type()) && zero(n, t)
+// noNews reports a zero that a reader takes for granted: a nil error, or a lock
+// that nobody has yet.
+func noNews(t types.Type, n *node) bool {
+	return t != nil && (types.Identical(t, types.Universe.Lookup("error").Type()) && zero(n, t) || strings.HasPrefix(typeName(t), "sync."))
 }
 
 // earlier gives what a slot held before the step. A call that is new started
 // with zero values.
 func (s *step) earlier(slot extract.Slot, live bool, was *node) *node {
-	if live || slot.Index == 0 {
+	if live || slot.Index == 0 && len(s.path) == 0 {
 		if n, ok := find(was, slot); ok {
 			return n
 		}
@@ -1094,11 +1100,11 @@ func (s *step) kept(armed extract.Slot, slots []extract.Slot, locals *node) stri
 			continue
 		}
 		if v, ok := find(locals, slot); ok {
-			part := slot.Part
+			// What a slot keeps for the call may have no value to give, as the
+			// address of a field.
 			if value, ok := s.passed(slot, v); ok {
-				part += " = " + value
+				parts = append(parts, slot.Part+" = "+value)
 			}
-			parts = append(parts, part)
 		}
 	}
 	if len(parts) == 0 {
@@ -1152,7 +1158,7 @@ func (s *step) keeps(actor string, slot extract.Slot, is *node) {
 	switch {
 	case !slot.Returns && slot.From == "":
 		s.left.working++
-	case s.gets(actor, is.canon()):
+	case s.gets(actor, slot, is):
 		s.left.passing++
 	case slot.Returns:
 		s.say("%s is about to return %s from %s", actor, s.after().value(is, slot.Type), slot.Func)
@@ -1176,7 +1182,7 @@ func (s *step) arrays() {
 			all = all && capacity(parts) == ""
 		}
 		if !all {
-			s.follow(followed{at: s.made(id)}, func() { s.say("new %s", s.whole(id, is)) })
+			s.makes(id, is)
 		}
 	}
 	s.part = shared
@@ -1193,7 +1199,7 @@ func (s *step) arrays() {
 			s.into(`"e"`, func() {
 				s.into(strconv.Itoa(e.index+1), func() {
 					if e.was == nil {
-						s.say("%s = %s", path, s.after().value(e.is, e.typ))
+						s.sayOf(e.typ, "%s = %s", path, s.after().value(e.is, e.typ))
 						return
 					}
 					s.add(path, e.typ, e.was, e.is)

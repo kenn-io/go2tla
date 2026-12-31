@@ -28,7 +28,7 @@ Ann  desk.go:37:1  starts
 Ann  desk.go:16:2  s.mu.Lock
           Desk.front.books: 0 -> 1  (desk.go:18)
           Desk.front.mu: unlocked -> locked by Ann
-          Ann defers s.mu.Unlock() with s  (desk.go:17)
+          Ann defers s.mu.Unlock()  (desk.go:17)
 `},
 		"two maps": {(*Desk).Count, func(d *Desk) bool { return d.byRow[7] == 0 }, `
 Ann  desk.go:39:1  starts

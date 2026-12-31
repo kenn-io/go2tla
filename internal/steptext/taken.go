@@ -1,66 +1,83 @@
 package steptext
 
-import (
-	"slices"
-	"strconv"
-	"strings"
+import "go.kenn.io/go2tla/internal/extract"
 
-	"go.kenn.io/go2tla/internal/tla"
-)
-
-// taking is a value, as canon writes it, that gets to a variable of a caller or
-// to an object in the caller's step.
-type taking struct{ actor, value string }
-
-// gets reports a value that a caller's variables or an object get in a step,
-// or in a later one of the caller's own. Values are compared as they are
-// written, so a value that comes by twice counts as the one.
-func (r *Reader) gets(step int, actor, value string) bool {
-	if r.last == nil {
-		r.last = map[taking]int{}
-		for i := 1; i < len(r.states); i++ {
-			was, is := r.states[i-1], r.states[i]
-			for _, key := range is.pcs.keys {
-				who, _ := tla.Unquote(key)
-				if !moved(who, r.by(i), was, is) {
-					continue
+// handsOver reports that a value a slot of the model's own has after a step goes
+// on, as it is, to a variable of the caller or to an object. The path says so:
+// the instruction that reads the slot leaves the same value there, or in another
+// slot of the model, which is then followed on. A value that is only used, as in
+// a sum, goes nowhere, and neither does one that no step of the trace reads.
+func (r *Reader) handsOver(step int, actor string, slot extract.Slot, value *node) bool {
+	for i := step + 1; i < len(r.states); i++ {
+		heap := map[string]*node{}
+		for j, in := range r.paths[i] {
+			before := func(id string) *node {
+				if n, ok := heap[id]; ok {
+					return n
 				}
-				for taken := range r.takes(was, is, who) {
-					r.last[taking{who, taken}] = i
+				n, _ := r.states[i-1].heap.entry(id)
+				return n
+			}
+			if in.actor != actor {
+				r.keep(heap, in)
+				continue
+			}
+			reads, sets := r.p.Uses(actor, in.pc, slot.Key)
+			if !reads {
+				if sets {
+					return false
+				}
+				r.keep(heap, in)
+				continue
+			}
+			for k, id := range in.heap.keys {
+				if gained(before(id), in.heap.items[k], value) {
+					return true
 				}
 			}
+			next := r.states[i].pc(actor)
+			if j+1 < len(r.paths[i]) && r.paths[i][j+1].actor == actor {
+				next = r.paths[i][j+1].pc
+			}
+			on, found := extract.Slot{}, false
+			for _, to := range r.calls(actor, next) {
+				for _, told := range in.locals {
+					if v, ok := told.of(to); ok && v != nil && to.Key != slot.Key && same(v, value) {
+						if to.Var != "" && !to.Shared {
+							return true
+						}
+						if to.Returns || to.From != "" {
+							on, found = to, true
+						}
+					}
+				}
+			}
+			if !found {
+				return false
+			}
+			slot = on
+			r.keep(heap, in)
 		}
 	}
-	return r.last[taking{actor, value}] >= step
+	return false
 }
 
-// takes lists the values that a step put in an object or in a variable of a
-// caller, with every part of them.
-func (r *Reader) takes(was, is state, actor string) map[string]bool {
-	found := map[string]bool{}
-	for i, key := range is.heap.keys {
-		old, _ := was.heap.entry(key)
-		put(found, old, is.heap.items[i])
+// keep notes what an instruction left in the objects it changed.
+func (r *Reader) keep(heap map[string]*node, in ran) {
+	for k, id := range in.heap.keys {
+		heap[id] = in.heap.items[k]
 	}
-	locals, _ := is.locals.at(actor)
-	before, _ := was.locals.at(actor)
-	for _, slot := range r.calls(actor, is.pc(actor)) {
-		if slot.Var == "" || slot.Shared {
-			continue
-		}
-		if now, ok := find(locals, slot); ok {
-			old, _ := find(before, slot)
-			put(found, old, now)
-		}
-	}
-	return found
 }
 
-func put(found map[string]bool, was, is *node) {
+// gained reports a value, or a part of one, that is another than it was and is
+// the one given.
+func gained(was, is, value *node) bool {
 	if was != nil && same(was, is) {
-		return
+		return false
 	}
-	found[is.canon()] = true
+	if same(is, value) {
+		return true
+	}
 	for i, item := range is.items {
 		var old *node
 		if was != nil && was.kind == is.kind {
@@ -70,24 +87,9 @@ func put(found map[string]bool, was, is *node) {
 				old, _ = was.entry(is.keys[i])
 			}
 		}
-		put(found, old, item)
-	}
-}
-
-// canon writes a value so that two equal ones have one text.
-func (n *node) canon() string {
-	if n.kind == leaf {
-		return n.text
-	}
-	parts := make([]string, len(n.items))
-	for i, item := range n.items {
-		parts[i] = item.canon()
-		if n.kind != tuple {
-			parts[i] = n.keys[i] + ":" + parts[i]
+		if gained(old, item, value) {
+			return true
 		}
 	}
-	if n.kind != tuple {
-		slices.Sort(parts)
-	}
-	return strconv.Itoa(int(n.kind)) + "(" + strings.Join(parts, ",") + ")"
+	return false
 }

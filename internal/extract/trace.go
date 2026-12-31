@@ -50,8 +50,10 @@ type Slot struct {
 	// slot has now, before it writes another. Beside is set for a variable of
 	// code that is not under check: a library's, or a test's own.
 	Live, Beside bool
-	// At is the position of the call.
-	At token.Position
+	// At is the position of the call, and Start the program counter of the
+	// instruction that enters it. Start is 0 for the function a caller runs.
+	At    token.Position
+	Start int
 
 	// Depth and Index say where the slot is in locals kept as one sequence
 	// for each call, both counted from 1. Index is 0 where they are one map.
@@ -306,6 +308,9 @@ func (p *Program) frameSlots(r *routine, f *frame, nested bool, labels map[*type
 	var slots []Slot
 	for i, k := range f.keys {
 		s := Slot{Key: k.key, Frame: f.id, Func: f.name, Type: k.typ, Zero: evaluated(k.zero), From: k.from, Returns: slices.Contains(f.results, k.key), At: f.at, Depth: f.depth}
+		if f.parent != nil {
+			s.Start = f.startPC
+		}
 		if nested {
 			s.Index = i + firstSlot
 		}
@@ -579,41 +584,59 @@ func (p *Program) Variable(name string) string {
 	return name
 }
 
+// LockPlace says where a lock is: in the object that Slot names, in Object, or,
+// with Local, in the slot itself. Fields lead from there to the one that names who
+// has the lock, or that counts the readers a writer waits for.
+type LockPlace struct {
+	Slot, Object string
+	Local        bool
+	Fields       []string
+}
+
+// SetupOwner is who has a lock that Setup took.
+const SetupOwner = "Setup"
+
 // WaitsFor says where the lock is that a caller waits for at a synchronization
-// point: the slot, or the object itself, that the state keeps it by, and the
-// way from there to the field that names who has the lock, or that counts the
-// readers a writer waits for. The guard of a Lock has it, as
-// s.h[s.l["1.s"]]["mu"] = "".
-func (p *Program) WaitsFor(actor string, pc int) (slot, object string, fields []string, ok bool) {
+// point. The guard of a Lock has it, as s.h[s.l["1.s"]]["mu"] = "", or
+// s.l["1.mu"] = "" for a variable.
+func (p *Program) WaitsFor(actor string, pc int) (at LockPlace, ok bool) {
 	in := p.instruction(actor, pc)
 	if in == nil {
-		return "", "", nil, false
+		return at, false
 	}
 	place, rest, ok := tla.Cut(in.guard, " = ")
-	if !ok || rest != `""` && rest != "0" || !strings.HasPrefix(place, "s.h[") {
-		return "", "", nil, false
+	if !ok || rest != `""` && rest != "0" {
+		return at, false
 	}
-	of, next := indexAt(place, len("s.h"))
-	if inner, isSlot := strings.CutPrefix(of, "s.l"); isSlot {
-		var end int
-		if slot, end, ok = flatIndexAt(inner, 0); !ok || end != len(inner) {
-			return "", "", nil, false
+	var next int
+	if strings.HasPrefix(place, "s.h[") {
+		var of string
+		of, next = indexAt(place, len("s.h"))
+		if inner, isSlot := strings.CutPrefix(of, "s.l"); isSlot {
+			var end int
+			if at.Slot, end, ok = flatIndexAt(inner, 0); !ok || end != len(inner) {
+				return at, false
+			}
+		} else if at.Object, ok = tla.Unquote(of); !ok {
+			return at, false
 		}
-	} else if object, ok = tla.Unquote(of); !ok {
-		return "", "", nil, false
+	} else if at.Local = strings.HasPrefix(place, "s.l["); !at.Local {
+		return at, false
+	} else if at.Slot, next, ok = flatIndexAt(place, len("s.l")); !ok {
+		return at, false
 	}
 	for text := place[next:]; text != ""; {
 		if key, end, isKey := flatIndexAt(text, 0); isKey {
-			fields, text = append(fields, key), text[end:]
+			at.Fields, text = append(at.Fields, key), text[end:]
 			continue
 		}
 		field := fieldAt(text)
 		if field == "" {
-			return "", "", nil, false
+			return at, false
 		}
-		fields, text = append(fields, field), text[1+len(field):]
+		at.Fields, text = append(at.Fields, field), text[1+len(field):]
 	}
-	return slot, object, fields, true
+	return at, true
 }
 
 // imported finds a package that another one imports, itself or through others.

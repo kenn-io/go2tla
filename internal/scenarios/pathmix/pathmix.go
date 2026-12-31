@@ -5,6 +5,8 @@ package pathmix
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -12,7 +14,7 @@ import (
 type inner struct{ x, y int }
 
 type desk struct {
-	mu           sync.Mutex
+	mu, own      sync.Mutex
 	base, n, sum int
 	ok, open     bool
 	name         string
@@ -20,82 +22,144 @@ type desk struct {
 	named, other map[string]int
 	ids          map[int]int
 	list         []int
+	rows         map[string][]int
 	starts, ends time.Time
 	seen         time.Time
 }
 
 func newDesk() *desk {
-	return &desk{base: 1, named: map[string]int{}, other: map[string]int{"a": 0}, ids: map[int]int{}, list: []int{0, 3}, starts: time.Unix(100, 0), ends: time.Unix(200, 0)}
+	return &desk{base: 1, named: map[string]int{}, other: map[string]int{"a": 0}, ids: map[int]int{}, list: []int{0, 3}, rows: map[string][]int{"a": {1, 2, 3}}, starts: time.Unix(100, 0), ends: time.Unix(200, 0)}
 }
 
-// watch notes, for each step of a run, the lines that changed a place of the
-// desk and those that gave a variable a value, in their order.
+// watch notes, for each step of a run, what the desk held after each line, the
+// values the lines gave to variables, and the calls the step ended in.
 type watch struct {
-	now   map[string]string
+	calls []call
+	made  int
 	steps []noted
 }
 
 type noted struct {
+	// before and after are the desk's places where the step began and after each
+	// line, and vars what a line gave a variable.
 	before map[string]string
-	places []change
-	vars   []change
+	after  []look
+	vars   []given
+	// entered has the calls the step made and did not leave.
+	entered []string
 }
 
-type change struct {
+type look struct {
+	line   int
+	places map[string]string
+}
+
+type given struct {
 	name, value string
-	line        int
+	line, call  int
 }
 
-func watching(d *desk) *watch { return &watch{now: d.places(), steps: []noted{{before: d.places()}}} }
+// call is one run of a function. step is the one that entered it.
+type call struct {
+	name         string
+	number, step int
+}
+
+func watching(d *desk) *watch {
+	return &watch{calls: []call{{name: "run"}}, steps: []noted{{before: d.places()}}}
+}
+
+func (w *watch) last() *noted { return &w.steps[len(w.steps)-1] }
 
 // step begins the next step, before the operation it starts at.
-func (w *watch) step() { w.steps = append(w.steps, noted{before: w.now}) }
-
-// at notes what a line did to the desk.
-func (w *watch) at(line int, d *desk) {
-	step, now := &w.steps[len(w.steps)-1], d.places()
-	for place, value := range now {
-		if old, ok := w.now[place]; !ok || old != value {
-			step.places = append(step.places, change{place, value, line})
+func (w *watch) step() {
+	step := w.last()
+	for _, c := range w.calls[1:] {
+		if c.step == len(w.steps) {
+			step.entered = append(step.entered, c.name)
 		}
 	}
-	for place := range w.now {
-		if _, ok := now[place]; !ok {
-			step.places = append(step.places, change{place, "", line})
-		}
+	now := step.before
+	if len(step.after) > 0 {
+		now = step.after[len(step.after)-1].places
 	}
-	w.now = now
+	w.steps = append(w.steps, noted{before: now})
 }
 
-// assigned notes a line that wrote a place, whatever it held.
-func (w *watch) assigned(line int, place string) {
-	step := &w.steps[len(w.steps)-1]
-	step.places = append(step.places, change{place, "", line})
+func (w *watch) enter(name string) {
+	w.made++
+	w.calls = append(w.calls, call{name, w.made, len(w.steps)})
+}
+
+func (w *watch) leave() { w.calls = w.calls[:len(w.calls)-1] }
+
+// at notes what the desk holds after a line.
+func (w *watch) at(line int, d *desk) {
+	w.last().after = append(w.last().after, look{line, d.places()})
 }
 
 // set notes that a line gave a variable a value.
 func (w *watch) set(line int, name string, value any) {
-	step := &w.steps[len(w.steps)-1]
-	step.vars = append(step.vars, change{name, fmt.Sprintf("%#v", value), line})
+	w.last().vars = append(w.last().vars, given{name, show(value), line, w.calls[len(w.calls)-1].number})
 }
 
-// places lists what a desk holds, each part under its name in the text.
+func show(value any) string {
+	if text, ok := value.(string); ok {
+		return strconv.Quote(text)
+	}
+	return fmt.Sprint(value)
+}
+
+// places lists what a desk holds, each part under the name and in the form it
+// has in the text. A name with a # says which array a slice has.
 func (d *desk) places() map[string]string {
+	fields := func(x, y int) string {
+		var parts []string
+		if x != 0 {
+			parts = append(parts, "x: "+strconv.Itoa(x))
+		}
+		if y != 0 {
+			parts = append(parts, "y: "+strconv.Itoa(y))
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	}
 	all := map[string]string{
-		"desk.n": fmt.Sprint(d.n), "desk.sum": fmt.Sprint(d.sum), "desk.ok": fmt.Sprint(d.ok), "desk.open": fmt.Sprint(d.open),
-		"desk.name": fmt.Sprintf("%q", d.name), "desk.in.x": fmt.Sprint(d.in.x), "desk.in.y": fmt.Sprint(d.in.y),
+		"desk.n": show(d.n), "desk.sum": show(d.sum), "desk.ok": show(d.ok), "desk.open": show(d.open), "desk.name": show(d.name),
+		"desk.in": fields(d.in.x, d.in.y), "desk.in.x": show(d.in.x), "desk.in.y": show(d.in.y), "desk.seen": show(d.seen.UnixNano()),
 	}
-	for key, n := range d.named {
-		all[fmt.Sprintf("desk.named[%q]", key)] = fmt.Sprint(n)
-	}
-	for key, n := range d.other {
-		all[fmt.Sprintf("desk.other[%q]", key)] = fmt.Sprint(n)
+	for name, m := range map[string]map[string]int{"desk.named": d.named, "desk.other": d.other} {
+		for key, n := range m {
+			all[fmt.Sprintf("%s[%q]", name, key)] = show(n)
+		}
 	}
 	for key, n := range d.ids {
-		all[fmt.Sprintf("desk.ids[%d]", key)] = fmt.Sprint(n)
+		all[fmt.Sprintf("desk.ids[%d]", key)] = show(n)
 	}
-	for i, n := range d.list {
-		all[fmt.Sprintf("desk.list[%d]", i)] = fmt.Sprint(n)
+	for name, list := range map[string][]int{"desk.list": d.list, `desk.rows["a"]`: d.rows["a"]} {
+		all[name], all[name+"#"] = elements(list), fmt.Sprintf("%p %d", list, len(list))
+		for i, n := range list {
+			all[fmt.Sprintf("%s[%d]", name, i)] = show(n)
+		}
 	}
 	return all
+}
+
+// elements writes a slice as the text does, with a run of zeros as a count.
+func elements(list []int) string {
+	if list == nil {
+		return "nil"
+	}
+	var parts []string
+	for i := 0; i < len(list); {
+		run := i
+		for run < len(list) && list[run] == 0 {
+			run++
+		}
+		if run-i > 3 {
+			parts, i = append(parts, strconv.Itoa(run-i)+" zeros"), run
+			continue
+		}
+		parts, i = append(parts, strconv.Itoa(list[i])), i+1
+	}
+	return "[" + strings.Join(parts, ", ") + "]"
 }

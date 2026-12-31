@@ -116,12 +116,45 @@ func (p *program) flag() string {
 	return p.pick(append(choices, p.flags...)...)
 }
 
+// works writes a method with a lock of its own, so that a step can end in one
+// run of it and the next in another.
+func (p *program) works() {
+	name := fmt.Sprintf("work%d", p.id)
+	p.plain("\nfunc (d *desk) %s(by int) {", name)
+	p.twin("\nfunc (d *desk) seen%s(by int, w *watch) {\n\tw.enter(%q)\n\tdefer w.leave()", name, name)
+	p.depth++
+	p.locks("d.own.Lock()")
+	if p.r.IntN(2) == 0 {
+		p.plain("\tdefer d.own.Unlock()")
+		p.twin("\tdefer func() { w.step(); d.own.Unlock() }()")
+		p.depth--
+		p.block(3, false, "by")
+	} else {
+		v, ok := p.variable(), p.variable()
+		p.set(p.line("%s := %s", v, p.number()), v)
+		p.set(p.line("%s := by >= 0", ok), ok)
+		p.depth--
+		p.block(2, false, "by", v)
+		p.depth++
+		p.locks("d.own.Unlock()")
+		p.open("if %s {", ok)
+		p.depth++
+		p.line("d.sum = %s", v)
+		p.depth--
+		p.open("}")
+		p.depth--
+	}
+	p.plain("}")
+	p.twin("}")
+}
+
 func (p *program) write() {
+	p.works()
 	// Two methods of the program's own, whose lines are not those of the call.
 	for i := range 2 {
 		name := fmt.Sprintf("help%d_%d", p.id, i)
 		p.plain("\nfunc (d *desk) %s(by int) {", name)
-		p.twin("\nfunc (d *desk) seen%s(by int, w *watch) {", name)
+		p.twin("\nfunc (d *desk) seen%s(by int, w *watch) {\n\tw.enter(%q)\n\tdefer w.leave()", name, name)
 		p.block(2, false, "by")
 		p.plain("}")
 		p.twin("}")
@@ -170,7 +203,21 @@ func (p *program) block(size int, calls bool, given ...string) {
 }
 
 func (p *program) statement(size int, calls bool) {
-	switch k := p.r.IntN(24); {
+	switch k := p.r.IntN(29); {
+	case k == 24 && calls, k == 25 && calls:
+		p.repeats()
+	case k == 26:
+		// Writes to a slice before and after it gets another array or length.
+		p.line("d.list[0] = %s", p.number())
+		p.line("d.list = %s", p.pick("d.list[:1]", "make([]int, 2)", "append(d.list, 4)", "slices.Clone(d.list)"))
+		p.line("d.list[0] = %s", p.number())
+	case k == 27:
+		p.line("d.rows[\"a\"][%s] = %s", p.pick("0", "1"), p.number())
+		p.line("d.rows[\"a\"] = %s", p.pick("d.rows[\"a\"][:2]", "append(d.rows[\"a\"], 5)", "make([]int, 3)"))
+		p.line("d.rows[\"a\"][%s] = %s", p.pick("0", "1"), p.number())
+	case k == 28:
+		p.assign("d.in.x", p.number())
+		p.assign("d.in.y", p.number())
 	case k == 22:
 		p.assign("d.seen", "time.Now()")
 	case k == 23:
@@ -227,8 +274,7 @@ func (p *program) statement(size int, calls bool) {
 	}
 }
 
-// assign notes an assignment to a slice too: it may be another one that holds
-// the same.
+// assign writes an assignment, but none of a place to itself, which vet reports.
 func (p *program) assign(to, value string) {
 	if to == value {
 		value = "0"
@@ -236,10 +282,7 @@ func (p *program) assign(to, value string) {
 			value = "true"
 		}
 	}
-	at := p.line("%s = %s", to, value)
-	if to == "d.list" || to == "d.seen" {
-		p.twin("%sw.assigned(%d, %q)", p.tabs(), at, "desk"+to[1:])
-	}
+	p.line("%s = %s", to, value)
 }
 
 // declares makes a variable, or gives one another value, and uses it.
@@ -291,6 +334,18 @@ func (p *program) points() {
 		p.set(at, v)
 	}
 	p.line("d.sum = *%s + %s", first, w)
+}
+
+// repeats calls the method with the lock once for each turn of a loop.
+func (p *program) repeats() {
+	v := p.variable()
+	at := p.open("for %s := range %s {", v, p.pick("2", "3"))
+	p.depth++
+	p.set(at, v)
+	p.plain("%sd.work%d(%s)", p.tabs(), p.id, v)
+	p.twin("%sd.seenwork%d(%s, w)", p.tabs(), p.id, v)
+	p.depth--
+	p.open("}")
 }
 
 func (p *program) loops(size int, calls bool) {

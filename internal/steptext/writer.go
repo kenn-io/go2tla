@@ -193,8 +193,11 @@ func (w *writer) rwMutex(n *node) (string, bool) {
 	readers := f[1].text + " reading"
 	// It may wait for the readers of another lock while it has this one.
 	stop, _ := w.p.StopAt(writer, w.heap.pc(writer))
-	lock, _, ok := w.awaits(w.heap, writer)
-	waits := stop.Part == 2 && ok && lock == n
+	lock, _, known := w.awaits(w.heap, writer)
+	if stop.Part == 2 && !known {
+		return readers + ", " + writer + " has it or waits to write", true
+	}
+	waits := stop.Part == 2 && lock == n
 	switch {
 	case writer == "" && f[1].text == "0":
 		return "unlocked", true

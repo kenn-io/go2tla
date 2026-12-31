@@ -3,7 +3,9 @@ package pathmix
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,12 +15,15 @@ import (
 )
 
 var (
-	placed   = regexp.MustCompile(`^(.*?)(?:  \(([^()"]+):(\d+)\))?$`)
-	variable = regexp.MustCompile(`^(?:A's (v\d+)(?: in [\w.]+)?|(?:new )?variable (v\d+)(?:#\S+)?)( is (?:0|false|"")$|: | = | is )`)
-	numbered = regexp.MustCompile(`(?:int|bool)(?:@[^\s#]+)?#[\w.]+`)
-	pointer  = regexp.MustCompile(`(?:nil -> |is )variable v\d+`)
+	placed   = regexp.MustCompile(`^(.*?)(?:  \(programs\.go:([\d, .]+)\))?$`)
+	variable = regexp.MustCompile(`^(?:A's (v\d+)(?: in [\w.]+)?|(?:new )?variable (v\d+))(: | = | is )(.*)$`)
+	place    = regexp.MustCompile(`^(desk(?:\.\w+)+(?:\[[^\]]*\]){0,2})(: | = | deleted, was )(.*)$`)
+	element  = regexp.MustCompile(`^\[\]int\S*?(\[\d+\]): (\S+) -> (\S+)$`)
+	enters   = regexp.MustCompile(`^A enters desk\.((?:help|work)\w+)\(`)
+	numbered = regexp.MustCompile(`\]?(?:int|bool)(?:@[^\s#]+)?#[\w.]+`)
 	inName   = regexp.MustCompile(`[@ ]programs\.go:(\d+)`)
-	place    = regexp.MustCompile(`^(desk(?:\.\w+)+(?:\[[^\]]*\])?)(?:: | = | deleted)`)
+	// array is what the text says of the array a slice has.
+	array = regexp.MustCompile(` (?:of|\()\[\]int\S*(?: from element \d+)?(?: -> \[\]int\S*(?: from element \d+)?)?\)?$`)
 )
 
 // objects gives the variables that live in objects of their own the name they
@@ -31,103 +36,182 @@ func objects(text string) map[string]string {
 	return names
 }
 
-// compare holds each line of a step's text against what the twin noted.
-func compare(text string, names map[string]string, step noted) (wrong []string, named int) {
-	lines := strings.Split(strings.ReplaceAll(text, "\n              ", " "), "\n")[1:]
-	covered := map[string]bool{}
-	for _, line := range lines {
+// judge holds each line of a step's text against what Go did. A line says what a
+// place or a variable was and is, and which lines of Go made that. All of it has
+// to be so: the value before the step, the value after it, and that the last line
+// named is the last one that changed any part of it. Each change needs a line.
+func judge(text string, names map[string]string, step noted) (wrong []string, named int) {
+	after := step.before
+	if n := len(step.after); n > 0 {
+		after = step.after[n-1].places
+	}
+	covered, entered := map[string]bool{}, []string{}
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\n              ", " "), "\n")[1:] {
 		m := placed.FindStringSubmatch(strings.TrimSpace(line))
-		said, at := m[1], 0
-		if m[2] == "programs.go" {
-			at, _ = strconv.Atoi(m[3])
+		said := m[1]
+		at := lines(m[2])
+		if len(at) > 0 {
 			named++
 		} else if in := inName.FindAllStringSubmatch(said, -1); in != nil {
-			// The name of an array may have the place that made it.
-			at, _ = strconv.Atoi(in[len(in)-1][1])
+			// A name or a reading of the clock may have the place in it.
+			at = lines(in[len(in)-1][1])
 		}
-		for _, object := range numbered.FindAllString(said, -1) {
-			if name, ok := names[object]; ok {
-				said = strings.ReplaceAll(said, object, name)
+		said = numbered.ReplaceAllStringFunc(said, func(object string) string {
+			// An array of integers has a name of the same kind.
+			if name, ok := names[strings.TrimPrefix(object, "]")]; ok && object[0] != ']' {
+				return name
 			}
+			return object
+		})
+		bad := func(format string, args ...any) {
+			wrong = append(wrong, fmt.Sprintf("%q: ", strings.TrimSpace(line))+fmt.Sprintf(format, args...))
 		}
-		bad := func(why string) { wrong = append(wrong, fmt.Sprintf("%q: %s", strings.TrimSpace(line), why)) }
-		if v := variable.FindStringSubmatch(said); v != nil {
-			// The object a variable lives in is no value, nor a function.
-			if name := v[1] + v[2]; !strings.Contains(said, "is variable ") && !strings.Contains(said, "func literal") && !pointer.MatchString(said) {
-				if why := assigned(step.vars, name, at, strings.HasSuffix(said, v[3]) && v[3] != " is "); why != "" {
-					bad(why)
+		if m := enters.FindStringSubmatch(said); m != nil {
+			entered = append(entered, m[1])
+			continue
+		}
+		if m := variable.FindStringSubmatch(said); m != nil {
+			if value := m[4]; !strings.Contains(value, "variable ") && !strings.Contains(value, "func literal") {
+				if why := gives(step.vars, m[1]+m[2], value, at); why != "" {
+					bad("%s", why)
 				}
 			}
 			continue
 		}
-		p := place.FindStringSubmatch(said)
-		if p == nil || p[1] == "desk.mu" {
+		if m := element.FindStringSubmatch(said); m != nil {
+			// The array of a slice in a map has a name of its own. One of the two
+			// slices has to have changed so.
+			for _, of := range []string{"desk.list", `desk.rows["a"]`} {
+				if n := of + m[1]; step.before[n] == m[2] && after[n] == m[3] && slices.Equal(changes(step, n)[max(0, len(changes(step, n))-1):], at) {
+					covered[n] = true
+				}
+			}
 			continue
 		}
-		var last change
-		lines := map[int]bool{}
-		for _, c := range step.places {
-			if part(c.name, p[1]) {
-				last, lines[c.line] = c, true
-				covered[c.name] = true
+		m = place.FindStringSubmatch(said)
+		if m == nil || m[1] == "desk.mu" || m[1] == "desk.own" {
+			continue
+		}
+		name, value := m[1], array.ReplaceAllString(m[3], "")
+		covered[name] = true
+		was, is, both := strings.Cut(value, " -> ")
+		switch {
+		case m[2] == " deleted, was ":
+			was, is = value, ""
+		case !both:
+			was, is = "", value
+		}
+		if name != "desk.seen" {
+			if was != step.before[name] {
+				bad("it was %s", step.before[name])
+			}
+			if is != after[name] {
+				bad("it is %s", after[name])
 			}
 		}
-		// The line of a slice is that of the slice, and its elements may have
-		// changed after it. Readings of the clock that the code never compares
-		// are one value to the check, so a second one changes nothing.
-		first := p[1] == "desk.list" || strings.HasSuffix(said, "-> <a clock reading>")
-		if at == 0 || !lines[at] || at != last.line && !first {
-			bad(fmt.Sprintf("Go changed it at %v, last at %d", lines, last.line))
+		changed := changes(step, name)
+		for _, n := range at {
+			if !slices.Contains(changed, n) {
+				bad("line %d did not change it, but %v", n, changed)
+			}
+		}
+		// Readings of the clock that the code never compares are one value to
+		// the check, so a second one changes nothing.
+		if len(changed) == 0 || len(at) == 0 || at[len(at)-1] != changed[len(changed)-1] && !strings.HasSuffix(is, "<a clock reading>") {
+			bad("lines %v changed it, the last one last", changed)
 		}
 	}
-	// Each place that is not as it was has a line.
-	now := map[string]string{}
-	for _, c := range step.places {
-		now[c.name] = c.value
-	}
-	for name, value := range now {
-		if old := step.before[name]; old != value && !covered[name] && name != "desk.list" && name != "desk.seen" {
-			wrong = append(wrong, fmt.Sprintf("%s: %s -> %s has no line", name, old, value))
+	for name, value := range after {
+		if step.before[name] == value || strings.HasSuffix(name, "#") || name == "desk.seen" {
+			continue
 		}
+		if !covers(covered, name) {
+			wrong = append(wrong, fmt.Sprintf("%s: %s -> %s has no line", name, step.before[name], value))
+		}
+	}
+	for name, value := range step.before {
+		if _, there := after[name]; !there && !strings.HasSuffix(name, "#") && !covers(covered, name) {
+			wrong = append(wrong, fmt.Sprintf("%s, which was %s, is gone and has no line", name, value))
+		}
+	}
+	if fmt.Sprint(entered) != fmt.Sprint(append([]string{}, step.entered...)) {
+		wrong = append(wrong, fmt.Sprintf("the text enters %v, and Go %v", entered, step.entered))
 	}
 	return wrong, named
 }
 
-func part(name, of string) bool {
-	rest, ok := strings.CutPrefix(name, of)
-	return ok && (rest == "" || rest[0] == '.' || rest[0] == '[')
+func lines(text string) (all []int) {
+	for _, n := range regexp.MustCompile(`\d+`).FindAllString(text, -1) {
+		line, _ := strconv.Atoi(n)
+		all = append(all, line)
+	}
+	return all
 }
 
-// assigned says what is wrong with a line that names where a variable got its
-// value, or zero as its value.
-func assigned(vars []change, name string, at int, zero bool) string {
-	var last change
+// covers reports a line for a place or for what it is a part of.
+func covers(covered map[string]bool, name string) bool {
+	for of := range maps.Keys(covered) {
+		if rest, ok := strings.CutPrefix(name, of); ok && (rest == "" || rest[0] == '.' || rest[0] == '[') {
+			return true
+		}
+	}
+	// A struct or a slice is also shown by its parts.
+	for of := range maps.Keys(covered) {
+		if rest, ok := strings.CutPrefix(of, name); ok && (rest[0] == '.' || rest[0] == '[') {
+			return true
+		}
+	}
+	return false
+}
+
+// changes lists the lines that changed a place in a step, the last one last. A
+// slice also changes where it gets another array or length.
+func changes(step noted, name string) (lines []int) {
+	was := step.before
+	for _, now := range step.after {
+		if was[name] != now.places[name] || was[name+"#"] != now.places[name+"#"] {
+			lines = append(slices.DeleteFunc(lines, func(n int) bool { return n == now.line }), now.line)
+		}
+		was = now.places
+	}
+	return lines
+}
+
+// gives says what is wrong with a line about a variable.
+func gives(vars []given, name, value string, at []int) string {
+	was, is, both := strings.Cut(value, " -> ")
+	if !both {
+		was, is = "", value
+	}
+	var last given
 	found := false
-	for _, c := range vars {
-		if c.name != name {
-			continue
+	for _, g := range vars {
+		if g.name == name {
+			// The same value again is no change.
+			if !found || g.value != last.value || g.call != last.call || slices.Contains(at, g.line) {
+				last = g
+			}
+			found = true
 		}
-		// The same value again is no change.
-		if c.value != last.value || c.line == at {
-			last = c
-		}
-		found = found || c.line == at && (!zero || c.value == "0" || c.value == "false" || c.value == `""`)
 	}
 	switch {
 	case !found:
-		return fmt.Sprintf("Go gave %s no such value there: %v", name, vars)
-	case !zero && last.line != at:
-		return fmt.Sprintf("Go gave %s its value at %d", name, last.line)
+		return "Go gave it no value in this step"
+	case last.value != is:
+		return fmt.Sprintf("Go gave it %s last, at %d", last.value, last.line)
+	case len(at) == 0 || at[len(at)-1] != last.line:
+		return fmt.Sprintf("Go gave it %s at %d", last.value, last.line)
 	}
+	_ = was
 	return ""
 }
 
-// Every line of the text names the line of Go that made the change, and every
-// change has its line. The control is the text of the same steps against notes
-// that are one line off.
-func TestTheTextNamesTheLinesThatRan(t *testing.T) {
+// Every line of the text is what Go did, and every change has its line. The
+// controls are the same texts against notes that are one line off, and against
+// notes with other values.
+func TestTheTextIsWhatGoDid(t *testing.T) {
 	var mu sync.Mutex
-	named, caught, refused := 0, 0, map[string]int{}
+	named, misplaced, misvalued, refused := 0, 0, 0, map[string]int{}
 	t.Run("programs", func(t *testing.T) {
 		for i, p := range programs {
 			t.Run(strconv.Itoa(i), func(t *testing.T) {
@@ -154,21 +238,30 @@ func TestTheTextNamesTheLinesThatRan(t *testing.T) {
 				}
 				names := objects(strings.Join(v.Steps[1:], "\n"))
 				for n, step := range w.steps {
-					wrong, lines := compare(v.Steps[n+1], names, step)
+					wrong, lines := judge(v.Steps[n+1], names, step)
 					for _, line := range wrong {
-						t.Errorf("step %d: %s", n+1, line)
+						t.Errorf("step %d: %s\n%s", n+1, line, v.Steps[n+1])
 					}
-					off := noted{before: step.before}
-					for _, c := range step.places {
-						off.places = append(off.places, change{c.name, c.value, c.line + 1})
+					off, other := step, step
+					off.after, off.vars = slices.Clone(step.after), slices.Clone(step.vars)
+					other.after, other.vars = slices.Clone(step.after), slices.Clone(step.vars)
+					for i := range off.after {
+						off.after[i].line++
+						other.after[i].places = maps.Clone(step.after[i].places)
+						for name := range other.after[i].places {
+							other.after[i].places[name] += "0"
+						}
 					}
-					for _, c := range step.vars {
-						off.vars = append(off.vars, change{c.name, c.value, c.line + 1})
+					for i := range off.vars {
+						off.vars[i].line++
+						other.vars[i].value += "0"
 					}
-					control, _ := compare(v.Steps[n+1], names, off)
+					place, _ := judge(v.Steps[n+1], names, off)
+					value, _ := judge(v.Steps[n+1], names, other)
 					mu.Lock()
 					named += lines
-					caught += len(control)
+					misplaced += len(place)
+					misvalued += len(value)
 					mu.Unlock()
 				}
 			})
@@ -179,8 +272,8 @@ func TestTheTextNamesTheLinesThatRan(t *testing.T) {
 		stopped += n
 		t.Logf("%d checks gave no steps: %.300s", n, why)
 	}
-	t.Logf("%d programs, %d lines with a place, %d caught by the control", len(programs), named, caught)
-	if stopped > len(programs)/10 || named == 0 || caught < named/2 {
+	t.Logf("%d programs, %d lines with a place, the controls find %d wrong places and %d wrong values", len(programs), named, misplaced, misvalued)
+	if stopped > len(programs)/10 || named == 0 || misplaced < named/2 || misvalued < named/2 {
 		t.Error("too little was compared")
 	}
 }

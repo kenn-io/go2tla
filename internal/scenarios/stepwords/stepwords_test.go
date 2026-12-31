@@ -251,7 +251,7 @@ A  stepwords.go:207:2  d.mu.Lock
 A  stepwords.go:209:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
 A  stepwords.go:210:2  d.mu.Lock
-          desk.ids: [1] -> [1] ([]int#A.1 -> []int#A.1 from element 1)  (stepwords.go:211)
+          desk.ids: [1] -> [1] ([]int#A.1 -> []int#A.1 from element 1)  (stepwords.go:211, 212)
           []int#A.1[1]: 2 -> 1  (stepwords.go:212)
           desk.mu: unlocked -> locked by A
 A  stepwords.go:213:2  d.mu.Unlock
@@ -325,7 +325,7 @@ A  stepwords.go:254:2  d.mu.Unlock
 A  stepwords.go:268:1  starts
           A enters desk.fills(d: desk)
           A enters desk.fill(d: desk, ids)
-          A's ids is [2]
+          A's ids is [2]  (stepwords.go:268, 262)
 A  stepwords.go:263:2  d.mu.Lock
           desk.ids: [5] -> [2] ([]int#1 -> []int#A.1)  (stepwords.go:264)
           desk.mu: unlocked -> locked by A
@@ -348,9 +348,9 @@ A  stepwords.go:274:2  d.mu.Unlock
 		"deferred slice": {map[string]func(*desk){"A": (*desk).later}, `
 A  stepwords.go:282:1  starts
           A enters desk.later(d: desk)
-          A's ids in desk.later: nil -> [2] of []int#A.1  (stepwords.go:283)
-          A keeps for a deferred call ids: nil -> [2] of []int#A.1  (stepwords.go:284)
-          A defers d.keep(ids, d.in.pair[0] + 3) with d.keep = desk, ids, d.in.pair[0] + 3 = 3  (stepwords.go:284)
+          A's ids in desk.later: nil -> [2] of []int#A.1  (stepwords.go:283, 285)
+          A keeps for a deferred call ids: nil -> [2] of []int#A.1  (stepwords.go:284, 285)
+          A defers d.keep(ids, d.in.pair[0] + 3) with d.keep = desk, d.in.pair[0] + 3 = 3  (stepwords.go:284)
 A  stepwords.go:286:2  d.mu.Lock
           desk.mu: unlocked -> locked by A
 A  stepwords.go:287:2  d.mu.Unlock

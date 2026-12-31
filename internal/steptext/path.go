@@ -2,7 +2,11 @@ package steptext
 
 import (
 	"go/token"
+	"go/types"
+	"maps"
+	"slices"
 	"strconv"
+	"strings"
 
 	"go.kenn.io/go2tla/internal/extract"
 	"go.kenn.io/go2tla/internal/tla"
@@ -45,7 +49,13 @@ func (r *Reader) Path(steps map[int][]extract.Ran) {
 // what it is after an instruction that touched what holds it.
 type followed struct {
 	// at is set where the place is known without that.
-	at    token.Position
+	at token.Position
+	// from is where in the path to start, which for a variable is where its
+	// call began. typ is the Go type of the value, or nil.
+	from int
+	typ  types.Type
+	// whole is the object the line shows, where it shows all of one.
+	whole string
 	first *node
 	after func(in ran) (value *node, touched bool)
 }
@@ -63,11 +73,15 @@ func (s *step) into(key string, do func()) {
 		do()
 		return
 	}
-	whole := *s.on
-	s.follow(followed{first: part(whole.first, key), after: func(in ran) (*node, bool) {
-		value, touched := whole.after(in)
+	s.follow(s.on.part(key), do)
+}
+
+// part follows a part of a value.
+func (f followed) part(key string) followed {
+	return followed{from: f.from, first: part(f.first, key), after: func(in ran) (*node, bool) {
+		value, touched := f.after(in)
 		return part(value, key), touched
-	}}, do)
+	}}
 }
 
 // part gives an entry under a key as TLA+ writes it. A tuple has them from 1.
@@ -91,7 +105,7 @@ func (s *step) ofObject(id string) followed {
 // the zero value where the step entered the call.
 func (s *step) variable(actor string, slot extract.Slot, old *node) followed {
 	zero := parse(slot.Zero)
-	return followed{first: old, after: func(in ran) (*node, bool) {
+	return followed{typ: slot.Type, from: max(0, s.entered(actor, slot)), first: old, after: func(in ran) (*node, bool) {
 		if in.actor != actor {
 			return nil, false
 		}
@@ -108,18 +122,153 @@ func (s *step) variable(actor string, slot extract.Slot, old *node) followed {
 	}}
 }
 
-// lastChange gives the place of the instruction that changed the value last.
-func (s *step) lastChange(f followed) token.Position {
-	if f.after == nil {
-		return f.at
-	}
-	at, value := token.Position{}, f.first
-	for _, in := range s.path {
-		if now, touched := f.after(in); touched && !same(value, now) {
-			at, value = s.p.RanAt(in.actor, in.pc), now
+// entered gives the last instruction of the step that entered the call a slot is
+// of, or -1.
+func (s *step) entered(actor string, slot extract.Slot) int {
+	for i := len(s.path) - 1; i >= 0 && slot.Start > 0; i-- {
+		if s.path[i].actor == actor && s.path[i].pc == slot.Start {
+			return i
 		}
 	}
-	return at
+	return -1
+}
+
+// last gives the instruction that changed a value last, or -1, and the value
+// after the step.
+func (s *step) last(f followed) (at int, value *node) {
+	at, value = -1, f.first
+	for i := f.from; i < len(s.path); i++ {
+		if now, touched := f.after(s.path[i]); touched && !same(value, now) {
+			at, value = i, now
+		}
+	}
+	return at, value
+}
+
+// makers finds the instructions that gave a value and each part of it that a
+// line shows what it is after the step. A line shows the elements of a slice as
+// a part of it, and one instruction may have set the slice and others those.
+func (s *step) makers(f followed, t types.Type, depth int, found map[int]bool) {
+	at, value := s.last(f)
+	before := len(found)
+	if value != nil && depth < 5 && t != nil && !generic(t) && !special(t) {
+		switch u := t.Underlying().(type) {
+		case *types.Slice:
+			if at >= 0 {
+				found[at] = true
+			}
+			a, ok := value.fields("a", "o", "n")
+			if !ok {
+				return
+			}
+			id, _ := tla.Unquote(a[0].text)
+			from, _ := strconv.Atoi(a[1].text)
+			size, _ := strconv.Atoi(a[2].text)
+			elements := s.ofObject(id).part(`"e"`)
+			for i := range size {
+				s.makers(elements.part(strconv.Itoa(from+i+1)), u.Elem(), depth+1, found)
+			}
+			return
+		case *types.Struct:
+			for field := range u.Fields() {
+				if _, ok := value.at(field.Name()); ok {
+					s.makers(f.part(strconv.Quote(field.Name())), field.Type(), depth+1, found)
+				}
+			}
+		case *types.Array:
+			for i := range value.items {
+				s.makers(f.part(strconv.Itoa(i+1)), u.Elem(), depth+1, found)
+			}
+		case *types.Map:
+			// The object of a map. A value of the type only names one.
+			keys, _, _ := value.asMap()
+			for _, key := range keys {
+				s.makers(f.part(key), u.Elem(), depth+1, found)
+			}
+		case *types.Interface:
+			if held, ok := value.nth(1); ok {
+				name, _ := tla.Unquote(held.text)
+				if of := s.p.BoxedType(name); of != nil {
+					s.makers(f.part("1"), nil, depth+1, found)
+					s.makers(f.part("2"), of, depth+1, found)
+				}
+			}
+		}
+	}
+	if at >= 0 && len(found) == before {
+		found[at] = true
+	}
+}
+
+// ofWhole finds them for an object a step made, which is all in one line.
+func (s *step) ofWhole(id string, found map[int]bool) {
+	f, o := s.ofObject(id), s.Reader.object(id)
+	made, _ := s.last(followed{first: f.first, after: func(in ran) (*node, bool) {
+		_, there := in.heap.at(id)
+		return &node{text: strconv.FormatBool(there)}, there
+	}})
+	if made >= 0 {
+		found[made] = true
+	}
+	switch o.Kind {
+	case extract.StructObject, extract.MapObject:
+		s.makers(f, o.Type, 0, found)
+	case extract.CellObject:
+		delete(found, made)
+		s.makers(f.part(`"v"`), o.Type, 0, found)
+	case extract.ArrayObject:
+		s.makers(f.part(`"e"`), types.NewArray(o.Type, 0), 0, found)
+	}
+}
+
+// where names the lines of Go that gave the value of a line, the last one last.
+// The step starts at the place of its header, which needs no second mention, and
+// neither does a place that the line has in a name.
+func (s *step) where(line string) string {
+	if s.on == nil {
+		return ""
+	}
+	places := []token.Position{s.on.at}
+	if s.on.after != nil {
+		found := map[int]bool{}
+		if s.on.whole != "" {
+			s.ofWhole(s.on.whole, found)
+		} else {
+			s.makers(*s.on, s.on.typ, 0, found)
+		}
+		places = nil
+		for _, i := range slices.Sorted(maps.Keys(found)) {
+			at := s.p.RanAt(s.path[i].actor, s.path[i].pc)
+			places = slices.DeleteFunc(places, func(p token.Position) bool { return p.Filename == at.Filename && p.Line == at.Line })
+			places = append(places, at)
+		}
+	}
+	places = slices.DeleteFunc(places, func(p token.Position) bool { return !p.IsValid() })
+	if len(places) == 0 {
+		return ""
+	}
+	if one := places[0]; len(places) == 1 {
+		text := near(one.Filename) + ":" + strconv.Itoa(one.Line)
+		if strings.Contains(s.header, one.Filename+":"+strconv.Itoa(one.Line)+":") || names(line, text) {
+			return ""
+		}
+		return "  (" + text + ")"
+	}
+	var parts []string
+	for i, p := range places {
+		if i > 1 && i < len(places)-1 && len(places) > 4 {
+			if i == 2 {
+				parts = append(parts, "...")
+			}
+			continue
+		}
+		text := strconv.Itoa(p.Line)
+		if i == 0 || p.Filename != places[i-1].Filename || len(parts) > 0 && parts[len(parts)-1] == "..." && p.Filename != places[0].Filename {
+			text = near(p.Filename) + ":" + text
+		}
+		parts = append(parts, text)
+	}
+	return "  (" + strings.Join(parts, ", ") + ")"
 }
 
 // givenAgain says where the step gave a variable the value it had before, which
@@ -129,9 +278,10 @@ func (s *step) lastChange(f followed) token.Position {
 func (s *step) givenAgain(actor string, slot extract.Slot, old *node) (at token.Position, ok bool) {
 	f := s.variable(actor, slot, old)
 	value := old
+	begin := f.from
 	var given token.Position
 	set := false
-	for _, in := range s.path {
+	for _, in := range s.path[begin:] {
 		if in.actor != actor {
 			continue
 		}
@@ -195,12 +345,24 @@ func (s *step) takesLock() {
 	if stop, _ := s.p.StopAt(s.by, from); s.by == "" || stop.Part != 2 {
 		return
 	}
-	_, _, fields, _ := s.p.WaitsFor(s.by, from)
+	at, _ := s.p.WaitsFor(s.by, from)
 	was, _, ok1 := s.awaits(s.was, s.by)
-	id := s.lockedObject(s.was, s.by)
-	is, ok2 := s.is.object(id)
-	name := s.names[id]
-	for _, field := range fields[:max(0, len(fields)-1)] {
+	var is *node
+	var name string
+	ok2 := false
+	if at.Local {
+		is, ok2 = s.slotOf(s.is, s.by, at.Slot)
+		for _, slot := range s.calls(s.by, from) {
+			if slot.Key == at.Slot {
+				name = s.by + "'s " + slot.Var
+			}
+		}
+	} else {
+		id := s.lockedObject(s.was, s.by)
+		is, ok2 = s.is.object(id)
+		name = s.names[id]
+	}
+	for _, field := range at.Fields[:max(0, len(at.Fields)-1)] {
 		is, _ = is.at(field)
 		if field != "v" {
 			name += "." + field
@@ -220,15 +382,14 @@ func (s *step) takesLock() {
 
 // lockedObject gives the object that holds the lock a caller waits for.
 func (r *Reader) lockedObject(in state, actor string) string {
-	key, id, _, _ := r.p.WaitsFor(actor, in.pc(actor))
-	if key == "" {
-		return id
+	at, _ := r.p.WaitsFor(actor, in.pc(actor))
+	if at.Slot == "" {
+		return at.Object
 	}
-	locals, _ := in.locals.at(actor)
-	for _, slot := range r.calls(actor, in.pc(actor)) {
-		if v, ok := find(locals, slot); ok && slot.Key == key {
-			id, _ = tla.Unquote(v.text)
-		}
+	v, ok := r.slotOf(in, actor, at.Slot)
+	if !ok {
+		return ""
 	}
+	id, _ := tla.Unquote(v.text)
 	return id
 }
