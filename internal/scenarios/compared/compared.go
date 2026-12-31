@@ -367,6 +367,26 @@ func (b *box) switchedSlice() {
 	b.setHit(s[0] == 404)
 }
 
+// rangedMap and rangedChan write through the variable of a loop into the slice itself.
+func (b *box) rangedMap() {
+	s := []int{0}
+	for _, v := range map[string][]int{"a": s} {
+		v[0] = number(b.in)
+	}
+	b.setHit(s[0] == 404)
+}
+
+func (b *box) rangedChan() {
+	s := []int{0}
+	c := make(chan []int, 1)
+	c <- s
+	close(c)
+	for v := range c {
+		v[0] = number(b.in)
+	}
+	b.setHit(s[0] == 404)
+}
+
 func (b *box) allocated() {
 	p := new(number(b.in))
 	b.setHit(*p > 5)

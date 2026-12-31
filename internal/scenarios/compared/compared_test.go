@@ -80,6 +80,8 @@ func TestABranchOnALibraryResultIsTaken(t *testing.T) {
 		"nested":       {(*box).nested, "429"},
 		"switched":     {(*box).switched, "404"},
 		"its slice":    {(*box).switchedSlice, "404"},
+		"in a map":     {(*box).rangedMap, "404"},
+		"in a channel": {(*box).rangedChan, "404"},
 		"converted":    {(*box).converted, `{"size": 429}`},
 		"allocated":    {(*box).allocated, "6"},
 		"by type":      {(*box).byType, "101"},

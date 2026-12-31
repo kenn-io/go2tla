@@ -1356,7 +1356,7 @@ func (f *flow) ranged(x *ast.RangeStmt) {
 	switch over.Underlying().(type) {
 	case *types.Map:
 		f.edge(first, f.keysOf(x.X))
-		f.edge(second, f.from(x.X))
+		f.give(second, f.from(x.X), f.info.TypeOf(x.Value))
 	case *types.Basic:
 		if isString(over) {
 			f.edge(first, computed(f.from(x.X)))
@@ -1366,7 +1366,7 @@ func (f *flow) ranged(x *ast.RangeStmt) {
 			f.edge(first, []flowRef{{from: unseen{}}})
 		}
 	case *types.Chan:
-		f.edge(first, f.from(x.X))
+		f.give(first, f.from(x.X), f.info.TypeOf(x.Key))
 	case *types.Slice, *types.Array, *types.Pointer:
 		f.give(second, f.from(x.X), f.info.TypeOf(x.Value))
 	case *types.Signature:
