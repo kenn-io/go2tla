@@ -122,6 +122,9 @@ type Program struct {
 	// gaps and wides are as in receiverSet, for the rules, and unknowns is
 	// set for either kind of number the checker does not hold.
 	gaps, unknowns, wides bool
+	// replaying lists, while Replay writes its module, the instructions of
+	// each routine it needs.
+	replaying map[int]map[int]bool
 	// makers names the calls that made values up, as in receiverSet.
 	makers map[string]bool
 	// madeMaps is receiverSet's, for the rules.

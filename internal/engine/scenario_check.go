@@ -173,11 +173,13 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 			states[i] = step.State
 		}
 		steps := steptext.New(p, states, func(text string) string { return readableNumbers(readableTimes(p, text)) })
-		ran := make([]string, len(report.Trace))
+		ran, actions := make([]string, len(report.Trace)), make([]string, len(report.Trace))
 		for i, step := range report.Trace {
 			ran[i], _ = p.Action(step.Action)
+			actions[i] = step.Action
 		}
 		steps.Ran(ran)
+		steps.Path(retrace(ctx, p, actions, states))
 		for i, step := range report.Trace {
 			label := cmp.Or(step.Action, "Initial state")
 			if actor, pc := p.Action(step.Action); actor != "" {

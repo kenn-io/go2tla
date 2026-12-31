@@ -48,12 +48,13 @@ Admin  longsteps.go:139:2  s.mu.Lock  (waits for the readers)
           service.mu: unlocked -> Admin waits to write
 Admin  longsteps.go:139:2  s.mu.Lock  (has the lock)
           service.phase: ready (3) -> draining (4)  (longsteps.go:141)
+          service.mu: Admin waits to write -> locked by Admin
           Admin defers s.mu.Unlock() with s = service  (longsteps.go:140)
 Admin  longsteps.go:140:8  s.mu.Unlock
           service.mu: locked by Admin -> unlocked
 Client  longsteps.go:97:2  s.mu.RLock
           service.mu: unlocked -> 1 reading
-          Client is about to return {owner: "eu", version: 3, limit: 2, ttl: 1m0s} from service.lookup  (longsteps.go:101 or 103)
+          Client is about to return {owner: "eu", version: 3, limit: 2, ttl: 1m0s} from service.lookup  (longsteps.go:103)
           Client defers s.mu.RUnlock() with s = service  (longsteps.go:98)
           Client's found: nil -> lease  (longsteps.go:99)
           Client's ok: false -> true  (longsteps.go:99)
@@ -64,6 +65,7 @@ Client  longsteps.go:98:8  s.mu.RUnlock
           Client's a: {} -> {lease: {owner: "eu", version: 3, attempt: 1, limit: 2, ttl: 1m0s}, granted: true}  (longsteps.go:118)
 Admin  longsteps.go:131:2  s.mu.Lock  (has the lock)
           service.leases["eu"] deleted, was lease  (longsteps.go:132)
+          service.mu: Admin waits to write -> locked by Admin
 Admin  longsteps.go:134:2  s.mu.Unlock
           service.mu: locked by Admin -> unlocked
           Admin enters service.move(s: service, to: checking (2))  (longsteps.go:135)
@@ -71,6 +73,7 @@ Client  longsteps.go:119:2  s.mu.Lock  (waits for the readers)
           service.mu: unlocked -> Client waits to write
 Client  longsteps.go:119:2  s.mu.Lock  (has the lock)
           service.tunnels: 0 -> 1  (longsteps.go:125)
+          service.mu: Client waits to write -> locked by Client
           Client defers s.mu.Unlock() with s = service  (longsteps.go:120)
 `)
 	compare(t, "the final state", v.Final, `
@@ -116,25 +119,23 @@ B  seats.go:27:2  s.mu.Lock
 `)
 }
 
-// A step that may have gone around the assignment does not say it was made.
-func TestAnAssignmentThatMayNotHaveRunIsNotStated(t *testing.T) {
-	resized := func(taken ...string) string {
-		check := go2tla.Scenario[*seats]{
+// A variable that got a zero says so only where its assignment ran.
+func TestAnAssignmentThatDidNotRunIsNotStated(t *testing.T) {
+	for _, test := range []struct {
+		run  func(*seats)
+		says bool
+	}{
+		{func(s *seats) { s.resize(false) }, false},
+		{func(s *seats) { s.resize(true) }, true},
+	} {
+		v := go2tla.Scenario[*seats]{
 			Setup:  func() *seats { return &seats{max: 1} },
-			Actors: map[string]func(*seats){"A": func(s *seats) { s.resize(true) }},
+			Actors: map[string]func(*seats){"A": test.run},
 			Rules:  map[string]func(*seats) bool{"Never": func(*seats) bool { return !go2tla.Done("A") }},
+		}.ExpectViolation(t, "Never")
+		if text := strings.Join(v.Steps, "\n"); strings.Contains(text, "A's by is 0  (seats.go:69)") != test.says || strings.Contains(text, "A's by") != test.says {
+			t.Errorf("want a line for by: %v\n%s", test.says, text)
 		}
-		if len(taken) > 0 {
-			check.Setup = func() *seats { return &seats{max: 1, taken: []string{"a"}} }
-		}
-		return strings.Join(check.ExpectViolation(t, "Never").Steps, "\n")
-	}
-	if text := resized(); strings.Contains(text, "A's by") {
-		t.Errorf("the text has a value for by, though the step may have gone around it:\n%s", text)
-	}
-	// Control: a value that did change has its line.
-	if text := resized("a"); !strings.Contains(text, "A's by: 0 -> 1  (seats.go:69)") {
-		t.Errorf("the text does not say what by got:\n%s", text)
 	}
 }
 

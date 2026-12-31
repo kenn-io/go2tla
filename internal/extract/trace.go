@@ -71,19 +71,14 @@ type traced struct {
 	// slots holds the slots of each frame, without what depends on where the
 	// caller is.
 	slots map[*frame][]Slot
-	// ran keeps the instructions a step can have run, by its two ends.
-	ran map[[2]int][]int
 }
 
 // traceStep is what one instruction does, as its text says.
 type traceStep struct {
 	next []int
 	// reads lists the slots it reads. sets lists those it gives a new value
-	// whichever way it goes on, and writes all it writes, in whole or in part.
-	reads, sets, writes []string
-	// heap lists the fields it writes in objects. MapWrite stands for the
-	// entries of a map, and "" for a whole object or what the text does not say.
-	heap []string
+	// whichever way it goes on.
+	reads, sets []string
 }
 
 type bits []uint64
@@ -98,7 +93,7 @@ func (p *Program) traced(r *routine) *traced {
 	if !r.planned {
 		r.nested = buildLocalLayout(r).nested
 	}
-	t := &traced{nested: r.nested, keys: map[string]int{}, slots: map[*frame][]Slot{}, ran: map[[2]int][]int{}}
+	t := &traced{nested: r.nested, keys: map[string]int{}, slots: map[*frame][]Slot{}}
 	for _, in := range r.instrs {
 		step := readStep(in)
 		if step.next == nil {
@@ -179,47 +174,17 @@ func readStep(in *instr) traceStep {
 	if next, ok := tla.AppendSuccessors(nil, in.body); ok {
 		s.next = append([]int{}, next...)
 	}
-	add := func(to *[]string, key string) {
-		if !slices.Contains(*to, key) {
-			*to = append(*to, key)
-		}
-	}
 	for _, text := range []string{in.guard, in.body} {
 		for i := 0; i < len(text); i++ {
-			switch {
-			case text[i] == '"':
+			if text[i] == '"' {
 				i = tla.SkipString(text, i)
-			case strings.HasPrefix(text[i:], `s.l["`):
-				if key, _, ok := flatIndexAt(text, i+len("s.l")); ok {
-					add(&s.reads, key)
-				}
-			case strings.HasPrefix(text[i:], `!.l["`):
-				if key, _, ok := flatIndexAt(text, i+len("!.l")); ok {
-					add(&s.writes, key)
-				}
-			case strings.HasPrefix(text[i:], "!.h["):
-				end := tla.Closing(text, i+len("!.h"))
-				if end < 0 {
-					add(&s.heap, "")
-					continue
-				}
-				field := fieldAt(text[end+1:])
-				if value, ok := strings.CutPrefix(text[end+1:], " = "); ok && keepsEntries(tla.ClauseValue(value)) {
-					field = MapWrite
-				}
-				add(&s.heap, field)
-			case strings.HasPrefix(text[i:], "!.h = (new :> "), strings.HasPrefix(text[i:], "!.h = LET made == "):
-				// It makes an object and changes none.
-			case strings.HasPrefix(text[i:], "!.h = "):
-				switch value := tla.ClauseValue(text[i+len("!.h = "):]); {
-				case strings.HasPrefix(value, "GoUnwait("), strings.HasPrefix(value, "[GoUnwait("):
-					// It takes callers off the queues of channels, which the
-					// step's own line is about.
-				case keepsEntries(value):
-					add(&s.heap, MapWrite)
-				default:
-					add(&s.heap, "")
-				}
+				continue
+			}
+			if !strings.HasPrefix(text[i:], `s.l["`) {
+				continue
+			}
+			if key, _, ok := flatIndexAt(text, i+len("s.l")); ok && !slices.Contains(s.reads, key) {
+				s.reads = append(s.reads, key)
 			}
 		}
 	}
@@ -240,14 +205,6 @@ func readStep(in *instr) traceStep {
 	return s
 }
 
-// MapWrite stands for an entry of a map among the fields of objects.
-const MapWrite = "[]"
-
-// keepsEntries reports a new value for a map, which is made of the old one.
-func keepsEntries(value string) bool {
-	return strings.Contains(value, "@@ @") || strings.Contains(value, `\in DOMAIN @`)
-}
-
 // fieldAt reads the field that a write names right after the object, or "".
 func fieldAt(text string) string {
 	if key, _, ok := flatIndexAt(text, 0); ok {
@@ -263,111 +220,24 @@ func fieldAt(text string) string {
 	return ""
 }
 
-// between lists the instructions a caller can have run in one step, from the
-// synchronization point at one program counter up to the next one. to is 0
-// where the caller returned.
-func (r *routine) between(from, to int) []int {
-	if ran, ok := r.trace.ran[[2]int{from, to}]; ok {
-		return ran
+// RanAt gives the place in the code under check of an instruction a step ran.
+func (p *Program) RanAt(actor string, pc int) token.Position {
+	in := p.instruction(actor, pc)
+	if in == nil {
+		return token.Position{}
 	}
-	steps := r.trace.steps
-	// Which instructions the step can come to without passing another point.
-	reached := map[int]bool{}
-	before := map[int][]int{}
-	next := []int{from}
-	for len(next) > 0 {
-		at := next[len(next)-1]
-		next = next[:len(next)-1]
-		if at < 1 || at > len(steps) || reached[at] || at != from && r.instrs[at-1].stop != nil {
-			continue
-		}
-		reached[at] = true
-		for _, on := range steps[at-1].next {
-			before[on] = append(before[on], at)
-			next = append(next, on)
-		}
-	}
-	// And which of those lead to where it ended.
-	var ran []int
-	seen := map[int]bool{}
-	next = append(next[:0], before[to]...)
-	for len(next) > 0 {
-		at := next[len(next)-1]
-		next = next[:len(next)-1]
-		if seen[at] {
-			continue
-		}
-		seen[at] = true
-		ran = append(ran, at)
-		if at != from {
-			next = append(next, before[at]...)
-		}
-	}
-	slices.Sort(ran)
-	r.trace.ran[[2]int{from, to}] = ran
-	return ran
+	return underCheck(in.pos, in.frame)
 }
 
-// Assigned lists the places in the code at which a step can have given a slot
-// its value. certain is set where every way through the step gives it one.
-func (p *Program) Assigned(actor string, from, to int, key string) (places []token.Position, certain bool) {
-	places = p.places(actor, from, to, func(s traceStep) bool { return slices.Contains(s.writes, key) })
-	return places, len(places) > 0 && p.always(actor, from, to, key)
-}
-
-// always reports that no way through a step gets around the instructions that
-// give a slot a new value.
-func (p *Program) always(actor string, from, to int, key string) bool {
-	for _, r := range p.routines {
-		if !slices.Contains(r.runners(), actor) || from < 1 || from > len(r.instrs) {
-			continue
-		}
-		steps, ran := p.traced(r).steps, r.between(from, to)
-		seen := map[int]bool{}
-		for next := []int{from}; len(next) > 0; {
-			at := next[len(next)-1]
-			next = next[:len(next)-1]
-			if _, in := slices.BinarySearch(ran, at); !in || seen[at] || slices.Contains(steps[at-1].sets, key) {
-				continue
-			}
-			seen[at] = true
-			if slices.Contains(steps[at-1].next, to) {
-				return false
-			}
-			next = append(next, steps[at-1].next...)
-		}
-		return true
+// Uses says whether an instruction reads a slot, and whether it gives the slot
+// a value whichever way it goes on.
+func (p *Program) Uses(actor string, pc int, key string) (reads, sets bool) {
+	r := p.routineOf(actor)
+	if r == nil || pc < 1 || pc > len(r.instrs) {
+		return false, false
 	}
-	return false
-}
-
-// Wrote lists the places at which a step can have written a field of an object,
-// or, for MapWrite, an entry of a map.
-func (p *Program) Wrote(actor string, from, to int, field string) []token.Position {
-	return p.places(actor, from, to, func(s traceStep) bool {
-		return slices.Contains(s.heap, field) || slices.Contains(s.heap, "")
-	})
-}
-
-func (p *Program) places(actor string, from, to int, does func(traceStep) bool) []token.Position {
-	for _, r := range p.routines {
-		if !slices.Contains(r.runners(), actor) || from < 1 || from > len(r.instrs) {
-			continue
-		}
-		t := p.traced(r)
-		var found []token.Position
-		for _, at := range r.between(from, to) {
-			if !does(t.steps[at-1]) {
-				continue
-			}
-			in := r.instrs[at-1]
-			if pos := underCheck(in.pos, in.frame); !slices.ContainsFunc(found, func(other token.Position) bool { return other.Filename == pos.Filename && other.Line == pos.Line }) {
-				found = append(found, pos)
-			}
-		}
-		return found
-	}
-	return nil
+	step := p.traced(r).steps[pc-1]
+	return slices.Contains(step.reads, key), slices.Contains(step.sets, key)
 }
 
 // underCheck gives the place in the code under check for one in a test: a
@@ -448,7 +318,7 @@ func (p *Program) frameSlots(r *routine, f *frame, nested bool, labels map[*type
 		for _, d := range f.deferrals {
 			for e, key := range d.copies {
 				if key == k.key {
-					s.Part = types.ExprString(e)
+					s.Part, s.Place = types.ExprString(e), d.places[e]
 				}
 			}
 			if d.armed == k.key || s.Part != "" && s.Armed == "" {

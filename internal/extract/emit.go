@@ -414,6 +414,7 @@ func (p *Program) Flow(contract, rules string) string {
 			indirect = append(indirect, pcAction{pc: i + 1, name: name})
 		}
 		actions = append(actions, r.dispatch(&actionsBuf, indirect)...)
+		flow.replay(&actionsBuf, p.replaying[r.index])
 		flow.write(&bodyBuf)
 
 		fallback := "<<>>"

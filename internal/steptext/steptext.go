@@ -9,7 +9,6 @@
 package steptext
 
 import (
-	"cmp"
 	"fmt"
 	"go/token"
 	"go/types"
@@ -31,8 +30,8 @@ type Program interface {
 	Caller(actor string) bool
 	FuncName(name string) string
 	StopAt(actor string, pc int) (extract.Stop, bool)
-	Assigned(actor string, from, to int, key string) (places []token.Position, certain bool)
-	Wrote(actor string, from, to int, field string) []token.Position
+	RanAt(actor string, pc int) token.Position
+	Uses(actor string, pc int, key string) (reads, sets bool)
 	WaitsFor(actor string, pc int) (slot, object string, fields []string, ok bool)
 	Variable(name string) string
 }
@@ -44,6 +43,8 @@ type Reader struct {
 	names    map[string]string
 	slots    map[at][]extract.Slot
 	states   []state
+	// paths has the instructions each step ran, where the checker told them.
+	paths map[int][]ran
 	// ran names the caller whose step led to each state, where it is one.
 	ran []string
 	// last has the last step in which a value got to a variable of a caller or
@@ -57,6 +58,8 @@ type leftOut struct {
 	// passing is on its way to a variable or an object, which gets it in the
 	// same step or a later one. working only serves an expression or a loop.
 	passing, working int
+	// untraced counts the steps whose instructions the checker did not tell.
+	untraced int
 }
 
 // at is a caller at a program counter.
@@ -99,9 +102,12 @@ func (r *Reader) Step(n int, line string) string {
 	if n == 0 {
 		return line
 	}
-	lines, left := r.changes(line, r.by(n), r.states[n-1], r.states[n], func(actor, value string) bool { return r.gets(n, actor, value) })
+	lines, left := r.changes(line, r.by(n), r.paths[n], r.states[n-1], r.states[n], func(actor, value string) bool { return r.gets(n, actor, value) })
 	r.left.passing += left.passing
 	r.left.working += left.working
+	if r.by(n) != "" && len(r.paths[n]) == 0 {
+		r.left.untraced++
+	}
 	for _, change := range lines {
 		line += indent + wrap(change, indent[1:])
 	}
@@ -123,12 +129,13 @@ func moved(actor, by string, was, is state) bool {
 }
 
 // changes lists what differs between two states. header is the step's own line
-// and by the caller that took it. gets reports a value that a caller gives to a
+// and by the caller that took it, with the path it went. gets reports a value that a caller gives to a
 // variable or an object in this step or a later one.
-func (r *Reader) changes(header, by string, was, is state, gets func(actor, value string) bool) ([]string, leftOut) {
+func (r *Reader) changes(header, by string, path []ran, was, is state, gets func(actor, value string) bool) ([]string, leftOut) {
 	s := r.step(was, is)
-	s.gets, s.header, s.by = gets, header, by
+	s.gets, s.header, s.by, s.path = gets, header, by, path
 	s.heap()
+	s.takesLock()
 	s.wakes()
 	s.locals()
 	s.arrays()
@@ -168,6 +175,7 @@ func (r *Reader) Final() []string {
 		case name == clock:
 		case !r.touched(id) && !held[id]:
 			still++
+		case r.zeroField(name, last.heap.items[i]):
 		default:
 			lines = append(lines, s.whole(name, last.heap.items[i]))
 		}
@@ -245,19 +253,11 @@ func (r *Reader) Holder(actor string) string {
 // that has to change first: the name of who has it, or the count of readers.
 // For a mutex the two are one.
 func (r *Reader) awaits(in state, actor string) (lock, part *node, ok bool) {
-	key, id, fields, ok := r.p.WaitsFor(actor, in.pc(actor))
+	_, _, fields, ok := r.p.WaitsFor(actor, in.pc(actor))
 	if !ok {
 		return nil, nil, false
 	}
-	if key != "" {
-		locals, _ := in.locals.at(actor)
-		for _, slot := range r.calls(actor, in.pc(actor)) {
-			if v, ok := find(locals, slot); ok && slot.Key == key {
-				id, _ = tla.Unquote(v.text)
-			}
-		}
-	}
-	part, ok = in.object(id)
+	part, ok = in.object(r.lockedObject(in, actor))
 	lock = part
 	for _, field := range fields {
 		if ok {
@@ -289,9 +289,12 @@ func (r *Reader) touched(key string) bool {
 	return false
 }
 
-// text says what is left out, in one line, or in none.
+// text says what is left out, or nothing.
 func (l leftOut) text() []string {
-	var parts []string
+	var parts, lines []string
+	if l.untraced > 0 {
+		lines = append(lines, fmt.Sprintf("(the check could not follow %d of the steps line by line, so their changes name no line)", l.untraced))
+	}
 	if l.passing > 0 {
 		parts = append(parts, fmt.Sprintf("%d on their way to a variable or an object that gets them", l.passing))
 	}
@@ -299,9 +302,9 @@ func (l leftOut) text() []string {
 		parts = append(parts, fmt.Sprintf("%d that serve an expression or a loop", l.working))
 	}
 	if len(parts) == 0 {
-		return nil
+		return lines
 	}
-	return []string{"(the steps leave out values the check keeps for itself: " + strings.Join(parts, ", and ") + ")"}
+	return append(lines, "(the steps leave out values the check keeps for itself: "+strings.Join(parts, ", and ")+")")
 }
 
 // clock is the entry of the heap that holds what the model knows of the
@@ -451,11 +454,13 @@ type step struct {
 	part  int
 	gets  func(actor, value string) bool
 	left  leftOut
-	// header is the step's own line, and at the place in the code that made
-	// the change the next line is about.
-	header, at string
-	// by is the caller that took the step, where it is one.
-	by string
+	// header is the step's own line, and by the caller that took the step,
+	// where it is one.
+	header, by string
+	// path has the instructions the step ran, and on is the value that the
+	// lines do says are about, which finds the one that changed it.
+	path []ran
+	on   *followed
 	// object is set while the fields compared are an object's own.
 	object bool
 	// shown holds the elements of arrays that the lines so far show as they
@@ -489,8 +494,10 @@ func (r *Reader) step(was, is state) *step {
 
 func (s *step) say(format string, args ...any) {
 	line := fmt.Sprintf(format, args...)
-	if s.at != "" && !names(line, s.at) {
-		line += "  (" + s.at + ")"
+	if s.on != nil {
+		if at := s.place(s.lastChange(*s.on)); at != "" && !names(line, at) {
+			line += "  (" + at + ")"
+		}
 	}
 	s.parts[s.part] = append(s.parts[s.part], line)
 }
@@ -501,32 +508,14 @@ func names(line, place string) bool {
 	return found && (after == "" || after[0] < '0' || after[0] > '9')
 }
 
-// from sets the place in the code that the lines do says come from. The step
-// starts at the place of its header, which needs no second mention.
-func (s *step) from(places []token.Position, do func()) {
-	defer func(before string) { s.at = before }(s.at)
-	s.at = s.place(places)
-	do()
-}
-
-// place names the line of a change, or the two that can have made it.
-func (s *step) place(places []token.Position) string {
-	if len(places) == 0 || len(places) > 2 || !places[0].IsValid() {
+// place names the line of an instruction. The step starts at the place of its
+// header, which needs no second mention.
+func (s *step) place(at token.Position) string {
+	line := ":" + strconv.Itoa(at.Line)
+	if !at.IsValid() || strings.Contains(s.header, at.Filename+line+":") {
 		return ""
 	}
-	places = inOrder(places)
-	line := func(p token.Position) string { return near(p.Filename) + ":" + strconv.Itoa(p.Line) }
-	at := line(places[0])
-	if len(places) == 2 {
-		if places[0].Filename == places[1].Filename {
-			return at + " or " + strconv.Itoa(places[1].Line)
-		}
-		return at + " or " + line(places[1])
-	}
-	if strings.Contains(s.header, places[0].Filename+":"+strconv.Itoa(places[0].Line)+":") {
-		return ""
-	}
-	return at
+	return near(at.Filename) + line
 }
 
 // near shortens the path of a file outside the package, as one of a library
@@ -536,25 +525,6 @@ func near(file string) string {
 		return file
 	}
 	return filepath.Base(filepath.Dir(file)) + "/" + filepath.Base(file)
-}
-
-func inOrder(places []token.Position) []token.Position {
-	return slices.SortedFunc(slices.Values(places), func(a, b token.Position) int {
-		return cmp.Or(strings.Compare(a.Filename, b.Filename), a.Line-b.Line)
-	})
-}
-
-// wrote lists the places at which the callers that went on in the step can
-// have written a field of an object.
-func (s *step) wrote(field string) []token.Position {
-	var places []token.Position
-	for _, key := range s.is.pcs.keys {
-		actor, _ := tla.Unquote(key)
-		if from, to := s.was.pc(actor), s.is.pc(actor); from > 0 && moved(actor, s.by, s.was, s.is) {
-			places = append(places, s.p.Wrote(actor, from, to, field)...)
-		}
-	}
-	return slices.CompactFunc(inOrder(places), func(a, b token.Position) bool { return a.Filename == b.Filename && a.Line == b.Line })
 }
 
 // add compares two values part by part, and says each that differs.
@@ -575,7 +545,7 @@ func (s *step) add(path string, t types.Type, was, is *node) {
 	if s.object {
 		most = 6
 	}
-	whole := many > most && (zero(was, t) || zero(is, t))
+	whole := many > most && (zero(was, t) || zero(is, t)) && !locked(t, was, is)
 	if st := structType(t); !whole && st != nil && !special(t) && len(was.keys) > 0 && len(was.keys) == len(is.keys) {
 		if s.addFields(path, st, was, is) {
 			return
@@ -583,13 +553,32 @@ func (s *step) add(path string, t types.Type, was, is *node) {
 	}
 	if a := arrayType(t); !whole && a != nil && (many < 3 || !number(a.Elem())) && was.kind == tuple && is.kind == tuple && len(was.items) == len(is.items) {
 		for i := range is.items {
-			s.add(fmt.Sprintf("%s[%d]", path, i), a.Elem(), was.items[i], is.items[i])
+			s.into(strconv.Itoa(i+1), func() { s.add(fmt.Sprintf("%s[%d]", path, i), a.Elem(), was.items[i], is.items[i]) })
 		}
 		return
 	}
 	moved := s.moved(t, was, is)
 	before, after := s.pair(t, was, is, moved != "")
 	s.say("%s: %s -> %s%s", path, before, after, moved)
+}
+
+// locked reports a struct with a lock that changed, which has a line of its own.
+func locked(t types.Type, was, is *node) bool {
+	st := structType(t)
+	if st == nil {
+		return false
+	}
+	if special(t) {
+		return strings.HasSuffix(typeName(t), "Mutex") && !same(was, is)
+	}
+	for f := range st.Fields() {
+		a, ok1 := was.at(f.Name())
+		b, ok2 := is.at(f.Name())
+		if ok1 && ok2 && locked(f.Type(), a, b) {
+			return true
+		}
+	}
+	return false
 }
 
 // addFields says which fields differ, in the order the struct has them. It
@@ -610,14 +599,9 @@ func (s *step) addFields(path string, st *types.Struct, was, is *node) bool {
 	if len(pairs) != len(is.keys) {
 		return false
 	}
-	object := s.object
 	s.object = false
 	for _, p := range pairs {
-		if object && !same(p.was, p.is) {
-			s.from(s.wrote(p.f.Name()), func() { s.add(path+"."+p.f.Name(), p.f.Type(), p.was, p.is) })
-			continue
-		}
-		s.add(path+"."+p.f.Name(), p.f.Type(), p.was, p.is)
+		s.into(strconv.Quote(p.f.Name()), func() { s.add(path+"."+p.f.Name(), p.f.Type(), p.was, p.is) })
 	}
 	return true
 }
@@ -707,12 +691,14 @@ func (s *step) heap() {
 		case old && same(was, is):
 		case !old && o.Kind == extract.ArrayObject:
 			s.fresh = append(s.fresh, id)
+		case !old && s.zeroField(id, is):
+			// Left out as in the text of a struct.
 		case !old:
 			s.part = made
-			s.from(s.madeAt(id, o), func() { s.say("new %s", s.whole(id, is)) })
+			s.makes(id, o, is)
 			s.part = shared
 		default:
-			s.change(id, o, was, is)
+			s.follow(s.ofObject(id), func() { s.change(id, o, was, is) })
 		}
 	}
 	for _, key := range s.was.heap.keys {
@@ -722,12 +708,40 @@ func (s *step) heap() {
 	}
 }
 
-// madeAt gives the place that made an object, unless its name has it.
-func (s *step) madeAt(id string, o extract.Object) []token.Position {
-	if strings.Contains(s.names[id], "@") {
-		return nil
+// zeroField reports a field that lives in an object of its own, as one whose
+// address the code takes does, and that holds its zero value.
+func (r *Reader) zeroField(id string, n *node) bool {
+	if _, _, ok := r.owner(id); !ok {
+		return false
 	}
-	return []token.Position{o.Pos}
+	o := r.object(id)
+	if v := cell(n); o.Kind == extract.CellObject && v != nil {
+		return zero(v, o.Type)
+	}
+	return o.Kind == extract.StructObject && zero(n, o.Type)
+}
+
+// makes says that the step made an object, and where. A variable has the line
+// that gave it its value, which its declaration need not.
+func (s *step) makes(id string, o extract.Object, is *node) {
+	f := s.ofObject(id)
+	if o.Kind != extract.CellObject {
+		f = followed{at: s.made(id)}
+	}
+	s.follow(f, func() { s.say("new %s", s.whole(id, is)) })
+}
+
+// made gives the place that made an object, unless its name has it.
+func (s *step) made(id string) token.Position {
+	if strings.Contains(s.names[id], "@") {
+		return token.Position{}
+	}
+	for _, in := range s.path {
+		if _, there := in.heap.at(id); there {
+			return s.p.RanAt(in.actor, in.pc)
+		}
+	}
+	return token.Position{}
 }
 
 // change says what differs in one object.
@@ -742,21 +756,19 @@ func (s *step) change(id string, o extract.Object, was, is *node) {
 	case extract.CellObject:
 		a, b := cell(was), cell(is)
 		if a != nil && b != nil {
-			s.from(s.wrote("v"), func() { s.add(name, o.Type, a, b) })
+			s.into(`"v"`, func() { s.add(name, o.Type, a, b) })
 			return
 		}
 		if arrayType(o.Type) != nil {
 			a, ok1 := was.fields("e", "c")
 			b, ok2 := is.fields("e", "c")
 			if ok1 && ok2 && same(a[1], b[1]) {
-				s.add(name, o.Type, a[0], b[0])
+				s.into(`"e"`, func() { s.add(name, o.Type, a[0], b[0]) })
 				return
 			}
 		}
 	case extract.MapObject:
-		done := false
-		s.from(s.wrote(extract.MapWrite), func() { done = s.changeMap(id, o.Type, was, is) })
-		if done {
+		if s.changeMap(id, o.Type, was, is) {
 			return
 		}
 	case extract.ChanObject:
@@ -785,7 +797,7 @@ func (s *step) change(id string, o extract.Object, was, is *node) {
 		// An object of the model's own keeps its fields apart, and a package
 		// variable's cell holds one value.
 		if a, b := cell(was), cell(is); a != nil && b != nil {
-			s.add(name, nil, a, b)
+			s.into(`"v"`, func() { s.add(name, nil, a, b) })
 			return
 		}
 		if len(was.keys) > 0 && was.kind == is.kind && slices.Equal(slices.Sorted(slices.Values(was.keys)), slices.Sorted(slices.Values(is.keys))) {
@@ -802,7 +814,7 @@ func (s *step) change(id string, o extract.Object, was, is *node) {
 					field = key
 				}
 				before, _ := was.entry(key)
-				s.add(name+"."+field, nil, before, is.items[i])
+				s.into(key, func() { s.add(name+"."+field, nil, before, is.items[i]) })
 			}
 			return
 		}
@@ -833,15 +845,17 @@ func (s *step) changeMap(id string, t types.Type, was, is *node) bool {
 		return name + "[" + s.after().value(parse(key), m.Key()) + "]"
 	}
 	for i, key := range keys {
-		if j := slices.Index(oldKeys, key); j >= 0 {
-			s.add(at(key), m.Elem(), old[j], items[i])
-		} else {
-			s.say("%s = %s", at(key), s.after().value(items[i], m.Elem()))
-		}
+		s.into(key, func() {
+			if j := slices.Index(oldKeys, key); j >= 0 {
+				s.add(at(key), m.Elem(), old[j], items[i])
+			} else {
+				s.say("%s = %s", at(key), s.after().value(items[i], m.Elem()))
+			}
+		})
 	}
 	for j, key := range oldKeys {
 		if !slices.Contains(keys, key) {
-			s.say("%s deleted, was %s", at(key), s.before().value(old[j], m.Elem()))
+			s.into(key, func() { s.say("%s deleted, was %s", at(key), s.before().value(old[j], m.Elem())) })
 		}
 	}
 	return true
@@ -856,6 +870,7 @@ func (s *step) changeChan(id string, t types.Type, was, is *node) bool {
 	}
 	name := s.held(id)
 	list := types.NewSlice(c.Elem())
+	keys := []string{"buf", "cap", "closed", "rq", "sq"}
 	for i, part := range []string{"buffer", "capacity", "closed", "receivers waiting", "senders waiting"} {
 		if same(a[i], b[i]) {
 			continue
@@ -865,7 +880,7 @@ func (s *step) changeChan(id string, t types.Type, was, is *node) bool {
 		if before == after {
 			before, after = a[i].text, b[i].text
 		}
-		s.say("%s %s: %s -> %s", name, part, before, after)
+		s.into(strconv.Quote(keys[i]), func() { s.say("%s %s: %s -> %s", name, part, before, after) })
 	}
 	return true
 }
@@ -957,12 +972,7 @@ func (s *step) locals() {
 		slots := s.calls(actor, to)
 		for i, slot := range slots {
 			if !live[slot.Frame] && (i == 0 || slots[i-1].Frame != slot.Frame) {
-				s.from([]token.Position{slot.At}, func() { s.enter(actor, is, slots[i:]) })
-			}
-			var assigned []token.Position
-			always := false
-			if moved(actor, s.by, s.was, s.is) {
-				assigned, always = s.p.Assigned(actor, from, to, slot.Key)
+				s.follow(followed{at: slot.At}, func() { s.enter(actor, is, slots[i:]) })
 			}
 			now, ok := find(is, slot)
 			if !ok {
@@ -970,27 +980,26 @@ func (s *step) locals() {
 				break
 			}
 			old := s.earlier(slot, live[slot.Frame], was)
+			given := s.variable(actor, slot, old)
 			_, certain := s.passed(slot, now)
 			switch {
 			case !live[slot.Frame] && slot.Given && slot.Var != "":
 				// The line of the call has the value, or the name alone. Then
 				// what the parameter holds now has a line of its own.
 				if !certain && !slot.Place {
-					s.from(assigned, func() { s.say("%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after())) })
+					s.follow(given, func() { s.say("%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after())) })
 				}
 				continue
 			case slot.Part != "" && certain && s.arms(slot, slots, live[slot.Frame], was, is):
 				continue
-			}
-			s.from(assigned, func() {
-				if same(old, now) && slot.Var != "" && !slot.Shared && !slot.Beside && !readable[slot.Key] && moved(actor, s.by, s.was, s.is) && (slot.Live || always) && !noError(slot.Type, now) {
-					// No code could read the variable before the step. Where
-					// some can after it, the step gave it this value too.
-					s.say("%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after()))
-					return
+			case same(old, now) && slot.Var != "" && !slot.Shared && !slot.Beside && !readable[slot.Key] && !noError(slot.Type, now):
+				// No code could read the variable before the step.
+				if at, ok := s.givenAgain(actor, slot, old); ok {
+					s.follow(followed{at: at}, func() { s.say("%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after())) })
 				}
-				s.local(actor, slot, old, now, func() string { return s.kept(slot, slots, is) })
-			})
+				continue
+			}
+			s.follow(given, func() { s.local(actor, slot, old, now, func() string { return s.kept(slot, slots, is) }) })
 		}
 	}
 }
@@ -1022,7 +1031,7 @@ func text(n *node) string {
 // the one after the step, so a parameter the function assigns may hold a later
 // value, and a slice may have later elements.
 func (s *step) passed(slot extract.Slot, v *node) (string, bool) {
-	if slot.Given && !slot.Passed {
+	if slot.Given && !slot.Passed || slot.Place {
 		return "", false
 	}
 	w := s.after()
@@ -1146,7 +1155,6 @@ func (s *step) keeps(actor string, slot extract.Slot, is *node) {
 func (s *step) arrays() {
 	s.part = made
 	for _, id := range s.fresh {
-		s.at = s.place(s.madeAt(id, s.Reader.object(id)))
 		is, _ := s.is.object(id)
 		parts, ok := is.fields("e", "c")
 		all := ok && parts[0].kind == tuple
@@ -1157,11 +1165,10 @@ func (s *step) arrays() {
 			all = all && capacity(parts) == ""
 		}
 		if !all {
-			s.say("new %s", s.whole(id, is))
+			s.follow(followed{at: s.made(id)}, func() { s.say("new %s", s.whole(id, is)) })
 		}
 	}
 	s.part = shared
-	s.at = s.place(s.wrote("e"))
 	for _, e := range s.written {
 		if at := (cellOf{e.array, e.index}); s.shown[at] && (s.past[at] || e.was == nil) {
 			// The line of a slice shows what the element was and is.
@@ -1171,11 +1178,17 @@ func (s *step) arrays() {
 		if path == "" || path != s.holder(e.array, e.index, s.was) {
 			path = fmt.Sprintf("%s[%d]", s.names[e.array], e.index)
 		}
-		if e.was == nil {
-			s.say("%s = %s", path, s.after().value(e.is, e.typ))
-			continue
-		}
-		s.add(path, e.typ, e.was, e.is)
+		s.follow(s.ofObject(e.array), func() {
+			s.into(`"e"`, func() {
+				s.into(strconv.Itoa(e.index+1), func() {
+					if e.was == nil {
+						s.say("%s = %s", path, s.after().value(e.is, e.typ))
+						return
+					}
+					s.add(path, e.typ, e.was, e.is)
+				})
+			})
+		})
 	}
 }
 

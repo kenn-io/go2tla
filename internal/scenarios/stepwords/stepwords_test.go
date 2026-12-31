@@ -48,8 +48,8 @@ A  stepwords.go:59:2  d.mu.Unlock
 A  stepwords.go:74:1  starts
           A enters desk.tally(d: desk)
 A  stepwords.go:75:2  d.mu.Lock
-          desk.count["a"]: 1 -> 2  (stepwords.go:76 or 77)
-          desk.byID[1] = job  (stepwords.go:76 or 77)
+          desk.count["a"]: 1 -> 2  (stepwords.go:76)
+          desk.byID[1] = job  (stepwords.go:77)
           desk.mu: unlocked -> locked by A
           new job {id: 7}  (stepwords.go:77)
 A  stepwords.go:78:2  d.mu.Unlock
@@ -216,7 +216,7 @@ A  stepwords.go:181:2  d.mu.Unlock
 A  stepwords.go:194:1  starts
           A enters desk.bumps(d: desk)
           A enters desk.bump(d: desk, n)
-          A's n is 2  (stepwords.go:186 or 194)
+          A's n is 2  (stepwords.go:186)
           A's sum: 0 -> 3  (stepwords.go:187)
 A  stepwords.go:188:2  d.mu.Lock
           desk.in.pair[0]: 0 -> 3  (stepwords.go:189)

@@ -95,9 +95,9 @@ func (p *program) Slots(_ string, pc int) []extract.Slot {
 	return p.slots
 }
 
-func (p *program) Assigned(string, int, int, string) ([]token.Position, bool) { return nil, false }
-func (p *program) Wrote(string, int, int, string) []token.Position            { return nil }
-func (p *program) Variable(name string) string                                { return name }
+func (p *program) RanAt(string, int) token.Position      { return token.Position{} }
+func (p *program) Uses(string, int, string) (bool, bool) { return false, false }
+func (p *program) Variable(name string) string           { return name }
 func (p *program) WaitsFor(string, int) (string, string, []string, bool) {
 	return "", deskID, []string{"rw", "r"}, p.waits
 }
