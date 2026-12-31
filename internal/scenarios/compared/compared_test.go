@@ -93,7 +93,8 @@ func TestARuleGivesAValue(t *testing.T) {
 
 // So does a state in Reached, which no other comparison names.
 func TestAReachedStateGivesAValue(t *testing.T) {
-	check := scenariotest.One(fresh, func(b *box) { b.n = number(b.in) }, "Any", func(*box) bool { return true })
+	run := func(b *box) { b.n = number(b.in) }
+	check := scenariotest.One(fresh, run, "Any", func(*box) bool { return true })
 	check.Reached = map[string]func(*box) bool{"Teapot": func(b *box) bool { return b.n == 418 }}
 	check.Verify(t)
 }
