@@ -849,7 +849,7 @@ No order took the other way, so the pass says nothing about the code behind it. 
 
 Covered are `if` and `for` conditions, cases of a `switch` with or without a value, and each `&&` or `||` operand in them. Not covered are `select`, type switches, `range`, other boolean expressions, code in `_test.go` files (stubs too), followed library source, constant conditions and those only `Setup` runs. The last line, `not listed:`, counts comparisons of an error with `nil` that never saw an error (an error that always comes is listed); other comparisons with `nil`; constant `switch` cases; conditions behind these; and conditions in functions no caller came to, as one that fits a callback but is never passed.
 
-Each part shows at most ten places or conditions and counts any missing. `GO2TLA_ONE_WAY=all` shows every line, also those otherwise only counted or left out. If the checker's answer is missing or unreadable, the log says so.
+Each part shows at most ten places or conditions and counts any missing. `GO2TLA_ONE_WAY=all` shows every line, also those otherwise only counted or left out. If the checker's answer is missing or unreadable, the log says so. Should the log itself stop a check, the check runs again without it and says that it did. A rule that loops over pairs of objects takes longer with the log. In our runs with 30 objects it took two to three times as long.
 
 ### Calls outside the package
 

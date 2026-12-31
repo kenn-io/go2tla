@@ -139,6 +139,36 @@ func (s *shop) stockTakeLetsGo() {
 	s.sold -= 3
 }
 
+// belt loads its first item while another one is the current one.
+type belt struct {
+	mu                    sync.Mutex
+	first, current, other *item
+}
+
+type item struct {
+	mu   sync.Mutex
+	n    int
+	self *item
+}
+
+func (b *belt) loads() {
+	b.mu.Lock()
+	b.current = b.other
+	b.first.n++
+	b.mu.Unlock()
+	b.mu.Lock()
+	b.first.n--
+	b.current = b.first
+	b.mu.Unlock()
+}
+
+func (i *item) leaves() {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.self = nil
+	i.n += 3
+}
+
 // lease is a number one holds.
 type lease struct {
 	id   int

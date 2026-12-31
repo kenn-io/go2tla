@@ -283,7 +283,7 @@ func anyDeskBelow(p *pool) bool {
 // The rule never comes to the loop, so the log does not say that the loop has
 // no object. There is one.
 func TestALoopBehindAnElseIsNotEmpty(t *testing.T) {
-	if got := text(t, jobs((*pool).run, anyDeskBelow)); strings.Contains(got, "always empty") {
+	if got := text(t, jobs((*pool).run, anyDeskBelow)); strings.Contains(got, "is empty") {
 		t.Errorf("got %s", got)
 	}
 }
@@ -346,6 +346,56 @@ func TestARuleBehindAConditionThatWorks(t *testing.T) {
 	// At its edge from the start, with a count that goes up and down.
 	if got := text(t, shops(soldOutAndOpen, (*shop).sellAndRefund, soldIfOpen)); got != "" {
 		t.Errorf("got %s", got)
+	}
+}
+
+func currentInLoop(b *belt) bool {
+	for _, i := range go2tla.All[*item]() {
+		if i == b.current && i.n > 1 {
+			return false
+		}
+	}
+	return true
+}
+
+func currentIsFirst(b *belt) bool {
+	if b.first == b.current {
+		return b.first.n < 2
+	}
+	return true
+}
+
+func itself(i *item) bool { return i.self != i || i.n < 2 }
+
+// A comparison of two pointers picks an object for as long as the one it asks
+// for stays the same. Here it changes, and hides what the count does.
+func TestAPointerThatChangesHidesStates(t *testing.T) {
+	belts := func(rule func(*belt) bool) go2tla.Scenario[*belt] {
+		return go2tla.Scenario[*belt]{
+			Setup: func() *belt {
+				first := &item{}
+				return &belt{first: first, current: first, other: &item{}}
+			},
+			Actors: map[string]func(*belt){"a": (*belt).loads},
+			Rules:  map[string]func(*belt) bool{"R": rule},
+		}
+	}
+	for name, rule := range map[string]func(*belt) bool{"in a loop": currentInLoop, "by two fields": currentIsFirst} {
+		if got := text(t, belts(rule)); got != "" {
+			t.Errorf("%s: got %s", name, got)
+		}
+	}
+	got := text(t, go2tla.Scenario[*item]{
+		Setup: func() *item {
+			i := &item{}
+			i.self = i
+			return i
+		},
+		Actors: map[string]func(*item){"a": (*item).leaves},
+		Rules:  map[string]func(*item) bool{"R": itself},
+	})
+	if got != "" {
+		t.Errorf("the object the rule is about: got %s", got)
 	}
 }
 

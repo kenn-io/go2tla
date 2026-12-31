@@ -492,6 +492,9 @@ func TestANamedPartWasNotPutToTheTest(t *testing.T) {
 				note("broken")
 				return
 			}
+			if seen.Defect != "" {
+				t.Errorf("the log stopped the check: %s\n%s", seen.Defect, text)
+			}
 			if len(seen.Rules) == 0 {
 				note("silent")
 			}

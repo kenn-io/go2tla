@@ -86,8 +86,9 @@ type guard struct {
 	loop    bool
 	before  int
 	through bool
-	// picks is set for one that picks an object, as p == h.right. Any other one
-	// that went both ways hides states from the parts in next.
+	// picks is set for one that picks an object, as p == h.right, while h.right
+	// is the same one. Any other one that went both ways hides states from the
+	// parts in next.
 	picks bool
 }
 
@@ -164,6 +165,10 @@ func (r *Rule) untested(open map[int]bool, known facts) []cause {
 		}
 		return !open[r.parts[n].register+1]
 	}
+	// same reports a part whose values were the same each time.
+	same := func(n int) bool {
+		return !slices.ContainsFunc(r.parts[n].reads, func(w int) bool { return w >= 0 && !open[r.watches[w].mark+1] })
+	}
 	// hidden reports a part that may not have been read in every state, for what
 	// the rule asked before it. The count or the loop may be another one there.
 	var hidden func(n int) bool
@@ -173,7 +178,7 @@ func (r *Rule) untested(open map[int]bool, known facts) []cause {
 			return true
 		}
 		return p.unsure || slices.ContainsFunc(r.guards, func(g guard) bool {
-			return !g.loop && !g.picks && slices.Contains(g.next, n) && (r.parts[g.part].moved || was(g.part, true) && was(g.part, false))
+			return !g.loop && !(g.picks && same(g.part)) && slices.Contains(g.next, n) && (r.parts[g.part].moved || was(g.part, true) && was(g.part, false))
 		})
 	}
 	var causes []cause

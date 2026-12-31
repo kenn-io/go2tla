@@ -175,14 +175,15 @@ func (w *watcher) picks(e ast.Expr) bool {
 	return picks
 }
 
-// varies reports the variable of a loop.
+// varies reports the variable of a loop. The object of the rule is one and the
+// same.
 func (w *watcher) varies(e ast.Expr) bool {
 	id, ok := w.resolve(e).(*ast.Ident)
 	if !ok || !isPointer(w.t.info.TypeOf(id)) {
 		return false
 	}
-	_, ok = w.t.info.Uses[id].(*types.Var)
-	return ok
+	v, ok := w.t.info.Uses[id].(*types.Var)
+	return ok && w.t.names[v] != "goRoot"
 }
 
 // room gives how far a comparison of two integers is from its other answer, or
