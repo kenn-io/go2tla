@@ -123,9 +123,8 @@ func textTables(chars []rune) (string, string) {
 	return strings.Join(forward, " @@ "), strings.Join(back, " @@ ")
 }
 
-// textDefinitions writes the operators that turn text into bytes and back,
-// with a table for every ASCII character and every other one the module uses.
-func textDefinitions(parts ...string) string {
+// beyondASCII lists the characters outside ASCII that parts of a module use.
+func beyondASCII(parts ...string) []rune {
 	extra := map[rune]bool{}
 	// string(r) gives U+FFFD where r is no character. Bytes that decode
 	// to it with no constant that has it end the check.
@@ -139,12 +138,19 @@ func textDefinitions(parts ...string) string {
 			}
 		}
 	}
+	return slices.Sorted(maps.Keys(extra))
+}
+
+// textDefinitions writes the operators that turn text into bytes and back,
+// with a table for every ASCII character and every other one the module uses.
+func textDefinitions(parts ...string) string {
+	extra := beyondASCII(parts...)
 	asciiBytes, asciiChars := asciiTables()
 	var sep, extraBytes, extraChars string
 	length := "Len(t)"
 	if len(extra) > 0 {
 		sep = " @@ "
-		extraBytes, extraChars = textTables(slices.Sorted(maps.Keys(extra)))
+		extraBytes, extraChars = textTables(extra)
 		length = "Len(GoBytes(t))"
 	}
 	return `\* The bytes of each character a string can hold, and back.

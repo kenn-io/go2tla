@@ -30,6 +30,7 @@ type Desk struct {
 	got    int
 
 	left, right chan int
+	raw         []byte
 	now         func() time.Time
 }
 
@@ -146,5 +147,31 @@ func (d *Desk) Take() {
 		d.got = 1
 	case <-d.right:
 		d.got = 2
+	}
+}
+
+// Start does the same on two lines, and starts a goroutine after the second.
+func (d *Desk) Start() {
+	select {
+	case <-d.left:
+		d.late = 5
+	case <-d.right:
+		d.late = 5
+		go d.finish()
+	}
+	d.mu.Lock()
+	d.mu.Unlock()
+}
+
+func (d *Desk) finish() {
+	d.mu.Lock()
+	d.got = 2
+	d.mu.Unlock()
+}
+
+// Measure makes a text of bytes, which no state has.
+func (d *Desk) Measure() {
+	if len(string(d.raw)) == 2 {
+		d.late = 5
 	}
 }

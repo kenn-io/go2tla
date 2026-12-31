@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
 func newDesk() *Desk {
@@ -21,7 +22,7 @@ func TestAStepNamesOnlyLinesThatRan(t *testing.T) {
 		want string
 	}{
 		"a receiver held by value": {(*Desk).Put, func(d *Desk) bool { return d.front.books == 0 }, `
-Ann  desk.go:36:1  starts
+Ann  desk.go:37:1  starts
           Ann enters Desk.Put(d: Desk)
           Ann enters shelf.put(s)
 Ann  desk.go:16:2  s.mu.Lock
@@ -30,80 +31,80 @@ Ann  desk.go:16:2  s.mu.Lock
           Ann defers s.mu.Unlock() with s  (desk.go:17)
 `},
 		"two maps": {(*Desk).Count, func(d *Desk) bool { return d.byRow[7] == 0 }, `
-Ann  desk.go:38:1  starts
+Ann  desk.go:39:1  starts
           Ann enters Desk.Count(d: Desk)
-Ann  desk.go:39:2  d.mu.Lock
-          Desk.byName["ann"] = 1  (desk.go:41)
-          Desk.byRow[7] = 1  (desk.go:42)
+Ann  desk.go:40:2  d.mu.Lock
+          Desk.byName["ann"] = 1  (desk.go:42)
+          Desk.byRow[7] = 1  (desk.go:43)
           Desk.mu: unlocked -> locked by Ann
-          Ann defers d.mu.Unlock() with d = Desk  (desk.go:40)
+          Ann defers d.mu.Unlock() with d = Desk  (desk.go:41)
 `},
 		"a comparison of times": {(*Desk).Close, func(d *Desk) bool { return !d.closed }, `
-Ann  desk.go:45:1  starts
+Ann  desk.go:46:1  starts
           Ann enters Desk.Close(d: Desk)
-Ann  desk.go:46:2  d.mu.Lock
-          Desk.closed: false -> true  (desk.go:48)
+Ann  desk.go:47:2  d.mu.Lock
+          Desk.closed: false -> true  (desk.go:49)
           Desk.mu: unlocked -> locked by Ann
 `},
 		"a loop that never ran": {(*Desk).Sweep, func(*Desk) bool { return !go2tla.Done("Ann") }, `
-Ann  desk.go:53:1  starts
+Ann  desk.go:54:1  starts
           Ann enters Desk.Sweep(d: Desk)
-Ann  desk.go:54:2  d.mu.Lock
+Ann  desk.go:55:2  d.mu.Lock
           Desk.mu: unlocked -> locked by Ann
-          Ann defers d.mu.Unlock() with d = Desk  (desk.go:55)
-Ann  desk.go:55:8  d.mu.Unlock
+          Ann defers d.mu.Unlock() with d = Desk  (desk.go:56)
+Ann  desk.go:56:8  d.mu.Unlock
           Desk.mu: locked by Ann -> unlocked
           Ann returns
 `},
 		"the machine's clock": {(*Desk).Overdue, func(d *Desk) bool { return d.late == 0 }, `
-Ann  desk.go:63:1  starts
+Ann  desk.go:64:1  starts
           Ann enters Desk.Overdue(d: Desk)
-          Ann's started: 0001-01-01T00:00:00Z -> <the clock reading of Ann at desk.go:64:13>
-Ann  desk.go:65:2  d.mu.Lock
-          Desk.late: 0 -> 5  (desk.go:66)
+          Ann's started: 0001-01-01T00:00:00Z -> <the clock reading of Ann at desk.go:65:13>
+Ann  desk.go:66:2  d.mu.Lock
+          Desk.late: 0 -> 5  (desk.go:67)
           Desk.mu: unlocked -> locked by Ann
 `},
 		"variables with an address": {(*Desk).Swap, func(d *Desk) bool { return d.late == 0 }, `
-Ann  desk.go:74:1  starts
-          new int#Ann.1 = 0  (desk.go:75)
-          new int#Ann.2 = 0  (desk.go:75)
+Ann  desk.go:75:1  starts
+          new int#Ann.1 = 0  (desk.go:76)
+          new int#Ann.2 = 0  (desk.go:76)
           Ann enters Desk.Swap(d: Desk)
-          Ann's a is int#Ann.1  (desk.go:75)
-          Ann's b is int#Ann.2  (desk.go:75)
-          Ann's p: nil -> int#Ann.1  (desk.go:76)
-          Ann's q: nil -> int#Ann.2  (desk.go:76)
-Ann  desk.go:77:2  d.mu.Lock
-          int#Ann.1: 0 -> 1  (desk.go:78)
-          int#Ann.2: 0 -> 2  (desk.go:79)
+          Ann's a is int#Ann.1  (desk.go:76)
+          Ann's b is int#Ann.2  (desk.go:76)
+          Ann's p: nil -> int#Ann.1  (desk.go:77)
+          Ann's q: nil -> int#Ann.2  (desk.go:77)
+Ann  desk.go:78:2  d.mu.Lock
+          int#Ann.1: 0 -> 1  (desk.go:79)
+          int#Ann.2: 0 -> 2  (desk.go:80)
           Desk.mu: unlocked -> locked by Ann
-Ann  desk.go:80:2  d.mu.Unlock
+Ann  desk.go:81:2  d.mu.Unlock
           Desk.mu: locked by Ann -> unlocked
-Ann  desk.go:81:2  d.mu.Lock
-          Desk.late: 0 -> 3  (desk.go:82)
+Ann  desk.go:82:2  d.mu.Lock
+          Desk.late: 0 -> 3  (desk.go:83)
           Desk.mu: unlocked -> locked by Ann
 `},
 		"an assignment not reached": {(*Desk).Look, func(d *Desk) bool { return d.late == 0 }, `
-Ann  desk.go:87:1  starts
+Ann  desk.go:88:1  starts
           Ann enters Desk.Look(d: Desk)
-Ann  desk.go:88:2  d.mu.Lock
+Ann  desk.go:89:2  d.mu.Lock
           Desk.mu: unlocked -> locked by Ann
-          Ann's ok is false  (desk.go:89)
-Ann  desk.go:93:2  d.mu.Unlock
+          Ann's ok is false  (desk.go:90)
+Ann  desk.go:94:2  d.mu.Unlock
           Desk.mu: locked by Ann -> unlocked
-Ann  desk.go:94:2  d.mu.Lock
-          Desk.late: 0 -> 1  (desk.go:96)
+Ann  desk.go:95:2  d.mu.Lock
+          Desk.late: 0 -> 1  (desk.go:97)
           Desk.mu: unlocked -> locked by Ann
 `},
 		"fields with an address": {(*Desk).Load, func(d *Desk) bool { return d.late == 0 }, `
-Ann  desk.go:121:1  starts
-          new []any#Ann.1 [*int(card.id), *int(card.year), *string(card.name)]  (desk.go:123)
-          new card {}  (desk.go:122)
-          new card.id = 7  (desk.go:112)
-          new card.name = "ann"  (desk.go:115)
+Ann  desk.go:122:1  starts
+          new []any#Ann.1 [*int(card.id), *int(card.year), *string(card.name)]  (desk.go:124)
+          new card {}  (desk.go:123)
+          new card.id = 7  (desk.go:113)
+          new card.name = "ann"  (desk.go:116)
           Ann enters Desk.Load(d: Desk)
-          Ann's c is card  (desk.go:122)
-Ann  desk.go:124:2  d.mu.Lock
-          Desk.late: 0 -> 7  (desk.go:125)
+          Ann's c is card  (desk.go:123)
+Ann  desk.go:125:2  d.mu.Lock
+          Desk.late: 0 -> 7  (desk.go:126)
           Desk.mu: unlocked -> locked by Ann
 `},
 	} {
@@ -125,8 +126,8 @@ func TestTheLineIsThatOfTheWayTaken(t *testing.T) {
 		rule         func(*Desk) bool
 		took, passed string
 	}{
-		"left":  {func(d *Desk) bool { return d.got != 1 || d.late == 0 }, "Desk.late: 0 -> 5  (desk.go:134)", "(desk.go:136)"},
-		"right": {func(d *Desk) bool { return d.got != 2 || d.late == 0 }, "Desk.late: 0 -> 5  (desk.go:136)", "(desk.go:134)"},
+		"left":  {func(d *Desk) bool { return d.got != 1 || d.late == 0 }, "Desk.late: 0 -> 5  (desk.go:135)", "(desk.go:137)"},
+		"right": {func(d *Desk) bool { return d.got != 2 || d.late == 0 }, "Desk.late: 0 -> 5  (desk.go:137)", "(desk.go:135)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			v := go2tla.Scenario[*Desk]{
@@ -139,5 +140,35 @@ func TestTheLineIsThatOfTheWayTaken(t *testing.T) {
 				t.Errorf("want the line of the case taken, %s:\n%s", test.took, text)
 			}
 		})
+	}
+}
+
+// Which goroutines a step started tells two ways apart too.
+func TestTheLineIsThatOfTheWayThatStartsAGoroutine(t *testing.T) {
+	v := go2tla.Scenario[*Desk]{
+		Setup: func() *Desk {
+			d := &Desk{left: make(chan int), right: make(chan int)}
+			close(d.left)
+			close(d.right)
+			return d
+		},
+		Actors: map[string]func(*Desk){"Ann": (*Desk).Start},
+		Rules:  map[string]func(*Desk) bool{"Rule": func(d *Desk) bool { return d.got != 2 }},
+	}.ExpectViolation(t, "Rule")
+	if text := strings.Join(v.Steps, "\n"); !strings.Contains(text, "Desk.late: 0 -> 5  (desk.go:159)") {
+		t.Errorf("want the line before the go statement:\n%s", text)
+	}
+}
+
+// A step can use a character that no state of the trace has.
+func TestAStepWithATextOfItsOwnIsFollowed(t *testing.T) {
+	v := go2tla.Scenario[*Desk]{
+		Setup:  func() *Desk { return &Desk{raw: []byte("é")} },
+		Actors: map[string]func(*Desk){"Ann": (*Desk).Measure},
+		Rules:  map[string]func(*Desk) bool{"Rule": func(d *Desk) bool { return d.late == 0 }},
+	}.ExpectViolation(t, "Rule")
+	scenariotest.Followed(t, v)
+	if text := strings.Join(v.Steps, "\n"); !strings.Contains(text, "Desk.late: 0 -> 5  (desk.go:175)") {
+		t.Errorf("the step names no line:\n%s", text)
 	}
 }

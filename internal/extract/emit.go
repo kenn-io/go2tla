@@ -519,7 +519,10 @@ func (p *Program) Flow(contract, rules string) string {
 			// program does.
 			made = "µ"
 		}
-		b.WriteString(textDefinitions(body, rules, made, p.replayedText))
+		if p.replaying == nil {
+			p.characters = string(beyondASCII(body, rules, made))
+		}
+		b.WriteString(textDefinitions(body, rules, made, p.characters))
 	}
 	if strings.Contains(body, "GoPanic(") {
 		b.WriteString("GoPanic(s, message) == {[s EXCEPT !.f = message]}\n")
