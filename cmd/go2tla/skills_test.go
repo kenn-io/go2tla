@@ -101,7 +101,6 @@ func TestSkillExamplesRun(t *testing.T) {
 		"shelf.reserve  locks s.mu (sync.Mutex)",
 		"--- PASS: TestGo2tlaReserve ",
 		"--- PASS: TestGo2tlaBulk ",
-		"invariant BobAlwaysServed violated",
 		"invariant SoldOnce violated",
 	)
 	for _, dumped := range []string{"[goHeap", "[goLocals", "final state:"} {
@@ -123,6 +122,21 @@ func TestSkillExamplesRun(t *testing.T) {
 		t.Fatal("the example check passes on code that lets go of the lock")
 	}
 	wantOutput(t, out, "go2tla: invariant SoldOnce violated")
+
+	// A caller with nobody to compete with is never refused, and the rule holds.
+	write(t, dir, shelf, fixed)
+	check := filepath.Join("shop", "shelf_go2tla_test.go")
+	const ann = "\t\t\t\"Ann\": func(s *sale) { s.ann = s.shelf.reserve() },\n"
+	competing := read(t, filepath.Join(dir, check))
+	alone := strings.Replace(competing, ann, "", 1)
+	if alone == competing {
+		t.Fatalf("shelf_go2tla_test.go has no caller to take out:\n%s", competing)
+	}
+	write(t, dir, check, alone)
+	if out, err = sh("go test -count=1 ./shop"); err == nil {
+		t.Fatal("the example check passes with a caller that never competes")
+	}
+	wantOutput(t, out, "no order of the callers reaches BobRefused")
 }
 
 // Every message the result skill tells an agent to look for is one the tool
@@ -171,6 +185,7 @@ func TestSkillQuotesRealMessages(t *testing.T) {
 	}
 	wantOutput(t, output,
 		"expected Zero to fail, but every interleaving satisfies the scenario's rules",
+		"expected Zero to fail, got: go2tla: the rules hold, but no order of the callers reaches One",
 		"the search of the scenario was stopped after 100001 distinct states",
 		"the search of the scenario was stopped: caller A",
 		"ran 1,000 instructions in one step",
@@ -246,6 +261,18 @@ func TestDeadlock(t *testing.T) {
 
 func TestStopped(t *testing.T) {
 	scenario(map[string]func(*box){"A": (*box).twice}).Verify(t)
+}
+
+func TestUnreached(t *testing.T) {
+	check := scenario(map[string]func(*box){"A": (*box).forward})
+	check.Reached = map[string]func(*box) bool{"One": func(b *box) bool { return b.n == 1 }}
+	check.Verify(t)
+}
+
+func TestControlUnreached(t *testing.T) {
+	check := scenario(map[string]func(*box){"A": (*box).forward})
+	check.Reached = map[string]func(*box) bool{"One": func(b *box) bool { return b.n == 1 }}
+	check.ExpectViolation(t, "Zero")
 }
 
 func TestControlPasses(t *testing.T) {
