@@ -11,8 +11,8 @@ func neverNegative(q *queue) bool { return q.items >= 0 }
 
 func always(q *queue) bool { return true }
 
-func scenario(actors map[string]func(*queue), name string, rule func(*queue) bool) modelcheck.Scenario[*queue] {
-	return modelcheck.Scenario[*queue]{Setup: fresh, Actors: actors, Rules: map[string]func(*queue) bool{name: rule}}
+func scenario(actors map[string]func(*queue), name string, rule func(*queue) bool) go2tla.Scenario[*queue] {
+	return go2tla.Scenario[*queue]{Setup: fresh, Actors: actors, Rules: map[string]func(*queue) bool{name: rule}}
 }
 
 // A consumer that waits in a loop takes the item a producer signals, and
@@ -55,6 +55,6 @@ func TestADeferredWakeUpUsesTheCondOfItsDefer(t *testing.T) {
 
 // A sync.Cond made without sync.NewCond is refused.
 func TestACondMadeWithoutNewCondIsRefused(t *testing.T) {
-	scenariotest.Refused(t, modelcheck.Scenario[*queue]{Setup: literalCond, Actors: map[string]func(*queue){"take": (*queue).take}, Rules: map[string]func(*queue) bool{"Any": always}},
+	scenariotest.Refused(t, go2tla.Scenario[*queue]{Setup: literalCond, Actors: map[string]func(*queue){"take": (*queue).take}, Rules: map[string]func(*queue) bool{"Any": always}},
 		"reads a sync.Cond made by sync.NewCond(&x.mu)")
 }

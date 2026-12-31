@@ -51,11 +51,11 @@ func setup() *box {
 	return &box{item: &dep.Item{}, request: &http.Request{Method: "GET", URL: &url.URL{Scheme: "http", Host: "a.example"}, Header: http.Header{}}, bag: &dep.Bag{Tags: map[string]int{}}, tapped: dep.NewTapped(), sink: helper.Counter{}, data: make([]byte, 1), failure: &dep.Failure{}, cursor: &dep.Cursor{}, ints: make([]int, 1), counts: make(dep.Counts, 1), names: dep.Names{}, sealed: make([]dep.Sealed, 1), owns: make([]dep.Own, 1), byID: map[int]dep.Own{1: {}}, page: dep.Page{Rows: make([]dep.Own, 1)}, row: &dep.Row{}}
 }
 
-func same(b *box) bool    { return !modelcheck.Done("a") || b.same }
-func changed(b *box) bool { return !modelcheck.Done("a") || !b.same }
+func same(b *box) bool    { return !go2tla.Done("a") || b.same }
+func changed(b *box) bool { return !go2tla.Done("a") || !b.same }
 
-func scenario[T any](follow bool, setup func() T, run func(T), rule func(T) bool) modelcheck.Scenario[T] {
-	return modelcheck.Scenario[T]{
+func scenario[T any](follow bool, setup func() T, run func(T), rule func(T) bool) go2tla.Scenario[T] {
+	return go2tla.Scenario[T]{
 		Setup: setup, Actors: map[string]func(T){"a": run}, Rules: map[string]func(T) bool{"Same": rule}, FollowLibrarySource: follow,
 	}
 }
@@ -94,7 +94,7 @@ func stopped(t *testing.T, run func(*box), says string) {
 	}
 	for _, follow := range modes {
 		for _, rule := range []func(*box) bool{same, changed} {
-			var unfinished *modelcheck.Unfinished
+			var unfinished *go2tla.Unfinished
 			err := scenario(follow, setup, run, rule).Check(t.Context(), "")
 			if follow && err != nil {
 				continue // refused by the types, or ended for either reason
@@ -226,8 +226,8 @@ type page struct {
 	row  *dep.Row
 }
 
-func sameAt(p *page) bool    { return !modelcheck.Done("a") || p.same }
-func changedAt(p *page) bool { return !modelcheck.Done("a") || !p.same }
+func sameAt(p *page) bool    { return !go2tla.Done("a") || p.same }
+func changedAt(p *page) bool { return !go2tla.Done("a") || !p.same }
 
 func open() *page {
 	return &page{at: &url.URL{Host: "a.example"}, row: &dep.Row{}}

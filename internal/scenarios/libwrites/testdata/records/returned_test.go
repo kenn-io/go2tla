@@ -30,8 +30,8 @@ func lent() *loan {
 
 func (l *loan) setLater() { set := dep.Setter(1); defer set(l.row) }
 
-func sameLoan(l *loan) bool    { return !modelcheck.Done("a") || l.same }
-func changedLoan(l *loan) bool { return !modelcheck.Done("a") || !l.same }
+func sameLoan(l *loan) bool    { return !go2tla.Done("a") || l.same }
+func changedLoan(l *loan) bool { return !go2tla.Done("a") || !l.same }
 
 // A function a library gives back may change what it is given. The check does
 // not know its body, so it asks for a stub of the function that made it.

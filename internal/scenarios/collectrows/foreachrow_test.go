@@ -9,8 +9,8 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func reads(setup func() *ledger, run func(*ledger), name string, rule func(*ledger) bool, stubs map[string]any) modelcheck.Scenario[*ledger] {
-	return modelcheck.Scenario[*ledger]{Setup: setup, Actors: map[string]func(*ledger){"A": run}, Stubs: stubs, Rules: map[string]func(*ledger) bool{name: rule}}
+func reads(setup func() *ledger, run func(*ledger), name string, rule func(*ledger) bool, stubs map[string]any) go2tla.Scenario[*ledger] {
+	return go2tla.Scenario[*ledger]{Setup: setup, Actors: map[string]func(*ledger){"A": run}, Stubs: stubs, Rules: map[string]func(*ledger) bool{name: rule}}
 }
 
 func anyLedger(*ledger) bool { return true }
@@ -66,10 +66,10 @@ func TestTheTagForEachRowGives(t *testing.T) {
 		t.Fatalf("Go gives the tags %s after the calls %s", l.tags, l.trace)
 	}
 	reads(tagged, (*ledger).eachTagged, "ThenEmpty", func(l *ledger) bool {
-		return !modelcheck.Done("A") || l.untagged || l.tags == "T0"
+		return !go2tla.Done("A") || l.untagged || l.tags == "T0"
 	}, nil).Verify(t, "")
 	reads(tagged, (*ledger).eachTagged, "ThenKept", func(l *ledger) bool {
-		return !modelcheck.Done("A") || l.untagged || l.tags == "TT"
+		return !go2tla.Done("A") || l.untagged || l.tags == "TT"
 	}, nil).ExpectViolation(t, "", "ThenKept")
 }
 
@@ -78,12 +78,12 @@ func TestTheTagForEachRowGives(t *testing.T) {
 // of one, and two that take it for each row can leave more. The function
 // takes that lock itself.
 func TestAForEachRowFunctionWritesWhatTheCallerShares(t *testing.T) {
-	refreshes := func(run func(*board)) modelcheck.Scenario[*board] {
-		return modelcheck.Scenario[*board]{
+	refreshes := func(run func(*board)) go2tla.Scenario[*board] {
+		return go2tla.Scenario[*board]{
 			Setup:  emptyBoard,
 			Actors: map[string]func(*board){"First": run, "Second": run},
 			Rules: map[string]func(*board) bool{"TwoPlans": func(b *board) bool {
-				return !modelcheck.Done("First") || !modelcheck.Done("Second") || b.plans == 2
+				return !go2tla.Done("First") || !go2tla.Done("Second") || b.plans == 2
 			}},
 		}
 	}

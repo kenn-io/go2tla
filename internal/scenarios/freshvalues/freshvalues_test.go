@@ -17,8 +17,8 @@ func TestAFreshLiteralAModuleCallKeepsReads(t *testing.T) {
 	if b.cache == nil || !b.done {
 		t.Fatal("Go makes no cache")
 	}
-	scenariotest.Verify(t, fresh, (*box).build, "Done", func(b *box) bool { return !modelcheck.Done("a") || b.done })
-	scenariotest.Breaks(t, fresh, (*box).build, "NotDone", func(b *box) bool { return !modelcheck.Done("a") || !b.done })
+	scenariotest.Verify(t, fresh, (*box).build, "Done", func(b *box) bool { return !go2tla.Done("a") || b.done })
+	scenariotest.Breaks(t, fresh, (*box).build, "NotDone", func(b *box) bool { return !go2tla.Done("a") || !b.done })
 }
 
 // A method of a library called on a literal of its type made where it is
@@ -31,11 +31,11 @@ func TestALibraryMethodOnANewLiteralReads(t *testing.T) {
 		t.Fatalf("Go does not listen: %d", b.written)
 	}
 	for _, run := range []func(*box){(*box).listen, (*box).closeClient} {
-		scenariotest.Verify(t, fresh, run, "Done", func(b *box) bool { return !modelcheck.Done("a") || b.done })
-		scenariotest.Breaks(t, fresh, run, "NotDone", func(b *box) bool { return !modelcheck.Done("a") || !b.done })
+		scenariotest.Verify(t, fresh, run, "Done", func(b *box) bool { return !go2tla.Done("a") || b.done })
+		scenariotest.Breaks(t, fresh, run, "NotDone", func(b *box) bool { return !go2tla.Done("a") || !b.done })
 	}
 	// Whether it listens is made up, as for any call outside the package.
-	scenariotest.Breaks(t, fresh, (*box).listen, "Listened", func(b *box) bool { return !modelcheck.Done("a") || b.written == 1 })
+	scenariotest.Breaks(t, fresh, (*box).listen, "Listened", func(b *box) bool { return !go2tla.Done("a") || b.written == 1 })
 }
 
 // A literal that points at the box's state, gives an interface field a

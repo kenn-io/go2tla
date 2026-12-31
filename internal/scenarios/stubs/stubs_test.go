@@ -8,15 +8,15 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func nine(b *box) bool  { return !modelcheck.Done("a") || b.out == 9 }
-func five(b *box) bool  { return !modelcheck.Done("a") || b.out == 5 }
-func okay(b *box) bool  { return !modelcheck.Done("a") || b.ok }
-func notOk(b *box) bool { return !modelcheck.Done("a") || !b.ok }
-func built(b *box) bool { return !modelcheck.Done("a") || b.text == "leader a/3 true 4%42" }
-func other(b *box) bool { return !modelcheck.Done("a") || b.text == "leader a/3 true 4%43" }
+func nine(b *box) bool  { return !go2tla.Done("a") || b.out == 9 }
+func five(b *box) bool  { return !go2tla.Done("a") || b.out == 5 }
+func okay(b *box) bool  { return !go2tla.Done("a") || b.ok }
+func notOk(b *box) bool { return !go2tla.Done("a") || !b.ok }
+func built(b *box) bool { return !go2tla.Done("a") || b.text == "leader a/3 true 4%42" }
+func other(b *box) bool { return !go2tla.Done("a") || b.text == "leader a/3 true 4%43" }
 
-func one(run func(*box), stubs map[string]any, name string, rule func(*box) bool) modelcheck.Scenario[*box] {
-	return modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"a": run}, Rules: map[string]func(*box) bool{name: rule}, Stubs: stubs}
+func one(run func(*box), stubs map[string]any, name string, rule func(*box) bool) go2tla.Scenario[*box] {
+	return go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"a": run}, Rules: map[string]func(*box) bool{name: rule}, Stubs: stubs}
 }
 
 // highest stands in for rand.Intn: it gives the highest value there is.
@@ -74,8 +74,8 @@ func TestTheStandardLibraryCallsTheCheckReads(t *testing.T) {
 		"%x on a value of type string is not read")
 }
 
-func calledX(b *box) bool     { return !modelcheck.Done("a") || b.text == "label x" }
-func calledMarch(b *box) bool { return !modelcheck.Done("a") || b.text == "March" }
+func calledX(b *box) bool     { return !go2tla.Done("a") || b.text == "label x" }
+func calledMarch(b *box) bool { return !go2tla.Done("a") || b.text == "March" }
 
 // A stub for an interface's method runs where the interface holds a type
 // of another package. Where it holds a type of the package, that type's
@@ -85,8 +85,8 @@ func TestAStubStandsInForATypeOfAnotherPackage(t *testing.T) {
 		t.Fatal("time.March is written as March in Go, and the fixture is written for it")
 	}
 	month := map[string]any{"Namer.String": func(n Namer) string { return "March" }}
-	scenario := func(setup func() *box, stubs map[string]any, name string, rule func(*box) bool) modelcheck.Scenario[*box] {
-		return modelcheck.Scenario[*box]{Setup: setup, Actors: map[string]func(*box){"a": (*box).named}, Rules: map[string]func(*box) bool{name: rule}, Stubs: stubs}
+	scenario := func(setup func() *box, stubs map[string]any, name string, rule func(*box) bool) go2tla.Scenario[*box] {
+		return go2tla.Scenario[*box]{Setup: setup, Actors: map[string]func(*box){"a": (*box).named}, Rules: map[string]func(*box) bool{name: rule}, Stubs: stubs}
 	}
 	scenario(monthly, month, "March", calledMarch).Verify(t, "")
 	scenario(labelled, month, "X", calledX).Verify(t, "")
@@ -100,7 +100,7 @@ func TestAStubStandsInForATypeOfAnotherPackage(t *testing.T) {
 func asGo(group string, err error) string { return "campaign " + group + ": " + err.Error() }
 func bare(group string, err error) string { return err.Error() }
 
-func described(b *box) bool { return !modelcheck.Done("a") || b.text == "campaign jobs: taken" }
+func described(b *box) bool { return !go2tla.Done("a") || b.text == "campaign jobs: taken" }
 
 // A call of another package with a variable number of arguments has no
 // stub. With none, the policy gives any text; wrapped in a function of the
@@ -149,8 +149,8 @@ func TestAStubGetsTheReceiverGoPasses(t *testing.T) {
 	scenariotest.Panic(t, one((*box).nilRead, map[string]any{"gauge.read": readOne}, "Any", func(b *box) bool { return true }), "")
 }
 
-func isX3(b *box) bool { return !modelcheck.Done("a") || b.text == "x-3" }
-func isX4(b *box) bool { return !modelcheck.Done("a") || b.text == "x-4" }
+func isX3(b *box) bool { return !go2tla.Done("a") || b.text == "x-3" }
+func isX4(b *box) bool { return !go2tla.Done("a") || b.text == "x-4" }
 
 // A named type with no methods prints as what it is made of.
 func TestSprintfReadsANamedTypeWithNoMethods(t *testing.T) {
@@ -170,6 +170,6 @@ func TestATypeWithAMethodFmtDoesNotCallPrints(t *testing.T) {
 	if b.text != "1" {
 		t.Fatalf("Go gives %q", b.text)
 	}
-	one((*box).counters, nil, "One", func(b *box) bool { return !modelcheck.Done("a") || b.text == "1" }).Verify(t, "")
-	one((*box).counters, nil, "Two", func(b *box) bool { return !modelcheck.Done("a") || b.text == "2" }).ExpectViolation(t, "", "Two")
+	one((*box).counters, nil, "One", func(b *box) bool { return !go2tla.Done("a") || b.text == "1" }).Verify(t, "")
+	one((*box).counters, nil, "Two", func(b *box) bool { return !go2tla.Done("a") || b.text == "2" }).ExpectViolation(t, "", "Two")
 }

@@ -73,8 +73,8 @@ func TestARecoverGoIgnoresLeavesThePanic(t *testing.T) {
 // The deferred calls run on the panic as on a return: a deferred unlock
 // lets the lock go before the recover, so another caller can take it.
 func TestADeferredUnlockRunsOnThePanic(t *testing.T) {
-	both := func(run func(*box)) modelcheck.Scenario[*box] {
-		return modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"A": run, "B": (*box).lockAndAdd}}
+	both := func(run func(*box)) go2tla.Scenario[*box] {
+		return go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"A": run, "B": (*box).lockAndAdd}}
 	}
 	added := scenariotest.Contract(t, "Added", "EXTENDS GoData\nAdded == GoDone(\"B\") => goHeap[goRoot][\"out\"] = 42\n", "INVARIANT Added")
 	both((*box).unlockedOnThePanic).Verify(t, added)

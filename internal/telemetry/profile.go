@@ -27,14 +27,14 @@ type Profile struct {
 }
 
 // StartProfile starts a CPU profile of the generation of scenario's model
-// when MODELCHECK_CPUPROFILE names a file, and arranges a heap profile when
-// MODELCHECK_MEMPROFILE does. Each generation writes its own file: the name
+// when GO2TLA_CPUPROFILE names a file, and arranges a heap profile when
+// GO2TLA_MEMPROFILE does. Each generation writes its own file: the name
 // given with the program's and the scenario's names added before the
 // extension, and a number after them when the scenario generates more than
 // once. go test runs each package as its own program, so two packages with
 // a test of one name write two files.
 func StartProfile(scenario string) *Profile {
-	cpu, mem := os.Getenv("MODELCHECK_CPUPROFILE"), os.Getenv("MODELCHECK_MEMPROFILE")
+	cpu, mem := os.Getenv("GO2TLA_CPUPROFILE"), os.Getenv("GO2TLA_MEMPROFILE")
 	p := &Profile{scenario: scenario}
 	if cpu == "" && mem == "" {
 		return p
@@ -46,13 +46,13 @@ func StartProfile(scenario string) *Profile {
 	}
 	f, err := os.Create(profilePath(cpu, scenario))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "modelcheck: no CPU profile: %v\n", err)
+		fmt.Fprintf(os.Stderr, "go2tla: no CPU profile: %v\n", err)
 		return p
 	}
 	if err := pprof.StartCPUProfile(f); err != nil {
 		f.Close()
 		os.Remove(f.Name())
-		fmt.Fprintf(os.Stderr, "modelcheck: no CPU profile of %s: %v\n", scenario, err)
+		fmt.Fprintf(os.Stderr, "go2tla: no CPU profile of %s: %v\n", scenario, err)
 		return p
 	}
 	p.cpu = f
@@ -70,14 +70,14 @@ func (p *Profile) Stop() {
 	if p.cpu != nil {
 		pprof.StopCPUProfile()
 		if err := p.cpu.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "modelcheck: CPU profile: %v\n", err)
+			fmt.Fprintf(os.Stderr, "go2tla: CPU profile: %v\n", err)
 		}
 		p.cpu = nil
 	}
-	if mem := os.Getenv("MODELCHECK_MEMPROFILE"); mem != "" {
+	if mem := os.Getenv("GO2TLA_MEMPROFILE"); mem != "" {
 		f, err := os.Create(profilePath(mem, p.scenario))
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "modelcheck: no heap profile: %v\n", err)
+			fmt.Fprintf(os.Stderr, "go2tla: no heap profile: %v\n", err)
 			return
 		}
 		defer f.Close()
@@ -85,7 +85,7 @@ func (p *Profile) Stop() {
 		// and what is live as of the last collection, so collect first.
 		runtime.GC()
 		if err := pprof.Lookup("allocs").WriteTo(f, 0); err != nil {
-			fmt.Fprintf(os.Stderr, "modelcheck: heap profile: %v\n", err)
+			fmt.Fprintf(os.Stderr, "go2tla: heap profile: %v\n", err)
 		}
 	}
 }

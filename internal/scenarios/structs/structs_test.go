@@ -75,14 +75,14 @@ func counted(t *testing.T, where, n string) string {
 // in a struct held by value is locked where it is. With the lock held from
 // the read to the write no update is lost. Each control lets go in between.
 func TestAMutexInsideAStructIsTheLockItIs(t *testing.T) {
-	embedded := func(run func(*guarded)) modelcheck.Scenario[*guarded] {
+	embedded := func(run func(*guarded)) go2tla.Scenario[*guarded] {
 		return scenariotest.TwoActors(func() *guarded { return &guarded{} }, run, run)
 	}
 	rule := counted(t, `goHeap[goRoot]["n"]`, "2")
 	embedded((*guarded).add).Verify(t, rule)
 	embedded((*guarded).addRelocked).ExpectViolation(t, rule, "Counted")
 
-	nested := func(run func(*vault)) modelcheck.Scenario[*vault] {
+	nested := func(run func(*vault)) go2tla.Scenario[*vault] {
 		return scenariotest.TwoActors(func() *vault { return &vault{} }, run, run)
 	}
 	rule = counted(t, `goHeap[goRoot]["in"]["n"]`, "2")
@@ -117,13 +117,13 @@ func TestACopyOfAStructWithAMutexIsRefused(t *testing.T) {
 	const file = "testdata/locks/locks.go"
 	for name, actor := range map[string]string{"assigned": "whole", "passed to a function": "passed"} {
 		t.Run(name, func(t *testing.T) {
-			check := modelcheck.SourceScenario{File: file, Setup: "fresh", Actors: map[string]string{"A": actor}}
+			check := go2tla.SourceScenario{File: file, Setup: "fresh", Actors: map[string]string{"A": actor}}
 			scenariotest.Refused(t, check, "copies a struct the check cannot copy as a whole: its field mu is a sync.Mutex")
 		})
 	}
 	// Control: locked where it is, the struct is read.
 	rule := scenariotest.Contract(t, "One", "EXTENDS GoData\nOne == GoDone(\"A\") => goHeap[goRoot][\"n\"] = 1\n", "INVARIANT One")
-	modelcheck.SourceScenario{File: file, Setup: "fresh", Actors: map[string]string{"A": "inPlace"}}.Verify(t, rule)
+	go2tla.SourceScenario{File: file, Setup: "fresh", Actors: map[string]string{"A": "inPlace"}}.Verify(t, rule)
 }
 
 // asGo requires the model of a function to store what Go stores, and

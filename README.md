@@ -19,13 +19,13 @@ The test should pass. It first checks that a deferred merge worker cannot submit
 
 ## Use it in your own repository
 
-A `Model` check is a Go test, a TLA+ contract and a config beside the code they read. The Go source needs no annotations or changes. The `modelcheck` command finds candidate functions, lists what each offers to bind, and writes the starter files. With a [`Scenario`](docs/reference.md#checks-written-in-go), you can write the setup, callers and rules entirely in Go.
+A `Model` check is a Go test, a TLA+ contract and a config beside the code they read. The Go source needs no annotations or changes. The `go2tla` command finds candidate functions, lists what each offers to bind, and writes the starter files. With a [`Scenario`](docs/reference.md#checks-written-in-go), you can write the setup, callers and rules entirely in Go.
 
 ```sh
-go get -tool go.kenn.io/go2tla/cmd/modelcheck
-go tool modelcheck scan ./internal/queue
-go tool modelcheck inspect internal/queue/worker.go Worker.merge
-go tool modelcheck init internal/queue/worker.go Worker.merge
+go get -tool go.kenn.io/go2tla/cmd/go2tla
+go tool go2tla scan ./internal/queue
+go tool go2tla inspect internal/queue/worker.go Worker.merge
+go tool go2tla init internal/queue/worker.go Worker.merge
 ```
 
 The starter test fails until you state the rule the callers must obey. [Add a check to a repository you already have](docs/adopting.md) follows these steps on a cache that two callers share.
@@ -34,7 +34,7 @@ The starter test fails until you state the rule the callers must obey. [Add a ch
 
 For a `Scenario`, read [what a passing check does not prove](docs/reference.md#what-a-passing-check-does-not-prove) about library writes, sampled results and callbacks.
 
-A check proves a rule about the model. `modelcheck.Conform` tests the model itself: it runs the real functions, records what they did, and fails when the model does not allow that run. It checks the order of steps, branches, calls and blocking. It catches a change to state only if the recording shows it directly or a later step depends on it. [Checking a model against real runs](docs/reference.md#checking-a-model-against-real-runs) describes what it records and where it stops short.
+A check proves a rule about the model. `go2tla.Conform` tests the model itself: it runs the real functions, records what they did, and fails when the model does not allow that run. It checks the order of steps, branches, calls and blocking. It catches a change to state only if the recording shows it directly or a later step depends on it. [Checking a model against real runs](docs/reference.md#checking-a-model-against-real-runs) describes what it records and where it stops short.
 
 ## What goes in the Go test?
 
@@ -48,7 +48,7 @@ When the lock is taken inside a helper, set `Follow` to step through the helper 
 
 ```go
 func TestMerge(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File:   "testdata/merge/merge.go",
 		Actors: []string{"Deferred", "Immediate"},
 		Calls: map[string][]string{
@@ -63,7 +63,7 @@ func TestMerge(t *testing.T) {
 			"queued":       "TRUE",
 		},
 	}
-	modelcheck.Verify(t, model, "examples/forge/Queue.tla")
+	go2tla.Verify(t, model, "examples/forge/Queue.tla")
 }
 ```
 
@@ -73,7 +73,7 @@ func TestMerge(t *testing.T) {
 - [Add a check to a repository you already have](docs/adopting.md). Find a function, write the starter files, state the rule, add a control, and run it from a hook and CI.
 - [Write your first check](docs/getting-started.md). Install the dependency, read a failure, and add the test helper and optional `golangci-lint` plugin to your project.
 - [Follow a merge through Forge](docs/forge-walkthrough.md). See how an admission callback, a lock, and a provider call become TLA+ transitions, and which assumptions the Go code leaves to you.
-- [Look up a binding or supported Go construct](docs/reference.md). It also covers the `modelcheck` command and what happens when the checker is not installed.
+- [Look up a binding or supported Go construct](docs/reference.md). It also covers the `go2tla` command and what happens when the checker is not installed.
 - [Replay a frontend bug](docs/frontend-trace-checking.md). Compare what Chromium observed on a background refresh with a hand-written rule for Forge's **Request changes** form.
 
 ## License

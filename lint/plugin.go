@@ -1,4 +1,4 @@
-// Package lint registers the modelcheck golangci-lint module plugin.
+// Package lint registers the go2tla golangci-lint module plugin.
 package lint
 
 import (
@@ -13,7 +13,7 @@ import (
 type plugin struct{}
 
 func init() {
-	register.Plugin("modelcheck", func(any) (register.LinterPlugin, error) { return plugin{}, nil })
+	register.Plugin("go2tla", func(any) (register.LinterPlugin, error) { return plugin{}, nil })
 }
 
 // The sync values a check cannot follow are found from the Go types.
@@ -21,8 +21,8 @@ func (plugin) GetLoadMode() string { return register.LoadModeTypesInfo }
 
 func (plugin) BuildAnalyzers() ([]*analysis.Analyzer, error) {
 	return []*analysis.Analyzer{{
-		Name: "modelcheck",
-		Doc:  "report unsupported control flow in //tla:process functions, and sync values anywhere in a shape modelcheck cannot follow",
+		Name: "go2tla",
+		Doc:  "report unsupported control flow in //tla:process functions, and sync values anywhere in a shape go2tla cannot follow",
 		Run:  run,
 	}}, nil
 }

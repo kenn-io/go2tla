@@ -26,10 +26,10 @@ type cached struct {
 
 func empty() *cached            { return &cached{} }
 func shared() *cached           { c, _ := lru.New[int, string](1); return &cached{cache: c, size: 1} }
-func latest(b *cached) bool     { return !modelcheck.Done("a") || b.ok }
-func latestLost(b *cached) bool { return !modelcheck.Done("a") || !b.ok }
+func latest(b *cached) bool     { return !go2tla.Done("a") || b.ok }
+func latestLost(b *cached) bool { return !go2tla.Done("a") || !b.ok }
 
-func caching(setup func() *cached, run func(*cached), rule func(*cached) bool) modelcheck.Scenario[*cached] {
+func caching(setup func() *cached, run func(*cached), rule func(*cached) bool) go2tla.Scenario[*cached] {
 	s := scenariotest.One(setup, run, "Latest", rule)
 	s.FollowLibrarySource = true
 	return s
@@ -110,7 +110,7 @@ func TestCacheEvictsAsGo(t *testing.T) {
 		t.Fatalf("Go evicted %v, and the actor saw %+v", keys, b)
 	}
 	caching(empty, reuse, func(b *cached) bool {
-		return !modelcheck.Done("a") || b.evicted == 1 && b.lost == 2 && b.hits == 2 && b.ok
+		return !go2tla.Done("a") || b.evicted == 1 && b.lost == 2 && b.hits == 2 && b.ok
 	}).Verify(t, "")
 	caching(empty, reuse, func(b *cached) bool { return b.lost != 2 }).ExpectViolation(t, "", "Latest")
 	caching(empty, reuse, func(b *cached) bool { return b.evicted == 0 }).ExpectViolation(t, "", "Latest")
@@ -123,12 +123,12 @@ func addTwo(b *cached) { b.cache.Add(2, "two"); _, b.next = b.cache.Get(2) }
 // and the other can lose its key between its two calls.
 func TestSharedCache(t *testing.T) {
 	s := caching(shared, addOne, func(b *cached) bool {
-		return !modelcheck.Done("a") || !modelcheck.Done("b") || b.first || b.next
+		return !go2tla.Done("a") || !go2tla.Done("b") || b.first || b.next
 	})
 	s.Actors["b"] = addTwo
 	s.Verify(t, "")
 	s.Rules["Latest"] = func(b *cached) bool {
-		return !modelcheck.Done("a") || !modelcheck.Done("b") || b.first && b.next
+		return !go2tla.Done("a") || !go2tla.Done("b") || b.first && b.next
 	}
 	s.ExpectViolation(t, "", "Latest")
 }

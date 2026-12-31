@@ -1,6 +1,6 @@
 // Package syncshape decides which Go sync values the checker can follow, and
 // says why it cannot follow the rest. The generator refuses what it cannot
-// follow, modelcheck scan lists it, and the lint plugin reports it, all with
+// follow, go2tla scan lists it, and the lint plugin reports it, all with
 // the text this package writes, so the three never disagree.
 //
 // A value the checker can follow sits at a fixed place that no write can

@@ -1,6 +1,6 @@
 //go:build (linux && !android && (amd64 || arm64)) || (darwin && !ios && arm64) || (windows && (amd64 || arm64))
 
-package modelcheck_test
+package go2tla_test
 
 import (
 	"path/filepath"

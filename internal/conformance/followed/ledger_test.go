@@ -6,12 +6,12 @@ import (
 	"go.kenn.io/go2tla"
 )
 
-func model() modelcheck.Model {
-	return modelcheck.Model{
+func model() go2tla.Model {
+	return go2tla.Model{
 		File: "ledger.go", Function: "ledger.post", Actors: []string{"First", "Second"},
 		Follow:  map[string]string{"l.add": "ledger.add"},
 		Assigns: map[string][]string{"l.total": {"Add"}},
-		Sync:    map[string]modelcheck.Primitive{"l.mu": {Kind: modelcheck.Mutex}},
+		Sync:    map[string]go2tla.Primitive{"l.mu": {Kind: go2tla.Mutex}},
 	}
 }
 
@@ -19,19 +19,19 @@ func model() modelcheck.Model {
 // first entry and waits before the Lock of its second, so Second's whole
 // post fits in between.
 func TestPostConformsInterleaved(t *testing.T) {
-	modelcheck.Conform(t, model(), "Posted.tla", func() map[string]func() {
+	go2tla.Conform(t, model(), "Posted.tla", func() map[string]func() {
 		l := &ledger{}
 		return map[string]func(){
 			"First":  func() { l.post([]int{1, 2}) },
 			"Second": func() { l.post(nil) },
 		}
-	}, modelcheck.Interleave("First", "First", "First", "Second", "Second", "Second"))
+	}, go2tla.Interleave("First", "First", "First", "Second", "Second", "Second"))
 }
 
 // add runs in two places of post, and a different number of times for each
 // caller. The model must follow every run of it.
 func TestPostConforms(t *testing.T) {
-	modelcheck.Conform(t, model(), "Posted.tla", func() map[string]func() {
+	go2tla.Conform(t, model(), "Posted.tla", func() map[string]func() {
 		l := &ledger{}
 		return map[string]func(){
 			"First":  func() { l.post([]int{1, 2}) },

@@ -205,8 +205,8 @@ type waiter struct {
 
 func newWaiter() *waiter       { return &waiter{ctx: context.Background()} }
 func (w *waiter) wait()        { w.ok = unread(w.ctx) == 2 && w.ctx.Err() == nil }
-func waited(w *waiter) bool    { return !modelcheck.Done("a") || w.ok }
-func notWaited(w *waiter) bool { return !modelcheck.Done("a") || !w.ok }
+func waited(w *waiter) bool    { return !go2tla.Done("a") || w.ok }
+func notWaited(w *waiter) bool { return !go2tla.Done("a") || !w.ok }
 func newTimed() *waiter {
 	ctx, cancel := context.WithTimeout(context.Background(), 0)
 	cancel()

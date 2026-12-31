@@ -8,25 +8,25 @@ import (
 )
 
 func listRule(b *box) bool {
-	return !modelcheck.Done("a") || b.text == "10.0.0.1|10.0.0.2||" && b.n == 4
+	return !go2tla.Done("a") || b.text == "10.0.0.1|10.0.0.2||" && b.n == 4
 }
-func endsRule(b *box) bool       { return !modelcheck.Done("a") || b.text == "|a|" && b.n == 3 }
-func noneRule(b *box) bool       { return !modelcheck.Done("a") || b.text == "abc" && b.n == 1 }
-func wideSepRule(b *box) bool    { return !modelcheck.Done("a") || b.text == "a|b:c" && b.n == 2 }
-func charsRule(b *box) bool      { return !modelcheck.Done("a") || b.text == "h|é|!" && b.n == 3 }
-func okRule(b *box) bool         { return !modelcheck.Done("a") || b.ok }
-func notOKRule(b *box) bool      { return !modelcheck.Done("a") || !b.ok }
-func listControl(b *box) bool    { return !modelcheck.Done("a") || b.n == 2 }
-func endsControl(b *box) bool    { return !modelcheck.Done("a") || b.text == "a" }
-func noneControl(b *box) bool    { return !modelcheck.Done("a") || b.n == 0 }
-func wideSepControl(b *box) bool { return !modelcheck.Done("a") || b.text == "a|b|c" }
-func charsControl(b *box) bool   { return !modelcheck.Done("a") || b.n == 4 }
-func wordsControl(b *box) bool   { return !modelcheck.Done("a") || b.n == 5 }
-func wordsRule(b *box) bool      { return !modelcheck.Done("a") || b.text == "go|model|check" && b.n == 3 }
-func emojiCharsRule(b *box) bool { return !modelcheck.Done("a") || b.text == "a|🙂|b" && b.n == 3 }
-func emojiSepRule(b *box) bool   { return !modelcheck.Done("a") || b.text == "a|b" && b.n == 2 }
-func unsplitRule(b *box) bool    { return !modelcheck.Done("a") || b.text == "a🙂b" && b.n == 1 }
-func emojiWordsRule(b *box) bool { return !modelcheck.Done("a") || b.text == "go|🙂" && b.n == 2 }
+func endsRule(b *box) bool       { return !go2tla.Done("a") || b.text == "|a|" && b.n == 3 }
+func noneRule(b *box) bool       { return !go2tla.Done("a") || b.text == "abc" && b.n == 1 }
+func wideSepRule(b *box) bool    { return !go2tla.Done("a") || b.text == "a|b:c" && b.n == 2 }
+func charsRule(b *box) bool      { return !go2tla.Done("a") || b.text == "h|é|!" && b.n == 3 }
+func okRule(b *box) bool         { return !go2tla.Done("a") || b.ok }
+func notOKRule(b *box) bool      { return !go2tla.Done("a") || !b.ok }
+func listControl(b *box) bool    { return !go2tla.Done("a") || b.n == 2 }
+func endsControl(b *box) bool    { return !go2tla.Done("a") || b.text == "a" }
+func noneControl(b *box) bool    { return !go2tla.Done("a") || b.n == 0 }
+func wideSepControl(b *box) bool { return !go2tla.Done("a") || b.text == "a|b|c" }
+func charsControl(b *box) bool   { return !go2tla.Done("a") || b.n == 4 }
+func wordsControl(b *box) bool   { return !go2tla.Done("a") || b.n == 5 }
+func wordsRule(b *box) bool      { return !go2tla.Done("a") || b.text == "go|model|check" && b.n == 3 }
+func emojiCharsRule(b *box) bool { return !go2tla.Done("a") || b.text == "a|🙂|b" && b.n == 3 }
+func emojiSepRule(b *box) bool   { return !go2tla.Done("a") || b.text == "a|b" && b.n == 2 }
+func unsplitRule(b *box) bool    { return !go2tla.Done("a") || b.text == "a🙂b" && b.n == 1 }
+func emojiWordsRule(b *box) bool { return !go2tla.Done("a") || b.text == "go|🙂" && b.n == 2 }
 
 // A range over strings.SplitSeq or strings.FieldsSeq takes the parts Go
 // gives, in Go's order. Each rule holds where Go ends as inGo says, and a

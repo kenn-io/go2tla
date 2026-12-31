@@ -47,8 +47,8 @@ func TestCallsThatLockInOneStatementHaveOneOrder(t *testing.T) {
 	contract := scenariotest.Contract(t, "Six",
 		"EXTENDS GoData\nSix == GoDone(\"First\") /\\ GoDone(\"Second\") => goHeap[goRoot][\"n\"] = 6\n", "INVARIANT Six")
 	check := scenariotest.TwoActors(func() *tally { return &tally{} }, (*tally).threeLocked, (*tally).threeLocked)
-	check.Verify(t, contract, modelcheck.MaxStates(1000))
+	check.Verify(t, contract, go2tla.MaxStates(1000))
 	// Control: the limit is one this search can pass, so it stops one that
 	// is much larger.
-	scenariotest.Unfinished(t, check, contract, modelcheck.MaxStates(100))
+	scenariotest.Unfinished(t, check, contract, go2tla.MaxStates(100))
 }

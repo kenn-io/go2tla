@@ -11,7 +11,7 @@ import (
 func requireChecker(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath(cmp.Or(os.Getenv("EVERYSTATE_BIN"), "everystate")); err != nil {
-		if os.Getenv("CI") != "" || os.Getenv("MODELCHECK_REQUIRE_EVERYSTATE") != "" {
+		if os.Getenv("CI") != "" || os.Getenv("GO2TLA_REQUIRE_EVERYSTATE") != "" {
 			t.Fatal(err)
 		}
 		t.Skip(err)

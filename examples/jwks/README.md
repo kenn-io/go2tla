@@ -18,7 +18,7 @@ The test passes when the original check succeeds and each control produces its e
 
 ```text
 === RUN   TestRefresh
-    refresh_test.go:24: modelcheck: invariant SingleRefresh violated after 8 steps
-    refresh_test.go:29: modelcheck: invariant UnlockedRequest violated after 4 steps
+    refresh_test.go:24: go2tla: invariant SingleRefresh violated after 8 steps
+    refresh_test.go:29: go2tla: invariant UnlockedRequest violated after 4 steps
 --- PASS: TestRefresh (0.27s)
 ```

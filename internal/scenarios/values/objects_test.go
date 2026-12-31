@@ -53,7 +53,7 @@ func TestGoObjectsOfANameNoTypeHasIsAnError(t *testing.T) {
 	typo := scenariotest.Contract(t, "Typo",
 		"EXTENDS GoData\nNever == \\A n \\in GoObjects(\"nod\") : FALSE\n", "INVARIANT Never")
 	err := scenariotest.Actor(fresh, (*box).makesANode).Check(t.Context(), typo)
-	if errors.Is(err, modelcheck.ErrNoChecker) {
+	if errors.Is(err, go2tla.ErrNoChecker) {
 		scenariotest.Actor(fresh, (*box).makesANode).Verify(t, typo)
 	}
 	for _, want := range []string{"asks for the objects of a type that is not there", `"nod"`, "box, node, nodeAlias, "} {
@@ -70,7 +70,7 @@ func TestGoObjectsOfANameNoTypeHasIsAnError(t *testing.T) {
 // any caller runs. A check must not go on from a Setup it did not follow
 // to its end.
 func TestASetupThatStopsEndsTheCheck(t *testing.T) {
-	check := func(setup func() *box) modelcheck.Scenario[*box] {
+	check := func(setup func() *box) go2tla.Scenario[*box] {
 		return scenariotest.Actor(setup, (*box).ifElse)
 	}
 	failure := scenariotest.Panic(t, check(setupThatPanics), scenariotest.Stored(t, 42))
@@ -147,7 +147,7 @@ func TestAStructTypeWithNoNameIsNotATypeName(t *testing.T) {
 	asked := scenariotest.Contract(t, "Asked",
 		"EXTENDS GoData\nNone == \\A p \\in GoObjects(\"pairAlias\") : FALSE\n", "INVARIANT None")
 	err := scenariotest.Actor(fresh, (*box).makesANode).Check(t.Context(), asked)
-	if errors.Is(err, modelcheck.ErrNoChecker) {
+	if errors.Is(err, go2tla.ErrNoChecker) {
 		scenariotest.Actor(fresh, (*box).makesANode).Verify(t, asked)
 	}
 	if err == nil || !strings.Contains(err.Error(), "asks for the objects of a type that is not there") {

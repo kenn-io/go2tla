@@ -6,18 +6,18 @@ import (
 	"go.kenn.io/go2tla"
 )
 
-func on(run func(*state), stubs map[string]any, name string, rule func(*state) bool) modelcheck.Scenario[*state] {
-	return modelcheck.Scenario[*state]{Setup: fresh, Actors: map[string]func(*state){"a": run}, Rules: map[string]func(*state) bool{name: rule}, Stubs: stubs}
+func on(run func(*state), stubs map[string]any, name string, rule func(*state) bool) go2tla.Scenario[*state] {
+	return go2tla.Scenario[*state]{Setup: fresh, Actors: map[string]func(*state){"a": run}, Rules: map[string]func(*state) bool{name: rule}, Stubs: stubs}
 }
 
 // stubbed is what a stub adds to the id it gives, so a rule tells a stub
 // that ran from the method it stands in for.
 const stubbed = 10
 
-func onBefore(s *state) bool   { return !modelcheck.Done("a") || s.got == before }
-func onAfter(s *state) bool    { return !modelcheck.Done("a") || s.got == after }
-func stubBefore(s *state) bool { return !modelcheck.Done("a") || s.got == before+stubbed }
-func stubAfter(s *state) bool  { return !modelcheck.Done("a") || s.got == after+stubbed }
+func onBefore(s *state) bool   { return !go2tla.Done("a") || s.got == before }
+func onAfter(s *state) bool    { return !go2tla.Done("a") || s.got == after }
+func stubBefore(s *state) bool { return !go2tla.Done("a") || s.got == before+stubbed }
+func stubAfter(s *state) bool  { return !go2tla.Done("a") || s.got == after+stubbed }
 
 func stubValue1(t target, _ int) int       { return t.id + stubbed }
 func stubValue2(t target, _, _ int) int    { return t.id + stubbed }

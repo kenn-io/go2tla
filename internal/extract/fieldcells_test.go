@@ -65,7 +65,7 @@ func TestAFieldInACellIsNotInItsRecord(t *testing.T) {
 		forced(t)
 		contract := stale(t)
 		err := check.Check(t.Context(), contract)
-		if errors.Is(err, modelcheck.ErrNoChecker) {
+		if errors.Is(err, go2tla.ErrNoChecker) {
 			check.Verify(t, contract)
 		}
 		if want := `to argument "N", which is not in the domain of the function`; err == nil || !strings.Contains(err.Error(), want) {

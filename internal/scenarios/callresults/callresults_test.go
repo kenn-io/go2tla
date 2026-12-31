@@ -8,8 +8,8 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func on(run func(*fence), stubs map[string]any, name string, rule func(*fence) bool) modelcheck.Scenario[*fence] {
-	return modelcheck.Scenario[*fence]{Setup: fresh, Actors: map[string]func(*fence){"a": run}, Rules: map[string]func(*fence) bool{name: rule}, Stubs: stubs}
+func on(run func(*fence), stubs map[string]any, name string, rule func(*fence) bool) go2tla.Scenario[*fence] {
+	return go2tla.Scenario[*fence]{Setup: fresh, Actors: map[string]func(*fence){"a": run}, Rules: map[string]func(*fence) bool{name: rule}, Stubs: stubs}
 }
 
 func handed(f *fence) bool  { return !f.done || f.state == handedToRecovery && !f.lost }

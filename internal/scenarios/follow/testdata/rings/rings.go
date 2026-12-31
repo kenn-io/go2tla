@@ -15,12 +15,12 @@ type Box struct {
 
 func Fresh() *Box          { return &Box{} }
 func Shared() *Box         { return &Box{Ring: ring.New[int, string](1)} }
-func Observed(b *Box) bool { return !modelcheck.Done("a") || b.OK }
-func Opposite(b *Box) bool { return !modelcheck.Done("a") || !b.OK }
+func Observed(b *Box) bool { return !go2tla.Done("a") || b.OK }
+func Opposite(b *Box) bool { return !go2tla.Done("a") || !b.OK }
 func Both(b *Box) bool {
-	return (!modelcheck.Done("a") || b.OK) && (!modelcheck.Done("b") || b.Other)
+	return (!go2tla.Done("a") || b.OK) && (!go2tla.Done("b") || b.Other)
 }
-func Neither(b *Box) bool { return !modelcheck.Done("a") || !modelcheck.Done("b") || !b.OK || !b.Other }
+func Neither(b *Box) bool { return !go2tla.Done("a") || !go2tla.Done("b") || !b.OK || !b.Other }
 func Kept(b *Box) bool    { return b.Ring != nil }
 func Lost(b *Box) bool    { return b.Ring == nil }
 
@@ -110,7 +110,7 @@ func Launch(b *Box)  { b.OK = ring.Launch(b.Ring) == 1 }
 
 // Listed finds the ring among the objects of its type.
 func Listed(b *Box) bool {
-	for _, r := range modelcheck.All[*ring.Ring[int, string]]() {
+	for _, r := range go2tla.All[*ring.Ring[int, string]]() {
 		if r == b.Ring {
 			return true
 		}
@@ -118,7 +118,7 @@ func Listed(b *Box) bool {
 	return false
 }
 func Unlisted(b *Box) bool {
-	for _, r := range modelcheck.All[*ring.Ring[int, string]]() {
+	for _, r := range go2tla.All[*ring.Ring[int, string]]() {
 		if r == b.Ring {
 			return false
 		}

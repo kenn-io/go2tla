@@ -7,9 +7,9 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func two(b *box) bool    { return !modelcheck.Done("a") || b.n == 2 }
-func marked(b *box) bool { return !modelcheck.Done("a") || b.n == 1 }
-func failed(b *box) bool { return !modelcheck.Done("a") || b.ok }
+func two(b *box) bool    { return !go2tla.Done("a") || b.n == 2 }
+func marked(b *box) bool { return !go2tla.Done("a") || b.n == 1 }
+func failed(b *box) bool { return !go2tla.Done("a") || b.ok }
 
 // A pointer to a slice, a map or an error of a local is a cell the local
 // lives in, so a function of the package that writes through it writes the
@@ -25,7 +25,7 @@ func TestAPointerToAValueThatIsNotAStruct(t *testing.T) {
 	})
 }
 
-func drained(b *box) bool { return !modelcheck.Done("a") || !modelcheck.Done("b") || b.n == 0 }
+func drained(b *box) bool { return !go2tla.Done("a") || !go2tla.Done("b") || b.n == 0 }
 
 // The address of a field given to a function of the package is that field:
 // two callers that pop under the lock empty the queue, and two that read
@@ -42,7 +42,7 @@ func TestAWriteThroughAPointerToASliceIsRefused(t *testing.T) {
 		"p.Swap (sort.IntSlice.Swap) is outside the package the check reads, and is called on p")
 }
 
-func reporting(run func(*reporter)) modelcheck.Scenario[*reporter] {
+func reporting(run func(*reporter)) go2tla.Scenario[*reporter] {
 	return scenariotest.One(newReporter, run, "OK", func(r *reporter) bool { return !r.done || r.ok })
 }
 

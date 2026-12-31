@@ -4,7 +4,7 @@ set -eu
 example=$(cd "$(dirname "$0")" && pwd)
 frontend=$(cd "${FORGE_DIR:?Set FORGE_DIR to your Forge checkout}/frontend" && pwd)
 checker=${EVERYSTATE_BIN:-everystate}
-probe=$(mktemp -d "$frontend/src/modelcheck-review-XXXXXX")
+probe=$(mktemp -d "$frontend/src/go2tla-review-XXXXXX")
 trap 'rm -rf -- "$probe"' EXIT
 cp "$example/ReviewDraft.browser.svelte.ts" "$probe/"
 (

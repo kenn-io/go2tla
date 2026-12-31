@@ -29,7 +29,7 @@ FORGE_DIR=/absolute/path/to/forge \
 | Side-effecting calls | `Calls`: maps formatted Go callee spellings to 1+ TLA+ action names. | Inserts one atomic step per listed action in order (creating intermediate PCs where other actors can interleave) and errors if any bound callee is missing, nested, or short-circuited. |
 | Branch guards | `Conditions`: maps Go expressions (or `init; cond` `if`-headers) to TLA+ predicates. | Composes Go `!`, `&&`, `||`, parentheses, and `true`/`false`; negates guards on `else` edges; makes unmapped branches nondeterministic (exploring both paths). |
 | Inline admission callback | [`ErrorGuard`](../guard.go): locates the callback call site, maps its branch predicates, and lists `Refused` error expressions. | Reads the callback's ordered `if cond { return err }` clauses and final `return` directly from Go AST and synthesizes a nested TLA+ `IF ... THEN ... ELSE ...` expression. |
-| Concurrency & property | Bounded `Actors` list, independent contract `.tla` (`Init`, `vars`, actions, invariant/property), and sibling `.cfg`. | Generates `GoFlow.tla` instantiating every step for every actor, runs Everystate, and rewrites `ActorNStepM` traces into actor names and Go source positions in [`*modelcheck.Violation`](../verify.go). |
+| Concurrency & property | Bounded `Actors` list, independent contract `.tla` (`Init`, `vars`, actions, invariant/property), and sibling `.cfg`. | Generates `GoFlow.tla` instantiating every step for every actor, runs Everystate, and rewrites `ActorNStepM` traces into actor names and Go source positions in [`*go2tla.Violation`](../verify.go). |
 
 ---
 
@@ -100,10 +100,10 @@ Notice why Forge did not need any edits to run `go2tla`: `mergePRWithBodyAdmitte
 
 ### Extracting the callback predicate with `ErrorGuard`
 
-Because `mergePRWithBodyAdmitted` receives the worker's guard through a function parameter `admit`, [`forge_test.go`](../examples/forge/forge_test.go#L19-L28) uses [`modelcheck.ErrorGuard`](../guard.go) to read the actual callback from `deferred_merge.go`:
+Because `mergePRWithBodyAdmitted` receives the worker's guard through a function parameter `admit`, [`forge_test.go`](../examples/forge/forge_test.go#L19-L28) uses [`go2tla.ErrorGuard`](../guard.go) to read the actual callback from `deferred_merge.go`:
 
 ```go
-callback := modelcheck.ErrorGuard{
+callback := go2tla.ErrorGuard{
 	File:     filepath.Join(pkg, "deferred_merge.go"),
 	Function: "completeDeferredMerge",
 	Call:     "s.mergePRWithBodyAdmitted",
@@ -129,10 +129,10 @@ If someone changes, moves, or deletes `if handle.isSuperseded()` in `deferred_me
 
 ### Binding calls and conditions on `mergePRWithBodyAdmitted`
 
-Next, [`forge_test.go`](../examples/forge/forge_test.go#L32-L50) builds the `modelcheck.Model`:
+Next, [`forge_test.go`](../examples/forge/forge_test.go#L32-L50) builds the `go2tla.Model`:
 
 ```go
-model := modelcheck.Model{
+model := go2tla.Model{
 	File:     filepath.Join(pkg, "routes.go"),
 	Function: "mergePRWithBodyAdmitted",
 	Actors:   []string{"Immediate", "Deferred"},
@@ -164,7 +164,7 @@ Three bindings determine which paths Everystate explores.
 
 ## Step 3: Generated `GoFlow.tla`
 
-`modelcheck.Generate(model, "Queue")` turns `mergePRWithBodyAdmitted` into a `GoFlow.tla` module (`EXTENDS Queue`). Every live CFG edge becomes one TLA+ action per actor (`Actor1` = `"Immediate"`, `Actor2` = `"Deferred"`).
+`go2tla.Generate(model, "Queue")` turns `mergePRWithBodyAdmitted` into a `GoFlow.tla` module (`EXTENDS Queue`). Every live CFG edge becomes one TLA+ action per actor (`Actor1` = `"Immediate"`, `Actor2` = `"Deferred"`).
 
 Here are the actual generated steps along the Forge transition path:
 
@@ -357,10 +357,10 @@ Re-running `callback.Predicate()` on that mutated file produces:
 IF (FALSE) THEN (TRUE) ELSE (FALSE)
 ```
 
-With the same contract and actors, `modelcheck.Check` returns a `*modelcheck.Violation` for `NoStaleSubmission`. The counterexample contains 45 states, including the initial state. The excerpts below show the order of the two callers. Step numbers are the ones the error prints, with the initial state as step 0.
+With the same contract and actors, `go2tla.Check` returns a `*go2tla.Violation` for `NoStaleSubmission`. The counterexample contains 45 states, including the initial state. The excerpts below show the order of the two callers. Step numbers are the ones the error prints, with the initial state as step 0.
 
 ```text
-modelcheck: invariant NoStaleSubmission
+go2tla: invariant NoStaleSubmission
 Initial state
 Immediate  .../routes.go:1787:5  err != nil
 Deferred   .../routes.go:1787:5  err != nil

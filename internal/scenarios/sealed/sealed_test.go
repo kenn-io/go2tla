@@ -8,7 +8,7 @@ import (
 )
 
 func counted(b *box) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || b.n == 2
+	return !go2tla.Done("a") || !go2tla.Done("b") || b.n == 2
 }
 
 // An *os.File and a slog.Value are read as values of another package, and

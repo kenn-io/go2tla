@@ -44,9 +44,9 @@ func forgeFile(t *testing.T, rev, rel string) string {
 }
 
 // violation requires a counterexample for the named invariant and logs it.
-func violation(t *testing.T, m modelcheck.Model, contract, invariant string) *modelcheck.Violation {
+func violation(t *testing.T, m go2tla.Model, contract, invariant string) *go2tla.Violation {
 	t.Helper()
-	failure := modelcheck.ExpectViolation(t, m, contract, invariant)
+	failure := go2tla.ExpectViolation(t, m, contract, invariant)
 	t.Log(failure)
 	return failure
 }
@@ -57,10 +57,10 @@ func violation(t *testing.T, m modelcheck.Model, contract, invariant string) *mo
 // workspace ready check, before deletion begins.
 func TestT3LaunchDuringDeletion(t *testing.T) {
 	const pkg = "internal/server/workspaceapi/"
-	model := func(t *testing.T, rev, launchFunction string, calls map[string][]string, conditions map[string]string) modelcheck.Model {
-		m := modelcheck.Model{
+	model := func(t *testing.T, rev, launchFunction string, calls map[string][]string, conditions map[string]string) go2tla.Model {
+		m := go2tla.Model{
 			Actors: []string{"Launcher", "Deleter"},
-			Processes: map[string]modelcheck.Process{
+			Processes: map[string]go2tla.Process{
 				"Launcher": {File: forgeFile(t, rev, pkg+"t3code_sessions.go"), Function: launchFunction},
 				"Deleter":  {File: forgeFile(t, rev, pkg+"workspace_deletion.go"), Function: "runWorkspaceDeletion"},
 			},
@@ -118,7 +118,7 @@ func TestT3LaunchDuringDeletion(t *testing.T) {
 	t.Run("after", func(t *testing.T) {
 		const refused = "err := s.runtime.BeginLaunch(summary.ID); err != nil"
 		calls := map[string][]string{"s.runtime.BeginLaunch": {"Claim"}, "s.runtime.EndLaunch": {"Release"}}
-		modelcheck.Verify(t, model(t, after, "launchT3CodeThread", calls, map[string]string{refused: "~inflight"}), "DeleteStopsRecorded.tla")
+		go2tla.Verify(t, model(t, after, "launchT3CodeThread", calls, map[string]string{refused: "~inflight"}), "DeleteStopsRecorded.tla")
 
 		// Control: a launch that ignores a refused admission fails the
 		// check, so the pass depends on the admission check.
@@ -133,7 +133,7 @@ func TestT3DoubleLaunch(t *testing.T) {
 
 	// The first cut sent one orchestration.launchThread per request.
 	t.Run("before", func(t *testing.T) {
-		m := modelcheck.Model{
+		m := go2tla.Model{
 			File: forgeFile(t, before, file), Function: "launchT3CodeWorkspaceSession",
 			Actors: []string{"FirstClick", "SecondClick"},
 			Calls: map[string][]string{
@@ -148,7 +148,7 @@ func TestT3DoubleLaunch(t *testing.T) {
 	// The fix starts the thread only inside a shared launch, so a request
 	// that arrives while one is in flight shares its thread.
 	t.Run("after", func(t *testing.T) {
-		m := modelcheck.Model{
+		m := go2tla.Model{
 			File: forgeFile(t, after, file), Function: "launchT3CodeWorkspaceSession",
 			Actors: []string{"FirstClick", "SecondClick"},
 			Calls: map[string][]string{
@@ -157,6 +157,6 @@ func TestT3DoubleLaunch(t *testing.T) {
 			},
 			Conditions: map[string]string{"s.t3Code == nil": "FALSE"},
 		}
-		modelcheck.Verify(t, m, "SharedLaunch.tla")
+		go2tla.Verify(t, m, "SharedLaunch.tla")
 	})
 }

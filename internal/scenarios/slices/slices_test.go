@@ -83,7 +83,7 @@ func TestAReadBesideAnAppendIsReadAfterIt(t *testing.T) {
 // each order is a state of its own. Three keys are six orders. Seven are
 // 5,040, more than one step may be in, and the check ends without a verdict.
 func TestAStepWithTooManyOutcomesEndsTheCheckUnfinished(t *testing.T) {
-	keyed := func(n int, run ...func(*box)) modelcheck.Scenario[*box] {
+	keyed := func(n int, run ...func(*box)) go2tla.Scenario[*box] {
 		setups := map[int]func() *box{
 			3: func() *box { return &box{byKey: map[string]int{"a": 1, "b": 2, "c": 3}} },
 			7: func() *box {
@@ -120,7 +120,7 @@ func TestACopyOfAnElementWithAMutexIsRefused(t *testing.T) {
 	const file = "testdata/locks/locks.go"
 	for name, actor := range map[string]string{"assigned": "element", "a range value": "ranged", "appended from another slice": "spread"} {
 		t.Run(name, func(t *testing.T) {
-			check := modelcheck.SourceScenario{File: file, Setup: "fresh", Actors: map[string]string{"A": actor}}
+			check := go2tla.SourceScenario{File: file, Setup: "fresh", Actors: map[string]string{"A": actor}}
 			scenariotest.Refused(t, check, "copies a struct the check cannot copy as a whole: its field mu is a sync.Mutex")
 		})
 	}
@@ -129,7 +129,7 @@ func TestACopyOfAnElementWithAMutexIsRefused(t *testing.T) {
 	rule := func(n string) string {
 		return scenariotest.Contract(t, "One", "EXTENDS GoData\nOne == GoDone(\"A\") => goHeap[goRoot][\"n\"] = "+n+"\n", "INVARIANT One")
 	}
-	inPlace := modelcheck.SourceScenario{File: file, Setup: "fresh", Actors: map[string]string{"A": "inPlace"}}
+	inPlace := go2tla.SourceScenario{File: file, Setup: "fresh", Actors: map[string]string{"A": "inPlace"}}
 	inPlace.Verify(t, rule("8"))
 	inPlace.ExpectViolation(t, rule("7"), "One")
 }

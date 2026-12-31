@@ -8,7 +8,7 @@ import (
 )
 
 func counted(s *signer) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || s.n == 2
+	return !go2tla.Done("a") || !go2tla.Done("b") || s.n == 2
 }
 
 func always(*signer) bool { return true }
@@ -22,10 +22,10 @@ func TestALibraryReadsWhatAPointerPointsTo(t *testing.T) {
 	scenariotest.Pair(fresh, (*signer).stamp, "Counted", counted).Verify(t, "")
 	scenariotest.Pair(fresh, (*signer).stampRelocked, "Counted", counted).ExpectViolation(t, "", "Counted")
 	// keys.Valid reads the key, and gives either answer.
-	same := func(s *signer) bool { return !modelcheck.Done("a") || s.same }
+	same := func(s *signer) bool { return !go2tla.Done("a") || s.same }
 	scenariotest.Pair(fresh, (*signer).stamp, "Same", same).ExpectViolation(t, "", "Same")
 	// keys.Clean changes only its own copy of the stamp, and returns it.
-	cleaned := func(s *signer) bool { return !modelcheck.Done("a") || s.tag.N == 1 }
+	cleaned := func(s *signer) bool { return !go2tla.Done("a") || s.tag.N == 1 }
 	scenariotest.Pair(fresh, (*signer).stamp, "Cleaned", cleaned).ExpectViolation(t, "", "Cleaned")
 }
 
@@ -42,9 +42,9 @@ func TestAFunctionOfTheModuleThatOnlyReads(t *testing.T) {
 	scenariotest.Pair(fresh, (*signer).followedRelocked, "Counted", counted).ExpectViolation(t, "", "Counted")
 	// LoadPair is read: the policy gives either answer.
 	scenariotest.Pair(fresh, (*signer).paired, "Counted", counted).Verify(t, "")
-	pairedTrue := func(s *signer) bool { return !modelcheck.Done("a") || s.same }
+	pairedTrue := func(s *signer) bool { return !go2tla.Done("a") || s.same }
 	scenariotest.Pair(fresh, (*signer).paired, "PairedTrue", pairedTrue).ExpectViolation(t, "", "PairedTrue")
-	pairedFalse := func(s *signer) bool { return !modelcheck.Done("a") || !s.same }
+	pairedFalse := func(s *signer) bool { return !go2tla.Done("a") || !s.same }
 	scenariotest.Pair(fresh, (*signer).paired, "PairedFalse", pairedFalse).ExpectViolation(t, "", "PairedFalse")
 	scenariotest.Pair(fresh, (*signer).checked, "Counted", counted).Verify(t, "")
 	scenariotest.Pair(fresh, (*signer).quiet, "Counted", counted).Verify(t, "")
@@ -76,17 +76,17 @@ func TestAFunctionThatStoresFieldsFillsThem(t *testing.T) {
 			(s.result.Count == 5 || s.result.Count == 0 || s.result.Count == -1)
 	}
 	scenariotest.Pair(fresh, (*signer).settled, "Sample", sample).Verify(t, "")
-	kept := func(s *signer) bool { return !modelcheck.Done("a") || s.result.Count == 5 }
+	kept := func(s *signer) bool { return !go2tla.Done("a") || s.result.Count == 5 }
 	scenariotest.Pair(fresh, (*signer).settled, "Kept", kept).ExpectViolation(t, "", "Kept")
-	outcomeKept := func(s *signer) bool { return !modelcheck.Done("a") || s.result.Outcome == "start" }
+	outcomeKept := func(s *signer) bool { return !go2tla.Done("a") || s.result.Outcome == "start" }
 	scenariotest.Pair(fresh, (*signer).settled, "OutcomeKept", outcomeKept).ExpectViolation(t, "", "OutcomeKept")
-	zeroed := func(s *signer) bool { return !modelcheck.Done("a") || s.result.Count != 0 }
+	zeroed := func(s *signer) bool { return !go2tla.Done("a") || s.result.Count != 0 }
 	scenariotest.Pair(fresh, (*signer).settled, "Zeroed", zeroed).ExpectViolation(t, "", "Zeroed")
-	items := func(s *signer) bool { return !modelcheck.Done("a") || s.sum == 1 }
+	items := func(s *signer) bool { return !go2tla.Done("a") || s.sum == 1 }
 	scenariotest.Pair(fresh, (*signer).settled, "Items", items).Verify(t, "")
 	// A field a struct brings along from one it embeds by value is filled
 	// where it lives.
-	tallied := func(s *signer) bool { return !modelcheck.Done("a") || s.tallied.Count == 0 }
+	tallied := func(s *signer) bool { return !go2tla.Done("a") || s.tallied.Count == 0 }
 	scenariotest.Pair(fresh, (*signer).settled, "Tallied", tallied).ExpectViolation(t, "", "Tallied")
 	// A nil pointer ends the check, where Go may stop.
 	scenariotest.UnfinishedBecause(t, scenariotest.Pair(fresh, (*signer).settleNil, "Any", func(s *signer) bool { return s.n >= 0 }), "",

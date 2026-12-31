@@ -17,7 +17,7 @@ func TestEnsureSessionLock(t *testing.T) {
 	// The first cut revalidated the cached session over the network while
 	// holding the client lock, so a concurrent embed request waited on it.
 	t.Run("before", func(t *testing.T) {
-		m := modelcheck.Model{
+		m := go2tla.Model{
 			File: forgeFile(t, before, file), Function: "ensureSessionForHome",
 			Actors: []string{"First", "Second"},
 			Calls: map[string][]string{
@@ -53,7 +53,7 @@ func TestEnsureSessionLock(t *testing.T) {
 	// which takes the lock and then calls T3.
 	t.Run("after", func(t *testing.T) {
 		const sameServer = "state, err := c.readState(c.Home()); err == nil && state.Origin == cached.Origin && state.PID == cached.PID"
-		m := modelcheck.Model{
+		m := go2tla.Model{
 			File: forgeFile(t, after, file), Function: "EnsureSession",
 			Actors: []string{"First", "Second"},
 			Calls: map[string][]string{
@@ -68,7 +68,7 @@ func TestEnsureSessionLock(t *testing.T) {
 				sameServer:         "TRUE",
 			},
 		}
-		modelcheck.Verify(t, m, "SessionLock.tla")
+		go2tla.Verify(t, m, "SessionLock.tla")
 
 		// Control: when the server restarted, callers revalidate under the
 		// lock and wait again.

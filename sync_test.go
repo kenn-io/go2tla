@@ -1,4 +1,4 @@
-package modelcheck_test
+package go2tla_test
 
 import (
 	"errors"
@@ -34,7 +34,7 @@ End(self) == running' = running \ {self} /\ UNCHANGED overlapped
 OneAtATime == ~overlapped
 `
 
-func without(m modelcheck.Model, keys ...string) modelcheck.Model {
+func without(m go2tla.Model, keys ...string) go2tla.Model {
 	m.Sync = maps.Clone(m.Sync)
 	for _, key := range keys {
 		delete(m.Sync, key)
@@ -55,14 +55,14 @@ func TestMutexKeepsCallersApart(t *testing.T) {
 		{"embedded.add", "e", map[string][]string{"n": {"Read"}, "e.n": {"Write"}}},
 	} {
 		t.Run(test.function, func(t *testing.T) {
-			model := modelcheck.Model{
+			model := go2tla.Model{
 				File: guarded, Function: test.function, Actors: []string{"First", "Second"},
 				Assigns: test.assigns,
-				Sync:    map[string]modelcheck.Primitive{test.receiver: {Kind: modelcheck.Mutex}},
+				Sync:    map[string]go2tla.Primitive{test.receiver: {Kind: go2tla.Mutex}},
 			}
-			modelcheck.Verify(t, model, path)
+			go2tla.Verify(t, model, path)
 
-			failure := modelcheck.ExpectViolation(t, without(model, test.receiver), path, "NoLostUpdate")
+			failure := go2tla.ExpectViolation(t, without(model, test.receiver), path, "NoLostUpdate")
 			wantLastStep(t, failure, "the stale write", "/ Write")
 		})
 	}
@@ -73,13 +73,13 @@ func TestMutexKeepsCallersApart(t *testing.T) {
 func TestLockingAHeldMutexIsADeadlock(t *testing.T) {
 	const code = "package twice\n\nimport \"sync\"\n\ntype box struct{ mu sync.Mutex }\n\nfunc (b *box) twice() {\n\tb.mu.Lock()\n\tb.mu.Lock()\n\tb.mu.Unlock()\n}\n"
 	source := writeSource(t, "twice.go", code)
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: source, Function: "box.twice", Actors: []string{"Only"},
-		Sync: map[string]modelcheck.Primitive{"b.mu": {Kind: modelcheck.Mutex}},
+		Sync: map[string]go2tla.Primitive{"b.mu": {Kind: go2tla.Mutex}},
 	}
 	const nothing = "VARIABLES idle\nvars == <<idle>>\nInit == idle = TRUE\nAlways == idle\n"
-	var failure *modelcheck.Violation
-	err := modelcheck.Check(t.Context(), model, contract(t, "Nothing", nothing, "Always"))
+	var failure *go2tla.Violation
+	err := go2tla.Check(t.Context(), model, contract(t, "Nothing", nothing, "Always"))
 	if !errors.As(err, &failure) || failure.Status != "deadlock" {
 		t.Fatalf("want a deadlock, got %v", err)
 	}
@@ -102,18 +102,18 @@ func TestUnlockingAFreeMutexStopsTheProgram(t *testing.T) {
 	const nothing = "EXTENDS Naturals\nVARIABLES idle\nvars == <<idle>>\nInit == idle = 0\nAlways == idle = 0\n"
 	for _, test := range []struct {
 		function, key string
-		kind          modelcheck.Kind
+		kind          go2tla.Kind
 		message       string
 	}{
-		{"box.unlock", "b.mu", modelcheck.Mutex, `"sync: unlock of unlocked mutex"`},
-		{"box.runlock", "b.rw", modelcheck.RWMutex, `"sync: RUnlock of unlocked RWMutex"`},
-		{"box.wunlock", "b.rw", modelcheck.RWMutex, `"sync: Unlock of unlocked RWMutex"`},
+		{"box.unlock", "b.mu", go2tla.Mutex, `"sync: unlock of unlocked mutex"`},
+		{"box.runlock", "b.rw", go2tla.RWMutex, `"sync: RUnlock of unlocked RWMutex"`},
+		{"box.wunlock", "b.rw", go2tla.RWMutex, `"sync: Unlock of unlocked RWMutex"`},
 		// The deferred unlock runs as the caller returns, its last step.
-		{"box.later", "b.mu", modelcheck.Mutex, `"sync: unlock of unlocked mutex"`},
+		{"box.later", "b.mu", go2tla.Mutex, `"sync: unlock of unlocked mutex"`},
 	} {
-		model := modelcheck.Model{File: source, Function: test.function, Actors: []string{"Only"}, Sync: map[string]modelcheck.Primitive{test.key: {Kind: test.kind}}}
-		var failure *modelcheck.Violation
-		err := modelcheck.Check(t.Context(), model, contract(t, "Nothing", nothing, "Always"))
+		model := go2tla.Model{File: source, Function: test.function, Actors: []string{"Only"}, Sync: map[string]go2tla.Primitive{test.key: {Kind: test.kind}}}
+		var failure *go2tla.Violation
+		err := go2tla.Check(t.Context(), model, contract(t, "Nothing", nothing, "Always"))
 		if !errors.As(err, &failure) || failure.Status != "deadlock" || failure.State["fatal error"] != test.message {
 			t.Errorf("%s: want a deadlock with %s, got %v", test.function, test.message, err)
 		}
@@ -127,19 +127,19 @@ func TestOneCallerLocksAndAnotherUnlocks(t *testing.T) {
 	source := writeSource(t, "baton.go", code)
 	const passing = "VARIABLES held\nvars == <<held>>\nInit == held = FALSE\nHold(self) == held' = TRUE\nAlways == held \\in BOOLEAN\n"
 	path := contract(t, "Passing", passing, "Always")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		Actors: []string{"Taker", "Giver"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"Taker": {File: source, Function: "baton.take"},
 			"Giver": {File: source, Function: "baton.give"},
 		},
 		Calls: map[string][]string{"b.hold": {"Hold"}},
-		Sync:  map[string]modelcheck.Primitive{"b.mu": {Kind: modelcheck.Mutex}},
+		Sync:  map[string]go2tla.Primitive{"b.mu": {Kind: go2tla.Mutex}},
 	}
 	// The giver checks a flag the model does not follow, so it may unlock
 	// before the taker locks.
-	var failure *modelcheck.Violation
-	err := modelcheck.Check(t.Context(), model, path)
+	var failure *go2tla.Violation
+	err := go2tla.Check(t.Context(), model, path)
 	if !errors.As(err, &failure) || failure.Status != "deadlock" || failure.State["fatal error"] != `"sync: unlock of unlocked mutex"` {
 		t.Fatalf("want the early unlock to stop the program, got %v", err)
 	}
@@ -147,7 +147,7 @@ func TestOneCallerLocksAndAnotherUnlocks(t *testing.T) {
 	// The flag set once the taker holds the lock orders them, and the
 	// giver's unlock of the taker's lock is allowed.
 	model.Conditions = map[string]string{"b.taken": "held"}
-	modelcheck.Verify(t, model, path)
+	go2tla.Verify(t, model, path)
 }
 
 // A contract that extends GoSync can read the state of a declared value.
@@ -161,18 +161,18 @@ WriteCur(self) == unlockedWrite' = (unlockedWrite \/ GoSyncState("s.mu") # self)
 AlwaysLockedWrite == ~unlockedWrite
 `
 	path := contract(t, "Writes", writes, "AlwaysLockedWrite")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: unlocked, Function: "state.each", Actors: []string{"First", "Second"},
 		Assigns: map[string][]string{"s.cur": {"WriteCur"}},
-		Sync:    map[string]modelcheck.Primitive{"s.mu": {Kind: modelcheck.Mutex}},
+		Sync:    map[string]go2tla.Primitive{"s.mu": {Kind: go2tla.Mutex}},
 	}
 	// The range statement assigns s.cur before the lock is taken.
-	failure := modelcheck.ExpectViolation(t, model, path, "AlwaysLockedWrite")
+	failure := go2tla.ExpectViolation(t, model, path, "AlwaysLockedWrite")
 	wantLastStep(t, failure, "the write in the range statement", "unlocked.go:19:")
 	model.Conditions = map[string]string{"range items": "FALSE"}
-	modelcheck.Verify(t, model, path)
+	go2tla.Verify(t, model, path)
 
-	module, err := modelcheck.GenerateSync(model)
+	module, err := go2tla.GenerateSync(model)
 	if err != nil || !strings.Contains(module, `name = "s.mu" -> goSync1`) {
 		t.Errorf("want GoSync to map the test's name to the mutex's variable, got %v:\n%s", err, module)
 	}
@@ -180,27 +180,27 @@ AlwaysLockedWrite == ~unlockedWrite
 	// model it could not load, so keep it in this test's directory.
 	t.Setenv("TMPDIR", t.TempDir())
 	const misnamed = "EXTENDS GoSync\nVARIABLES idle\nvars == <<idle>>\nInit == idle = TRUE\nWriteCur(self) == UNCHANGED idle\nFree == GoSyncState(\"s.lock\") = \"\"\n"
-	if err := modelcheck.Check(t.Context(), model, contract(t, "Misnamed", misnamed, "Free")); err == nil || !strings.Contains(err.Error(), "none of the conditions were true") {
+	if err := go2tla.Check(t.Context(), model, contract(t, "Misnamed", misnamed, "Free")); err == nil || !strings.Contains(err.Error(), "none of the conditions were true") {
 		t.Errorf("want a name GoSync does not have refused, got %v", err)
 	}
 	// The module name belongs to the generator while Sync is in use.
-	modelcheck.WriteTestFile(t, filepath.Join(filepath.Dir(path), "GoSync.tla"), "---- MODULE GoSync ----\n====\n", 0o600)
-	if err := modelcheck.Check(t.Context(), model, path); err == nil || !strings.Contains(err.Error(), "GoSync.tla is reserved") {
+	go2tla.WriteTestFile(t, filepath.Join(filepath.Dir(path), "GoSync.tla"), "---- MODULE GoSync ----\n====\n", 0o600)
+	if err := go2tla.Check(t.Context(), model, path); err == nil || !strings.Contains(err.Error(), "GoSync.tla is reserved") {
 		t.Errorf("want a GoSync.tla beside the contract refused, got %v", err)
 	}
 }
 
-func counterLocks(first, second string) modelcheck.Model {
-	return modelcheck.Model{
+func counterLocks(first, second string) go2tla.Model {
+	return go2tla.Model{
 		Actors: []string{"First", "Second"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"First":  {File: guarded, Function: "counter.add"},
 			"Second": {File: guarded, Function: "drain"},
 		},
 		Assigns: map[string][]string{"n": {"Read"}, "c.n": {"Write"}, "st.n": {"Write"}},
-		Sync: map[string]modelcheck.Primitive{
-			"c.mu":  {Kind: modelcheck.Mutex, Name: first},
-			"st.mu": {Kind: modelcheck.Mutex, Name: second},
+		Sync: map[string]go2tla.Primitive{
+			"c.mu":  {Kind: go2tla.Mutex, Name: first},
+			"st.mu": {Kind: go2tla.Mutex, Name: second},
 		},
 	}
 }
@@ -209,8 +209,8 @@ func counterLocks(first, second string) modelcheck.Model {
 // is a mutex of its own and keeps nobody out.
 func TestTwoExpressionsNameOneMutex(t *testing.T) {
 	path := contract(t, "StaleWrite", staleWrite, "NoLostUpdate")
-	modelcheck.Verify(t, counterLocks("counter.mu", "counter.mu"), path)
-	modelcheck.ExpectViolation(t, counterLocks("", ""), path, "NoLostUpdate")
+	go2tla.Verify(t, counterLocks("counter.mu", "counter.mu"), path)
+	go2tla.ExpectViolation(t, counterLocks("", ""), path, "NoLostUpdate")
 }
 
 // One expression can name a different mutex for each caller. Server.open and
@@ -218,27 +218,27 @@ func TestTwoExpressionsNameOneMutex(t *testing.T) {
 // update. The types see two places and ask; ByActor says they are two.
 func TestOneExpressionNamesAMutexPerCaller(t *testing.T) {
 	path := contract(t, "StaleWrite", staleWrite, "NoLostUpdate")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		Actors: []string{"First", "Second"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"First":  {File: guarded, Function: "Server.open"},
 			"Second": {File: guarded, Function: "Session.close"},
 		},
 		Assigns: map[string][]string{"n": {"Read"}, "s.conns": {"Write"}, "s.srv.conns": {"Write"}},
-		Sync:    map[string]modelcheck.Primitive{"s.mu": {Kind: modelcheck.Mutex}},
+		Sync:    map[string]go2tla.Primitive{"s.mu": {Kind: go2tla.Mutex}},
 	}
 	// The types put s.mu on two types, so the check asks which it is. One
 	// mutex would keep the callers apart, which the code does not.
 	shared, apart := choice(t, model, "s.mu", path)
-	var lost *modelcheck.Violation
+	var lost *go2tla.Violation
 	if shared != nil || !errors.As(apart, &lost) || lost.Name != "NoLostUpdate" {
 		t.Errorf("want one mutex to pass and a mutex each to lose an update, got %v and %v", shared, apart)
 	}
 
-	model.Sync = map[string]modelcheck.Primitive{"s.mu": {
-		Kind: modelcheck.Mutex, ByActor: map[string]string{"First": "Server.mu", "Second": "Session.mu"},
+	model.Sync = map[string]go2tla.Primitive{"s.mu": {
+		Kind: go2tla.Mutex, ByActor: map[string]string{"First": "Server.mu", "Second": "Session.mu"},
 	}}
-	failure := modelcheck.ExpectViolation(t, model, path, "NoLostUpdate")
+	failure := go2tla.ExpectViolation(t, model, path, "NoLostUpdate")
 	if failure.State["Server.mu"] == "" || failure.State["Session.mu"] == "" {
 		t.Errorf("want both mutexes in the final state under their names, got %v", failure.State)
 	}
@@ -246,10 +246,10 @@ func TestOneExpressionNamesAMutexPerCaller(t *testing.T) {
 	// The close that takes the Server's lock reaches it through the
 	// pointer s.srv, which can point elsewhere, so the mutex is not at a
 	// fixed place and is refused, with a Name too.
-	model.Processes["Second"] = modelcheck.Process{File: guarded, Function: "Session.closeGuarded"}
-	model.Sync = map[string]modelcheck.Primitive{
-		"s.mu":     {Kind: modelcheck.Mutex, Name: "Server.mu"},
-		"s.srv.mu": {Kind: modelcheck.Mutex, Name: "Server.mu"},
+	model.Processes["Second"] = go2tla.Process{File: guarded, Function: "Session.closeGuarded"}
+	model.Sync = map[string]go2tla.Primitive{
+		"s.mu":     {Kind: go2tla.Mutex, Name: "Server.mu"},
+		"s.srv.mu": {Kind: go2tla.Mutex, Name: "Server.mu"},
 	}
 	rejectedBy(t, model, "StaleWrite", "s.srv.mu is declared Mutex in Sync, but s.srv is a pointer, so what it points to can change")
 }
@@ -273,19 +273,19 @@ ReadersNeverOverlap == ~overlapped
 `
 	alone := contract(t, "Access", access, "WritersAreAlone")
 	together := contract(t, "Access", access, "ReadersNeverOverlap")
-	model := func(read, write string, actors ...string) modelcheck.Model {
-		m := modelcheck.Model{
-			Actors: actors, Processes: map[string]modelcheck.Process{},
+	model := func(read, write string, actors ...string) go2tla.Model {
+		m := go2tla.Model{
+			Actors: actors, Processes: map[string]go2tla.Process{},
 			Calls:   map[string][]string{},
 			Assigns: map[string][]string{},
-			Sync:    map[string]modelcheck.Primitive{"t.mu": {Kind: modelcheck.RWMutex}},
+			Sync:    map[string]go2tla.Primitive{"t.mu": {Kind: go2tla.RWMutex}},
 		}
 		for _, actor := range actors {
 			function := write
 			if strings.HasPrefix(actor, "Reader") {
 				function = read
 			}
-			m.Processes[actor] = modelcheck.Process{File: guarded, Function: function}
+			m.Processes[actor] = go2tla.Process{File: guarded, Function: function}
 			if function == read {
 				m.Assigns["value"], m.Calls["t.metrics.observe"] = []string{"StartRead"}, []string{"EndRead"}
 			} else {
@@ -297,25 +297,25 @@ ReadersNeverOverlap == ~overlapped
 
 	// RLock and Lock.
 	shared := model("table.get", "table.set", "Reader1", "Reader2", "Writer")
-	modelcheck.Verify(t, shared, alone)
-	overlap := modelcheck.ExpectViolation(t, shared, together, "ReadersNeverOverlap")
+	go2tla.Verify(t, shared, alone)
+	overlap := go2tla.ExpectViolation(t, shared, together, "ReadersNeverOverlap")
 	wantLastStep(t, overlap, "a second reader inside the read lock", "value = ... / StartRead")
-	modelcheck.ExpectViolation(t, without(shared, "t.mu"), alone, "WritersAreAlone")
+	go2tla.ExpectViolation(t, without(shared, "t.mu"), alone, "WritersAreAlone")
 
 	writers := model("", "table.set", "Writer1", "Writer2")
-	modelcheck.Verify(t, writers, alone)
-	modelcheck.ExpectViolation(t, without(writers, "t.mu"), alone, "WritersAreAlone")
+	go2tla.Verify(t, writers, alone)
+	go2tla.ExpectViolation(t, without(writers, "t.mu"), alone, "WritersAreAlone")
 
 	// TryRLock against Lock, and TryLock against RLock.
 	for _, pair := range [][2]string{{"table.peek", "table.set"}, {"table.get", "table.replace"}} {
 		tried := model(pair[0], pair[1], "Reader1", "Reader2", "Writer")
-		modelcheck.Verify(t, tried, alone)
-		modelcheck.ExpectViolation(t, tried, together, "ReadersNeverOverlap")
-		modelcheck.ExpectViolation(t, without(tried, "t.mu"), alone, "WritersAreAlone")
+		go2tla.Verify(t, tried, alone)
+		go2tla.ExpectViolation(t, tried, together, "ReadersNeverOverlap")
+		go2tla.ExpectViolation(t, without(tried, "t.mu"), alone, "WritersAreAlone")
 	}
 
 	// A sync.Mutex has no read lock, so this declaration cannot be right.
-	shared.Sync = map[string]modelcheck.Primitive{"t.mu": {Kind: modelcheck.Mutex}}
+	shared.Sync = map[string]go2tla.Primitive{"t.mu": {Kind: go2tla.Mutex}}
 	rejectedBy(t, shared, "Access", "a sync.Mutex has no RLock")
 }
 
@@ -325,16 +325,16 @@ ReadersNeverOverlap == ~overlapped
 func TestReaderThatLocksAgainDeadlocksBehindAWaitingWriter(t *testing.T) {
 	const nothing = "VARIABLES idle\nvars == <<idle>>\nInit == idle = TRUE\nAlways == idle\n"
 	path := contract(t, "Nothing", nothing, "Always")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		Actors: []string{"Reader", "Writer"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"Reader": {File: guarded, Function: "table.lookup"},
 			"Writer": {File: guarded, Function: "table.set"},
 		},
-		Sync: map[string]modelcheck.Primitive{"t.mu": {Kind: modelcheck.RWMutex}},
+		Sync: map[string]go2tla.Primitive{"t.mu": {Kind: go2tla.RWMutex}},
 	}
-	var failure *modelcheck.Violation
-	if err := modelcheck.Check(t.Context(), model, path); !errors.As(err, &failure) || failure.Status != "deadlock" {
+	var failure *go2tla.Violation
+	if err := go2tla.Check(t.Context(), model, path); !errors.As(err, &failure) || failure.Status != "deadlock" {
 		t.Fatalf("want a deadlock, got %v", err)
 	}
 	if got := failure.State["t.mu"]; got != `[writer |-> "Writer", waiting |-> TRUE, readers |-> 1]` {
@@ -343,40 +343,40 @@ func TestReaderThatLocksAgainDeadlocksBehindAWaitingWriter(t *testing.T) {
 
 	// Two readers that lock twice never wait for each other.
 	model.Actors = []string{"Reader", "Other"}
-	model.Processes = map[string]modelcheck.Process{"Other": {File: guarded, Function: "table.lookup"}, "Reader": model.Processes["Reader"]}
-	modelcheck.Verify(t, model, path)
+	model.Processes = map[string]go2tla.Process{"Other": {File: guarded, Function: "table.lookup"}, "Reader": model.Processes["Reader"]}
+	go2tla.Verify(t, model, path)
 }
 
 // TryLock returns whether it took the lock, and the branch on that result is
 // what keeps a second cycle out.
 func TestTryLockResultDecidesTheBranch(t *testing.T) {
 	path := contract(t, "Cycles", oneAtATime, "OneAtATime")
-	model := func(function string) modelcheck.Model {
-		return modelcheck.Model{
+	model := func(function string) go2tla.Model {
+		return go2tla.Model{
 			File: guarded, Function: function, Actors: []string{"First", "Second"},
 			Calls: map[string][]string{"j.cycle": {"Start", "End"}},
-			Sync:  map[string]modelcheck.Primitive{"j.mu": {Kind: modelcheck.Mutex}},
+			Sync:  map[string]go2tla.Primitive{"j.mu": {Kind: go2tla.Mutex}},
 		}
 	}
-	modelcheck.Verify(t, model("job.runOnce"), path)
-	modelcheck.ExpectViolation(t, without(model("job.runOnce"), "j.mu"), path, "OneAtATime")
+	go2tla.Verify(t, model("job.runOnce"), path)
+	go2tla.ExpectViolation(t, without(model("job.runOnce"), "j.mu"), path, "OneAtATime")
 
 	// The lock is taken but its result is dropped, so both callers go on.
-	modelcheck.ExpectViolation(t, model("job.runIgnoring"), path, "OneAtATime")
+	go2tla.ExpectViolation(t, model("job.runIgnoring"), path, "OneAtATime")
 
 	// A local that holds the result and nothing else carries it to the branch.
-	modelcheck.Verify(t, model("job.runLocal"), path)
+	go2tla.Verify(t, model("job.runLocal"), path)
 	// A local that is also assigned something else is explored both ways.
-	modelcheck.ExpectViolation(t, model("job.runForced"), path, "OneAtATime")
+	go2tla.ExpectViolation(t, model("job.runForced"), path, "OneAtATime")
 }
 
 // A lock attempt inside a larger condition has no step of its own.
 func TestLockAttemptInsideALargerConditionIsRejected(t *testing.T) {
 	const code = "package job\n\nimport (\n\t\"sync\"\n\t\"sync/atomic\"\n)\n\ntype job struct {\n\tmu    sync.Mutex\n\tbusy  atomic.Bool\n\tready bool\n}\n\nfunc (j *job) cycle() {}\n\nfunc (j *job) run() {\n\tif j.ready && j.mu.TryLock() {\n\t\tj.cycle()\n\t}\n}\n\nfunc (j *job) idle() {\n\tif j.ready && !j.busy.Load() {\n\t\tj.cycle()\n\t}\n}\n"
 	source := writeSource(t, "job.go", code)
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: source, Function: "job.run", Actors: []string{"First"},
-		Sync: map[string]modelcheck.Primitive{"j.mu": {Kind: modelcheck.Mutex}},
+		Sync: map[string]go2tla.Primitive{"j.mu": {Kind: go2tla.Mutex}},
 	}
 	rejectedBy(t, model, "Cycles", "job.go:17:5: j.mu.TryLock (Mutex.TryLock) must be a whole statement")
 
@@ -396,13 +396,13 @@ DialedOnce == dials <= 1
 TransmitsAfterTheDial == ~early
 `
 	both := contract(t, "Dialing", dialing, "DialedOnce", "TransmitsAfterTheDial")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: guarded, Function: "conn.send", Actors: []string{"First", "Second", "Third"},
 		Calls: map[string][]string{"c.once.Do": {"BeginDial", "EndDial"}, "c.transmit": {"Transmit"}},
-		Sync:  map[string]modelcheck.Primitive{"c.once": {Kind: modelcheck.Once}},
+		Sync:  map[string]go2tla.Primitive{"c.once": {Kind: go2tla.Once}},
 	}
-	modelcheck.Verify(t, model, both)
-	modelcheck.ExpectViolation(t, without(model, "c.once"), both, "DialedOnce")
+	go2tla.Verify(t, model, both)
+	go2tla.ExpectViolation(t, without(model, "c.once"), both, "DialedOnce")
 
 }
 
@@ -410,28 +410,28 @@ TransmitsAfterTheDial == ~early
 // be loaded. A type that only looks like a mutex is not one.
 func TestSyncDeclarationMustMatchTheGoType(t *testing.T) {
 	path := contract(t, "StaleWrite", staleWrite, "NoLostUpdate")
-	model := func(function, receiver, field string, kind modelcheck.Kind) modelcheck.Model {
-		return modelcheck.Model{
+	model := func(function, receiver, field string, kind go2tla.Kind) go2tla.Model {
+		return go2tla.Model{
 			File: lookalike, Function: function, Actors: []string{"First", "Second"},
 			Assigns: map[string][]string{"balance": {"Read"}, field: {"Write"}},
-			Sync:    map[string]modelcheck.Primitive{receiver: {Kind: kind}},
+			Sync:    map[string]go2tla.Primitive{receiver: {Kind: kind}},
 		}
 	}
 	for _, test := range []struct {
-		model modelcheck.Model
+		model go2tla.Model
 		want  string
 	}{
-		{model("ledger.deposit", "l.mu", "l.balance", modelcheck.Mutex), "l.mu is declared Mutex in Sync, but l.mu.Lock is a method of lookalike.gate, not sync.Mutex"},
-		{model("vault.deposit", "v.mu", "v.balance", modelcheck.Mutex), "v.mu is declared Mutex in Sync, but v.mu.Lock is a method of sync.RWMutex, not sync.Mutex"},
+		{model("ledger.deposit", "l.mu", "l.balance", go2tla.Mutex), "l.mu is declared Mutex in Sync, but l.mu.Lock is a method of lookalike.gate, not sync.Mutex"},
+		{model("vault.deposit", "v.mu", "v.balance", go2tla.Mutex), "v.mu is declared Mutex in Sync, but v.mu.Lock is a method of sync.RWMutex, not sync.Mutex"},
 	} {
-		if err := modelcheck.Check(t.Context(), test.model, path); err == nil || !strings.Contains(err.Error(), test.want) {
+		if err := go2tla.Check(t.Context(), test.model, path); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("want %q, got %v", test.want, err)
 		}
 	}
 	// The look-alike keeps nobody out, which a hand-written binding of its
 	// calls would have hidden.
-	modelcheck.ExpectViolation(t, without(model("ledger.deposit", "l.mu", "l.balance", modelcheck.Mutex), "l.mu"), path, "NoLostUpdate")
-	modelcheck.Verify(t, model("vault.deposit", "v.mu", "v.balance", modelcheck.RWMutex), path)
+	go2tla.ExpectViolation(t, without(model("ledger.deposit", "l.mu", "l.balance", go2tla.Mutex), "l.mu"), path, "NoLostUpdate")
+	go2tla.Verify(t, model("vault.deposit", "v.mu", "v.balance", go2tla.RWMutex), path)
 
 	// A file copied out of its package without the type it needs gives the
 	// check nothing to confirm the declaration against. Taking it as
@@ -445,9 +445,9 @@ func TestSyncDeclarationMustMatchTheGoType(t *testing.T) {
 		t.Fatal("fixture does not declare gate where expected")
 	}
 	alone := writeSource(t, "ledger.go", strings.Replace(string(source), declaration, "", 1))
-	copied := model("ledger.deposit", "l.mu", "l.balance", modelcheck.Mutex)
+	copied := model("ledger.deposit", "l.mu", "l.balance", go2tla.Mutex)
 	copied.File = alone
-	if err := modelcheck.Check(t.Context(), copied, path); err == nil || !strings.Contains(err.Error(), "but the Go types do not resolve l.mu.Lock to a method, and Sync needs them to") {
+	if err := go2tla.Check(t.Context(), copied, path); err == nil || !strings.Contains(err.Error(), "but the Go types do not resolve l.mu.Lock to a method, and Sync needs them to") {
 		t.Errorf("want a declaration the types cannot confirm refused, got %v", err)
 	}
 }
@@ -455,9 +455,9 @@ func TestSyncDeclarationMustMatchTheGoType(t *testing.T) {
 // A lock that is not a sync type has no built-in meaning, even with a Lock
 // method: the keyed lock's Lock takes a key, so it is not a sync.Mutex.
 func TestKeyedLockIsNotAMutex(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: lookalike, Function: "merges.merge", Actors: []string{"First", "Second"},
-		Sync: map[string]modelcheck.Primitive{"m.locks": {Kind: modelcheck.Mutex}},
+		Sync: map[string]go2tla.Primitive{"m.locks": {Kind: go2tla.Mutex}},
 	}
 	rejectedBy(t, model, "StaleWrite", "m.locks.Lock is called with 1 arguments, but Mutex.Lock takes 0, so m.locks is not a Mutex")
 }
@@ -469,47 +469,47 @@ func TestCallWithoutABuiltInMeaningIsRejected(t *testing.T) {
 	const source = "testdata/deferred/deferred.go"
 	for _, test := range []struct {
 		function, key string
-		kind          modelcheck.Kind
+		kind          go2tla.Kind
 		want          string
 	}{
-		{"conn.later", "c.once", modelcheck.Once, "deferred.go:21:2: a deferred Once.Do is not supported"},
-		{"conn.writeLater", "c.rw", modelcheck.RWMutex, "deferred.go:25:2: a deferred RWMutex.Lock is not supported"},
-		{"conn.readLocker", "c.rw", modelcheck.RWMutex, "c.rw is declared RWMutex in Sync, and RLocker returns the read lock as a value"},
+		{"conn.later", "c.once", go2tla.Once, "deferred.go:21:2: a deferred Once.Do is not supported"},
+		{"conn.writeLater", "c.rw", go2tla.RWMutex, "deferred.go:25:2: a deferred RWMutex.Lock is not supported"},
+		{"conn.readLocker", "c.rw", go2tla.RWMutex, "c.rw is declared RWMutex in Sync, and RLocker returns the read lock as a value"},
 	} {
-		model := modelcheck.Model{
+		model := go2tla.Model{
 			File: source, Function: test.function, Actors: []string{"First"},
-			Sync: map[string]modelcheck.Primitive{test.key: {Kind: test.kind}},
+			Sync: map[string]go2tla.Primitive{test.key: {Kind: test.kind}},
 		}
-		if _, err := modelcheck.Generate(model, "Dialing"); err == nil || !strings.Contains(err.Error(), test.want) {
+		if _, err := go2tla.Generate(model, "Dialing"); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("%s: want %q, got %v", test.function, test.want, err)
 		}
 	}
 }
 
 func TestSyncEntryThatCannotBeRightIsRejected(t *testing.T) {
-	base := modelcheck.Model{File: guarded, Function: "counter.add", Actors: []string{"First", "Second"}}
+	base := go2tla.Model{File: guarded, Function: "counter.add", Actors: []string{"First", "Second"}}
 	for _, test := range []struct {
 		name  string
-		sync  map[string]modelcheck.Primitive
+		sync  map[string]go2tla.Primitive
 		calls map[string][]string
 		want  string
 	}{
-		{"a renamed receiver", map[string]modelcheck.Primitive{"c.lock": {Kind: modelcheck.Mutex}}, nil,
+		{"a renamed receiver", map[string]go2tla.Primitive{"c.lock": {Kind: go2tla.Mutex}}, nil,
 			`Sync entry "c.lock" matches nothing: no selected function calls a Mutex method on c.lock`},
-		{"a mutex declared a Once", map[string]modelcheck.Primitive{"c.mu": {Kind: modelcheck.Once}}, nil,
+		{"a mutex declared a Once", map[string]go2tla.Primitive{"c.mu": {Kind: go2tla.Once}}, nil,
 			"c.mu is declared Once in Sync, but c.mu.Lock is a method of sync.Mutex, not sync.Once"},
-		{"an unknown kind", map[string]modelcheck.Primitive{"c.mu": {Kind: "Semaphore"}}, nil, `unknown Kind "Semaphore"`},
-		{"an unknown actor", map[string]modelcheck.Primitive{"c.mu": {Kind: modelcheck.Mutex, ByActor: map[string]string{"Third": "other"}}}, nil,
+		{"an unknown kind", map[string]go2tla.Primitive{"c.mu": {Kind: "Semaphore"}}, nil, `unknown Kind "Semaphore"`},
+		{"an unknown actor", map[string]go2tla.Primitive{"c.mu": {Kind: go2tla.Mutex, ByActor: map[string]string{"Third": "other"}}}, nil,
 			`ByActor names unknown actor "Third"`},
-		{"one name for two kinds", map[string]modelcheck.Primitive{
-			"c.mu": {Kind: modelcheck.Mutex, Name: "guard"}, "c.n": {Kind: modelcheck.RWMutex, Name: "guard"}}, nil,
+		{"one name for two kinds", map[string]go2tla.Primitive{
+			"c.mu": {Kind: go2tla.Mutex, Name: "guard"}, "c.n": {Kind: go2tla.RWMutex, Name: "guard"}}, nil,
 			`"guard" is declared both`},
-		{"a call bound twice", map[string]modelcheck.Primitive{"c.mu": {Kind: modelcheck.Mutex}}, map[string][]string{"c.mu.Lock": {"Acquire"}},
+		{"a call bound twice", map[string]go2tla.Primitive{"c.mu": {Kind: go2tla.Mutex}}, map[string][]string{"c.mu.Lock": {"Acquire"}},
 			"c.mu.Lock has the meaning of Mutex.Lock from Sync and is also bound in Calls"},
 	} {
 		model := base
 		model.Sync, model.Calls = test.sync, test.calls
-		if _, err := modelcheck.Generate(model, "StaleWrite"); err == nil || !strings.Contains(err.Error(), test.want) {
+		if _, err := go2tla.Generate(model, "StaleWrite"); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("%s: want %q, got %v", test.name, test.want, err)
 		}
 	}
@@ -520,24 +520,24 @@ func TestSyncEntryThatCannotBeRightIsRejected(t *testing.T) {
 func TestInspectRecognizesSyncTypes(t *testing.T) {
 	type entry struct {
 		key, goType string
-		kind        modelcheck.Kind
+		kind        go2tla.Kind
 		object, why string
 	}
 	for _, test := range []struct {
 		file, function string
 		want           []entry
 	}{
-		{guarded, "counter.add", []entry{{"c.mu", "sync.Mutex", modelcheck.Mutex, "counter.mu", ""}}},
-		{guarded, "drain", []entry{{"st.mu", "sync.Mutex", modelcheck.Mutex, "counter.mu", ""}}},
-		{guarded, "embedded.add", []entry{{"e", "sync.Mutex", modelcheck.Mutex, "embedded.Mutex", ""}}},
-		{guarded, "table.get", []entry{{"t.mu", "sync.RWMutex", modelcheck.RWMutex, "table.mu", ""}}},
-		{guarded, "job.runOnce", []entry{{"j.mu", "sync.Mutex", modelcheck.Mutex, "job.mu", ""}}},
-		{guarded, "conn.send", []entry{{"c.once", "sync.Once", modelcheck.Once, "conn.once", ""}}},
+		{guarded, "counter.add", []entry{{"c.mu", "sync.Mutex", go2tla.Mutex, "counter.mu", ""}}},
+		{guarded, "drain", []entry{{"st.mu", "sync.Mutex", go2tla.Mutex, "counter.mu", ""}}},
+		{guarded, "embedded.add", []entry{{"e", "sync.Mutex", go2tla.Mutex, "embedded.Mutex", ""}}},
+		{guarded, "table.get", []entry{{"t.mu", "sync.RWMutex", go2tla.RWMutex, "table.mu", ""}}},
+		{guarded, "job.runOnce", []entry{{"j.mu", "sync.Mutex", go2tla.Mutex, "job.mu", ""}}},
+		{guarded, "conn.send", []entry{{"c.once", "sync.Once", go2tla.Once, "conn.once", ""}}},
 		// A function made by sync.OnceFunc in a struct field can be replaced
 		// through any value that holds it. One in a package variable that is
 		// only called is a Once.
 		{guarded, "server.stop", []entry{{"s.release", "function made by sync.OnceFunc", "", "", ""}}},
-		{guarded, "current", []entry{{"loadSettings", "sync.OnceValue", modelcheck.Once, "loadSettings", ""}}},
+		{guarded, "current", []entry{{"loadSettings", "sync.OnceValue", go2tla.Once, "loadSettings", ""}}},
 		{guarded, "stream.close", []entry{{"s.closed", "atomic.Bool", "", "stream.closed", ""}}},
 		{guarded, "reports.report", []entry{
 			{"r.flights", "singleflight.Group", "", "reports.flights", "only a mutex or a Once has a built-in meaning"},
@@ -547,8 +547,8 @@ func TestInspectRecognizesSyncTypes(t *testing.T) {
 		// is not at a fixed place.
 		{guarded, "reports.reportLater", []entry{{"r.flights", "singleflight.Group", "", "reports.flights", "only a mutex or a Once has a built-in meaning"}}},
 		{guarded, "tally", []entry{{"mu", "sync.Mutex", "", "local mu", "mu is a local variable, which a call can make anew"}}},
-		{guarded, "Server.open", []entry{{"s.mu", "sync.Mutex", modelcheck.Mutex, "Server.mu", ""}}},
-		{guarded, "Session.close", []entry{{"s.mu", "sync.Mutex", modelcheck.Mutex, "Session.mu", ""}}},
+		{guarded, "Server.open", []entry{{"s.mu", "sync.Mutex", go2tla.Mutex, "Server.mu", ""}}},
+		{guarded, "Session.close", []entry{{"s.mu", "sync.Mutex", go2tla.Mutex, "Session.mu", ""}}},
 		{guarded, "Session.closeGuarded", []entry{{"s.srv.mu", "sync.Mutex", "", "Session.srv.mu", "s.srv is a pointer, so what it points to can change"}}},
 		{guarded, "workers.finish", []entry{
 			{"w.seen", "sync.Map", "", "workers.seen", "the keys and values of a map are not modeled"},
@@ -569,12 +569,12 @@ func TestInspectRecognizesSyncTypes(t *testing.T) {
 		{lookalike, "ledger.deposit", nil},
 		{lookalike, "merges.merge", nil},
 		{lookalike, "keyed.Lock", []entry{
-			{"k.mu", "sync.Mutex", modelcheck.Mutex, "keyed.mu", ""},
+			{"k.mu", "sync.Mutex", go2tla.Mutex, "keyed.mu", ""},
 			{"lock", "sync.Mutex", "", "local lock", "lock is a pointer to a sync.Mutex, so the sync.Mutex it reaches can change"},
 		}},
 	} {
 		t.Run(test.file+"/"+test.function, func(t *testing.T) {
-			modelcheck.ParallelGo(t)
+			go2tla.ParallelGo(t)
 			o := mustInspect(t, test.file, test.function)
 			if o.Untyped != "" {
 				t.Fatalf("types not loaded: %s", o.Untyped)
@@ -592,9 +592,9 @@ func TestInspectRecognizesSyncTypes(t *testing.T) {
 			switch test.function {
 			case "keyed.Lock":
 				// Reassigning lock rules out the built-in model even for k.mu.
-				m := modelcheck.Model{File: test.file, Function: o.Function, Actors: []string{"First"},
-					Sync: map[string]modelcheck.Primitive{"k.mu": {Kind: modelcheck.Mutex}}}
-				if _, err := modelcheck.Generate(m, "Contract"); err == nil || !strings.Contains(err.Error(), "lock is assigned while the function runs") {
+				m := go2tla.Model{File: test.file, Function: o.Function, Actors: []string{"First"},
+					Sync: map[string]go2tla.Primitive{"k.mu": {Kind: go2tla.Mutex}}}
+				if _, err := go2tla.Generate(m, "Contract"); err == nil || !strings.Contains(err.Error(), "lock is assigned while the function runs") {
 					t.Errorf("want reassigned lock refused, got %v", err)
 				}
 			case "pool.run":
@@ -639,7 +639,7 @@ func TestInspectWithoutTypesRecognizesNothing(t *testing.T) {
 	const code = "package box\n\nimport \"sync\"\n\ntype box struct {\n\tmu sync.Mutex\n\tn  missing\n}\n\nfunc (b *box) add() {\n\tb.mu.Lock()\n\tb.mu.Unlock()\n}\n"
 	broken := writeSource(t, "box.go", code)
 	outline = mustInspect(t, broken, "box.add")
-	if len(outline.Sync) != 1 || outline.Sync[0].Kind != modelcheck.Mutex || !strings.Contains(outline.Untyped, "undefined: missing") {
+	if len(outline.Sync) != 1 || outline.Sync[0].Kind != go2tla.Mutex || !strings.Contains(outline.Untyped, "undefined: missing") {
 		t.Errorf("want b.mu recognized beside the reported error, got Sync %+v, Untyped %q", outline.Sync, outline.Untyped)
 	}
 }
@@ -651,16 +651,16 @@ const lookalike = "testdata/lookalike/lookalike.go"
 // gives the zero value again, and a parenthesized name is the same name.
 func TestResultReachesABranchOnlyThroughThisCallersLocal(t *testing.T) {
 	path := contract(t, "Cycles", oneAtATime, "OneAtATime")
-	model := func(function string) modelcheck.Model {
-		return modelcheck.Model{
+	model := func(function string) go2tla.Model {
+		return go2tla.Model{
 			File: lookalike, Function: function, Actors: []string{"First", "Second", "Third"},
 			Calls: map[string][]string{"j.cycle": {"Start", "End"}},
-			Sync:  map[string]modelcheck.Primitive{"j.mu": {Kind: modelcheck.Mutex}},
+			Sync:  map[string]go2tla.Primitive{"j.mu": {Kind: go2tla.Mutex}},
 		}
 	}
 	// The second caller's failed TryLock can clear what the first stored.
-	modelcheck.ExpectViolation(t, model("job.runShared"), path, "OneAtATime")
-	modelcheck.Verify(t, model("job.runParens"), path)
+	go2tla.ExpectViolation(t, model("job.runShared"), path, "OneAtATime")
+	go2tla.Verify(t, model("job.runParens"), path)
 
 	// The first pass takes the lock and skips the cycle. The second pass
 	// starts with locked false again, so it runs the cycle.
@@ -669,7 +669,7 @@ func TestResultReachesABranchOnlyThroughThisCallersLocal(t *testing.T) {
 	fresh.Actors = []string{"Only"}
 	fresh.Calls["j.next"] = []string{"Next"}
 	fresh.Conditions = map[string]string{"j.more()": "passes < 2", "j.first()": "passes = 1"}
-	modelcheck.ExpectViolation(t, fresh, contract(t, "Working", working, "NeverWorked"), "NeverWorked")
+	go2tla.ExpectViolation(t, fresh, contract(t, "Working", working, "NeverWorked"), "NeverWorked")
 }
 
 // Recognition and the check agree on where a value lives. A value a call
@@ -686,17 +686,17 @@ func TestWhereAValueLivesDecidesWhatIsShared(t *testing.T) {
 		checkUnmodeledSync(t, lookalike, test.function, test.key, test.why)
 	}
 
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: lookalike, Function: "gated", Actors: []string{"First"},
-		Sync: map[string]modelcheck.Primitive{"openGate()": {Kind: modelcheck.Mutex}},
+		Sync: map[string]go2tla.Primitive{"openGate()": {Kind: go2tla.Mutex}},
 	}
 	rejectedBy(t, model, "Gates", "openGate().Lock is a method of lookalike.gate, not sync.Mutex")
 	// A local mutex is refused by the check with the same reason.
-	local := modelcheck.Model{
+	local := go2tla.Model{
 		File: guarded, Function: "tally", Actors: []string{"First", "Second"},
-		Sync: map[string]modelcheck.Primitive{"mu": {Kind: modelcheck.Mutex}},
+		Sync: map[string]go2tla.Primitive{"mu": {Kind: go2tla.Mutex}},
 	}
-	if _, err := modelcheck.GenerateSync(local); err == nil || !strings.Contains(err.Error(), "mu is declared Mutex in Sync, but mu is a local variable, which a call can make anew") {
+	if _, err := go2tla.GenerateSync(local); err == nil || !strings.Contains(err.Error(), "mu is declared Mutex in Sync, but mu is a local variable, which a call can make anew") {
 		t.Errorf("want a local mutex refused, got %v", err)
 	}
 }
@@ -717,17 +717,17 @@ NoLostUpdate == ~lost
 		{"openCounter.open", "closeCounter.close", "c"},
 		{"baseOpener.open", "baseCloser.close", "c.mu"},
 	} {
-		model := modelcheck.Model{
+		model := go2tla.Model{
 			Actors: []string{"Opener", "Closer"},
-			Processes: map[string]modelcheck.Process{
+			Processes: map[string]go2tla.Process{
 				"Opener": {File: lookalike, Function: test.open},
 				"Closer": {File: lookalike, Function: test.close},
 			},
 			Assigns: map[string][]string{"n": {"Read"}, "c.n": {"Write"}, "c.shared.n": {"Write"}},
-			Sync:    map[string]modelcheck.Primitive{test.key: {Kind: modelcheck.Mutex}},
+			Sync:    map[string]go2tla.Primitive{test.key: {Kind: go2tla.Mutex}},
 		}
 		shared, apart := choice(t, model, test.key, path)
-		var lost *modelcheck.Violation
+		var lost *go2tla.Violation
 		if shared != nil || !errors.As(apart, &lost) || lost.Name != "NoLostUpdate" {
 			t.Errorf("%s: want one mutex to pass and a mutex each to lose an update, got %v and %v", test.open, shared, apart)
 		}
@@ -740,19 +740,19 @@ func TestUnlockingWhileTheWriterWaitsStopsTheCheck(t *testing.T) {
 	const code = "package rw\n\nimport \"sync\"\n\ntype box struct{ rw sync.RWMutex }\n\nfunc (b *box) read() {\n\tb.rw.RLock()\n\tb.rw.RUnlock()\n}\n\nfunc (b *box) write() {\n\tb.rw.Lock()\n\tb.rw.Unlock()\n}\n\nfunc (b *box) release() {\n\tif b.ready {\n\t\tb.rw.Unlock()\n\t}\n}\n"
 	source := writeSource(t, "rw.go", code)
 	const nothing = "EXTENDS Naturals\nVARIABLES idle\nvars == <<idle>>\nInit == idle = 0\nAlways == idle = 0\n"
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		Actors: []string{"Reader", "Writer", "Releaser"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"Reader":   {File: source, Function: "box.read"},
 			"Writer":   {File: source, Function: "box.write"},
 			"Releaser": {File: source, Function: "box.release"},
 		},
-		Sync: map[string]modelcheck.Primitive{"b.rw": {Kind: modelcheck.RWMutex}},
+		Sync: map[string]go2tla.Primitive{"b.rw": {Kind: go2tla.RWMutex}},
 		// The releaser unlocks only while the writer waits for the reader.
 		Conditions: map[string]string{"b.ready": `GoSyncState("b.rw").waiting /\ GoSyncState("b.rw").readers > 0`},
 	}
-	var failure *modelcheck.Violation
-	err := modelcheck.Check(t.Context(), model, contract(t, "Nothing", nothing, "Always"))
+	var failure *go2tla.Violation
+	err := go2tla.Check(t.Context(), model, contract(t, "Nothing", nothing, "Always"))
 	if !errors.As(err, &failure) || failure.Status != "deadlock" || !strings.Contains(failure.State["fatal error"], "whose writer still waits for readers") {
 		t.Fatalf("want the unlock while the writer waits to stop the check, got %v", err)
 	}
@@ -766,9 +766,9 @@ func TestTestFileIsCheckedAgainstItsTypes(t *testing.T) {
 	if outline.Untyped != "" || len(outline.Sync) != 0 {
 		t.Errorf("want the test file typed and its gate not listed, got Untyped %q, Sync %+v", outline.Untyped, outline.Sync)
 	}
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: ledger, Function: "testLedger.deposit", Actors: []string{"First"},
-		Sync: map[string]modelcheck.Primitive{"l.mu": {Kind: modelcheck.Mutex}},
+		Sync: map[string]go2tla.Primitive{"l.mu": {Kind: go2tla.Mutex}},
 	}
 	rejectedBy(t, model, "Ledger", "is a method of lookalike.gate, not sync.Mutex")
 }
@@ -782,11 +782,11 @@ func TestValueReceiverMutexIsEachCallersOwn(t *testing.T) {
 	if len(outline.Sync) != 1 || outline.Sync[0].Kind != "" || !strings.Contains(outline.Sync[0].Unmodeled, "b is passed by value, so each call works on a copy of its own") {
 		t.Errorf("want b.mu listed without a meaning, got %+v (Untyped %q)", outline.Sync, outline.Untyped)
 	}
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: source, Function: "box.add", Actors: []string{"First", "Second"},
-		Sync: map[string]modelcheck.Primitive{"b.mu": {Kind: modelcheck.Mutex}},
+		Sync: map[string]go2tla.Primitive{"b.mu": {Kind: go2tla.Mutex}},
 	}
-	if _, err := modelcheck.GenerateSync(model); err == nil || !strings.Contains(err.Error(), "b.mu is declared Mutex in Sync, but b is passed by value, so each call works on a copy of its own") {
+	if _, err := go2tla.GenerateSync(model); err == nil || !strings.Contains(err.Error(), "b.mu is declared Mutex in Sync, but b is passed by value, so each call works on a copy of its own") {
 		t.Errorf("want a mutex in a copy refused, got %v", err)
 	}
 }
@@ -801,9 +801,9 @@ func TestCondWaitKeepsTheMutexOutOfSync(t *testing.T) {
 			t.Errorf("want w.mu not offered beside Cond.Wait, got %+v", site)
 		}
 	}
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: lookalike, Function: "waiter.take", Actors: []string{"First"},
-		Sync: map[string]modelcheck.Primitive{"w.mu": {Kind: modelcheck.Mutex}},
+		Sync: map[string]go2tla.Primitive{"w.mu": {Kind: go2tla.Mutex}},
 	}
 	rejectedBy(t, model, "Waiting", "Sync declares w.mu a mutex, and the function calls sync.Cond.Wait")
 }
@@ -812,10 +812,10 @@ func TestCondWaitKeepsTheMutexOutOfSync(t *testing.T) {
 // mutex the function declares in Sync, whether the literal runs there or not.
 func TestCondWaitInAFunctionLiteralIsRefused(t *testing.T) {
 	head := "package cw\n\nimport \"sync\"\n\ntype w struct {\n\tmu    sync.Mutex\n\tc     sync.Cond\n\tlater func()\n}\n\nfunc (x *w) take() {\n"
-	model := func(body string) modelcheck.Model {
-		return modelcheck.Model{
+	model := func(body string) go2tla.Model {
+		return go2tla.Model{
 			File: writeSource(t, "cw.go", head+body+"}\n"), Function: "w.take", Actors: []string{"First"},
-			Sync: map[string]modelcheck.Primitive{"x.mu": {Kind: modelcheck.Mutex}},
+			Sync: map[string]go2tla.Primitive{"x.mu": {Kind: go2tla.Mutex}},
 		}
 	}
 	for name, body := range map[string]string{
@@ -823,7 +823,7 @@ func TestCondWaitInAFunctionLiteralIsRefused(t *testing.T) {
 		"stored literal":     "\tx.mu.Lock()\n\tx.later = func() { x.c.Wait() }\n\tx.mu.Unlock()\n",
 		"mutex in a literal": "\tfunc() { x.mu.Lock() }()\n\tx.c.Wait()\n\tdefer func() { x.mu.Unlock() }()\n",
 	} {
-		if _, err := modelcheck.Generate(model(body), "Waiting"); err == nil || !strings.Contains(err.Error(), "Sync declares x.mu a mutex, and the function calls sync.Cond.Wait") {
+		if _, err := go2tla.Generate(model(body), "Waiting"); err == nil || !strings.Contains(err.Error(), "Sync declares x.mu a mutex, and the function calls sync.Cond.Wait") {
 			t.Errorf("%s: want the mutex refused beside Cond.Wait, got %v", name, err)
 		}
 	}
@@ -832,7 +832,7 @@ func TestCondWaitInAFunctionLiteralIsRefused(t *testing.T) {
 		"stored literal":     "\tx.mu.Lock()\n\tx.later = func() {}\n\tx.mu.Unlock()\n",
 		"mutex in a literal": "\tfunc() { x.mu.Lock() }()\n\tdefer func() { x.mu.Unlock() }()\n",
 	} {
-		if _, err := modelcheck.Generate(model(body), "Waiting"); err != nil {
+		if _, err := go2tla.Generate(model(body), "Waiting"); err != nil {
 			t.Errorf("%s: want the code followed without a Wait, got %v", name, err)
 		}
 	}
@@ -844,7 +844,7 @@ func TestUnresolvedLiteralDoesNotStopRecognition(t *testing.T) {
 	const code = "package box\n\nimport \"sync\"\n\ntype box struct{ mu sync.Mutex }\n\nvar spare = missing{}\n\nfunc (b *box) add() {\n\tb.mu.Lock()\n\tb.mu.Unlock()\n}\n"
 	source := writeSource(t, "box.go", code)
 	outline := mustInspect(t, source, "box.add")
-	if len(outline.Sync) != 1 || outline.Sync[0].Kind != modelcheck.Mutex || !strings.Contains(outline.Untyped, "undefined: missing") {
+	if len(outline.Sync) != 1 || outline.Sync[0].Kind != go2tla.Mutex || !strings.Contains(outline.Untyped, "undefined: missing") {
 		t.Errorf("want b.mu recognized beside the type error, got Sync %+v, Untyped %q", outline.Sync, outline.Untyped)
 	}
 }
@@ -852,9 +852,9 @@ func TestUnresolvedLiteralDoesNotStopRecognition(t *testing.T) {
 // GoSync is the module that holds the state of the values in Sync, so a
 // contract cannot have that name while the model has Sync.
 func TestContractCannotBeNamedGoSyncWithSync(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: guarded, Function: "counter.add", Actors: []string{"First"},
-		Sync: map[string]modelcheck.Primitive{"c.mu": {Kind: modelcheck.Mutex}},
+		Sync: map[string]go2tla.Primitive{"c.mu": {Kind: go2tla.Mutex}},
 	}
 	rejectedBy(t, model, "GoSync", `contract module "GoSync" is reserved`)
 	model.Sync = nil
@@ -880,19 +880,19 @@ func TestLoadTypesKeepsOnlyWhatItRead(t *testing.T) {
 		"sub/flag.go": "package sub\n\nimport \"sync/atomic\"\n\ntype flag struct{ on atomic.Bool }\n\nfunc (f *flag) set() { f.on.Store(true) }\n",
 	})
 	typed := func(file string) bool {
-		outlines, err := modelcheck.InspectFile(filepath.Join(dir, file))
+		outlines, err := go2tla.InspectFile(filepath.Join(dir, file))
 		if err != nil {
 			t.Fatal(err)
 		}
 		return outlines[0].Untyped == ""
 	}
-	if err := modelcheck.LoadTypes(dir, "."); err != nil {
+	if err := go2tla.LoadTypes(dir, "."); err != nil {
 		t.Fatal(err)
 	}
 	if !typed("box.go") || typed("sub/flag.go") {
 		t.Errorf("want only the named package loaded")
 	}
-	if err := modelcheck.LoadTypes(dir, "./..."); err != nil {
+	if err := go2tla.LoadTypes(dir, "./..."); err != nil {
 		t.Fatal(err)
 	}
 	if !typed("sub/flag.go") {
@@ -905,7 +905,7 @@ func TestLoadTypesKeepsOnlyWhatItRead(t *testing.T) {
 func writeSource(t *testing.T, name, code string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
-	modelcheck.WriteTestFile(t, path, code, 0o600)
+	go2tla.WriteTestFile(t, path, code, 0o600)
 	return path
 }
 
@@ -913,10 +913,10 @@ func writeSource(t *testing.T, name, code string) string {
 // to guess whether the callers share the value; with Name, as one shared
 // value; and with ByActor, as one value per caller. It returns the errors of
 // the last two.
-func choice(t *testing.T, model modelcheck.Model, key, path string) (shared, apart error) {
+func choice(t *testing.T, model go2tla.Model, key, path string) (shared, apart error) {
 	t.Helper()
-	var refused *modelcheck.SyncChoiceError
-	if err := modelcheck.Check(t.Context(), model, path); !errors.As(err, &refused) || refused.Key != key {
+	var refused *go2tla.SyncChoiceError
+	if err := go2tla.Check(t.Context(), model, path); !errors.As(err, &refused) || refused.Key != key {
 		t.Fatalf("want the check to refuse to guess about %s, got %v", key, err)
 	}
 	if !strings.Contains(refused.Error(), "give the entry Name if it is one value, or ByActor for one value per caller") {
@@ -926,13 +926,13 @@ func choice(t *testing.T, model modelcheck.Model, key, path string) (shared, apa
 	model.Sync = maps.Clone(model.Sync)
 	entry.Name = "one " + key
 	model.Sync[key] = entry
-	shared = modelcheck.Check(t.Context(), model, path)
+	shared = go2tla.Check(t.Context(), model, path)
 	entry.Name, entry.ByActor = "", map[string]string{}
 	for _, actor := range model.Actors {
 		entry.ByActor[actor] = actor + "'s " + key
 	}
 	model.Sync[key] = entry
-	apart = modelcheck.Check(t.Context(), model, path)
+	apart = go2tla.Check(t.Context(), model, path)
 	return shared, apart
 }
 
@@ -950,7 +950,7 @@ func TestLocalHoldingAPointerToAMutexIsNotOffered(t *testing.T) {
 // entries share does.
 func TestNameJoinsTheEntryItNames(t *testing.T) {
 	path := contract(t, "StaleWrite", staleWrite, "NoLostUpdate")
-	modelcheck.Verify(t, counterLocks("", "c.mu"), path)
+	go2tla.Verify(t, counterLocks("", "c.mu"), path)
 }
 
 // writePackage writes a module of one package and returns its directory, so
@@ -972,34 +972,34 @@ func TestFollowedFunctionInAnotherFileLeavesTheCallersLock(t *testing.T) {
 		"help.go": "package pkg\n\n// help takes a lock of its own while the caller holds x.mu, and lets it go\n// before it returns.\nfunc (x *s) help() {\n\tx.flag.Lock()\n\tx.flag.Unlock()\n}\n",
 	})
 	run := filepath.Join(dir, "run.go")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		Actors:    []string{"First", "Second"},
-		Processes: map[string]modelcheck.Process{"First": {File: run, Function: "s.run"}, "Second": {File: run, Function: "s.run"}},
+		Processes: map[string]go2tla.Process{"First": {File: run, Function: "s.run"}, "Second": {File: run, Function: "s.run"}},
 		Calls:     map[string][]string{"x.start": {"Start"}, "x.end": {"End"}},
 		Follow:    map[string]string{"x.help": "s.help"},
-		Sync:      map[string]modelcheck.Primitive{"x.mu": {Kind: modelcheck.Mutex}, "x.flag": {Kind: modelcheck.Mutex}},
+		Sync:      map[string]go2tla.Primitive{"x.mu": {Kind: go2tla.Mutex}, "x.flag": {Kind: go2tla.Mutex}},
 	}
 	path := contract(t, "OneAtATime", oneAtATime, "OneAtATime")
-	modelcheck.Verify(t, model, path)
-	modelcheck.ExpectViolation(t, without(model, "x.mu"), path, "OneAtATime")
+	go2tla.Verify(t, model, path)
+	go2tla.ExpectViolation(t, without(model, "x.mu"), path, "OneAtATime")
 }
 
 // A condition written for one function keeps its meaning there when the
 // model declares Sync values.
 func TestFunctionConditionHoldsBesideSync(t *testing.T) {
 	source := writeSource(t, "on.go", "package on\n\nimport \"sync\"\n\ntype s struct {\n\tmu sync.Mutex\n\ton bool\n}\n\nfunc (x *s) hit() {}\n\nfunc (x *s) run() {\n\tx.mu.Lock()\n\tif x.on {\n\t\tx.hit()\n\t}\n\tx.mu.Unlock()\n}\n")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: source, Function: "s.run", Actors: []string{"Only"},
 		Calls:      map[string][]string{"x.hit": {"Hit"}},
 		Conditions: map[string]string{"x.on": "FALSE", "s.run: x.on": "TRUE"},
-		Sync:       map[string]modelcheck.Primitive{"x.mu": {Kind: modelcheck.Mutex}},
+		Sync:       map[string]go2tla.Primitive{"x.mu": {Kind: go2tla.Mutex}},
 	}
 	path := contract(t, "Hits", hits, "NeverHit")
-	modelcheck.ExpectViolation(t, model, path, "NeverHit")
+	go2tla.ExpectViolation(t, model, path, "NeverHit")
 	// Control: without the function's own condition the branch is never
 	// taken.
 	delete(model.Conditions, "s.run: x.on")
-	modelcheck.Verify(t, model, path)
+	go2tla.Verify(t, model, path)
 }
 
 const hits = `VARIABLES hit
@@ -1015,21 +1015,21 @@ func TestFollowedFunctionsResultLocalIsItsOwn(t *testing.T) {
 	// help holds x.b when it tries it, so its own attempt always fails,
 	// the opposite of a lone caller's attempt on x.a.
 	source := writeSource(t, "try.go", "package try\n\nimport \"sync\"\n\ntype s struct{ a, b sync.Mutex }\n\nfunc (x *s) hit() {}\n\nfunc (x *s) run() {\n\tok := x.a.TryLock()\n\tx.help()\n\tif !ok {\n\t\tx.hit()\n\t}\n}\n\nfunc (x *s) help() {\n\tx.b.Lock()\n\tok := x.b.TryLock()\n\tif !ok {\n\t\tx.b.Unlock()\n\t}\n}\n")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		Actors:    []string{"First", "Second"},
-		Processes: map[string]modelcheck.Process{"First": {File: source, Function: "s.run"}, "Second": {File: source, Function: "s.run"}},
+		Processes: map[string]go2tla.Process{"First": {File: source, Function: "s.run"}, "Second": {File: source, Function: "s.run"}},
 		Calls:     map[string][]string{"x.hit": {"Hit"}},
 		Follow:    map[string]string{"x.help": "s.help"},
-		Sync:      map[string]modelcheck.Primitive{"x.a": {Kind: modelcheck.Mutex}, "x.b": {Kind: modelcheck.Mutex}},
+		Sync:      map[string]go2tla.Primitive{"x.a": {Kind: go2tla.Mutex}, "x.b": {Kind: go2tla.Mutex}},
 	}
 	path := contract(t, "Hits", hits, "NeverHit")
 	// The first caller keeps x.a, so the second caller's attempt fails.
-	modelcheck.ExpectViolation(t, model, path, "NeverHit")
+	go2tla.ExpectViolation(t, model, path, "NeverHit")
 	// Control: a caller alone takes x.a, while the helper's attempt fails.
 	// A helper's ok stored in the caller's register would reach Hit.
 	model.Actors = []string{"First"}
 	delete(model.Processes, "Second")
-	modelcheck.Verify(t, model, path)
+	go2tla.Verify(t, model, path)
 }
 
 // Work done at most once, counted up to two.
@@ -1046,33 +1046,33 @@ AtMostOnce == works <= 1
 // callers see, so it is not left out unasked.
 func TestGoroutineWithASyncCallMustBeNamed(t *testing.T) {
 	source := writeSource(t, "hold.go", "package hold\n\nimport \"sync\"\n\ntype s struct{ mu sync.Mutex }\n\nfunc (x *s) hit() {}\n\nfunc (x *s) run() {\n\tgo func() {\n\t\tx.mu.Lock()\n\t}()\n\tif !x.mu.TryLock() {\n\t\tx.hit()\n\t}\n}\n")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: source, Function: "s.run", Actors: []string{"Only"},
 		Calls: map[string][]string{"x.hit": {"Hit"}},
-		Sync:  map[string]modelcheck.Primitive{"x.mu": {Kind: modelcheck.Mutex}},
+		Sync:  map[string]go2tla.Primitive{"x.mu": {Kind: go2tla.Mutex}},
 	}
 	path := contract(t, "Hits", hits, "NeverHit")
-	if err := modelcheck.Check(t.Context(), model, path); !errors.Is(err, modelcheck.ErrUnboundGo) || !strings.Contains(err.Error(), `the call on the Sync entry "x.mu"`) {
+	if err := go2tla.Check(t.Context(), model, path); !errors.Is(err, go2tla.ErrUnboundGo) || !strings.Contains(err.Error(), `the call on the Sync entry "x.mu"`) {
 		t.Fatalf("want the goroutine reported as unbound, got %v", err)
 	}
 	// Named, the goroutine can hold the lock when the caller tries it.
 	model.Actors = []string{"Only", "Holder"}
 	model.Go = map[string][]string{"func": {"Holder"}}
-	modelcheck.ExpectViolation(t, model, path, "NeverHit")
+	go2tla.ExpectViolation(t, model, path, "NeverHit")
 	// Left out on purpose, the lock stays free.
 	model.Actors = []string{"Only"}
 	model.Go = map[string][]string{"func": {}}
-	modelcheck.Verify(t, model, path)
+	go2tla.Verify(t, model, path)
 }
 
 // A function a call runs that is not a method on the actor's receiver gives
 // no Sync value its meaning, even when it spells one like the caller does.
 func TestSyncInAFunctionAnActorCallsIsRefused(t *testing.T) {
 	source := writeSource(t, "two.go", "package two\n\nimport \"sync\"\n\ntype counter struct{ mu sync.Mutex }\n\nvar c counter\n\nfunc (c *counter) add() {\n\tc.mu.Lock()\n\tother()\n\tc.mu.Unlock()\n}\n\nfunc other() {\n\tc.mu.Lock()\n\tc.mu.Unlock()\n}\n")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: source, Function: "counter.add", Actors: []string{"Only"},
 		Follow: map[string]string{"other": "other"},
-		Sync:   map[string]modelcheck.Primitive{"c.mu": {Kind: modelcheck.Mutex}},
+		Sync:   map[string]go2tla.Primitive{"c.mu": {Kind: go2tla.Mutex}},
 	}
 	rejectedBy(t, model, "Two", "the walk reaches it through the call other, which is not a method called on the actor's own receiver")
 	// Control: bound by hand, the call is not followed and the key is one.
@@ -1085,13 +1085,13 @@ func TestSyncInAFunctionAnActorCallsIsRefused(t *testing.T) {
 // and bind its calls by hand, which the contract then describes.
 func TestWriteOfAHolderIsRefusedWithAWayOut(t *testing.T) {
 	source := writeSource(t, "conn.go", "package conn\n\nimport \"sync\"\n\ntype conn struct {\n\tmu sync.Mutex\n\tn  int\n}\n\nfunc (c *conn) start() {}\nfunc (c *conn) end()   {}\n\nfunc (c *conn) reset() {\n\tc.mu.Lock()\n\tc.start()\n\tc.end()\n\tc.mu.Unlock()\n\t*c = conn{}\n}\n")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: source, Function: "conn.reset", Actors: []string{"First", "Second"},
 		Calls: map[string][]string{"c.start": {"Start"}, "c.end": {"End"}},
-		Sync:  map[string]modelcheck.Primitive{"c.mu": {Kind: modelcheck.Mutex}},
+		Sync:  map[string]go2tla.Primitive{"c.mu": {Kind: go2tla.Mutex}},
 	}
-	var write *modelcheck.SyncWriteError
-	_, err := modelcheck.Generate(model, "OneAtATime")
+	var write *go2tla.SyncWriteError
+	_, err := go2tla.Generate(model, "OneAtATime")
 	if !errors.As(err, &write) || write.Type != "sync.Mutex" || !strings.Contains(err.Error(), "*c is assigned while the function runs, and it holds a sync.Mutex") || !strings.Contains(err.Error(), "leave the sync.Mutex values out of Sync and bind their calls to actions in Calls") {
 		t.Fatalf("want the write refused with the way out, got %v", err)
 	}
@@ -1109,10 +1109,10 @@ OneAtATime == ~overlapped
 	model.Sync = nil
 	model.Calls["c.mu.Lock"] = []string{"Acquire"}
 	model.Calls["c.mu.Unlock"] = []string{"Release"}
-	modelcheck.Verify(t, model, path)
+	go2tla.Verify(t, model, path)
 	delete(model.Calls, "c.mu.Lock")
 	delete(model.Calls, "c.mu.Unlock")
-	modelcheck.ExpectViolation(t, model, path, "OneAtATime")
+	go2tla.ExpectViolation(t, model, path, "OneAtATime")
 }
 
 // Sync needs the Go types of what the rule reads: the way to each declared
@@ -1121,23 +1121,23 @@ OneAtATime == ~overlapped
 // than taken as declared.
 func TestSyncNeedsTheTypesItReads(t *testing.T) {
 	missing := writeSource(t, "missing.go", "package missing\n\nimport \"sync\"\n\nfunc work() {}\n\nfunc (x *gone) run() {\n\tx.once.Do(work)\n\tx.once = sync.Once{}\n\tx.once.Do(work)\n}\n")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: missing, Function: "gone.run", Actors: []string{"Only"},
 		Calls: map[string][]string{"x.once.Do": {"Work"}},
-		Sync:  map[string]modelcheck.Primitive{"x.once": {Kind: modelcheck.Once}},
+		Sync:  map[string]go2tla.Primitive{"x.once": {Kind: go2tla.Once}},
 	}
 	rejectedBy(t, model, "Count", "missing.go:9:2: x.once is assigned while the function runs, and Sync needs the Go type of every write")
 	path := contract(t, "Count", countWork, "AtMostOnce")
 	model.Sync = nil
-	modelcheck.ExpectViolation(t, model, path, "AtMostOnce")
+	go2tla.ExpectViolation(t, model, path, "AtMostOnce")
 
 	unknown := writeSource(t, "unknown.go", "package unknown\n\nimport \"sync\"\n\ntype s struct{ once sync.Once }\n\nfunc work() {}\n\nfunc (x *s) run() {\n\tx.once.Do(work)\n\tx.later = 1\n}\n")
-	model = modelcheck.Model{
+	model = go2tla.Model{
 		File: unknown, Function: "s.run", Actors: []string{"Only"},
-		Sync: map[string]modelcheck.Primitive{"x.once": {Kind: modelcheck.Once}},
+		Sync: map[string]go2tla.Primitive{"x.once": {Kind: go2tla.Once}},
 	}
-	var write *modelcheck.SyncWriteError
-	if _, err := modelcheck.Generate(model, "Count"); !errors.As(err, &write) || !strings.Contains(err.Error(), "unknown.go:11:2: x.later is assigned while the function runs, and Sync needs the Go type of every write") {
+	var write *go2tla.SyncWriteError
+	if _, err := go2tla.Generate(model, "Count"); !errors.As(err, &write) || !strings.Contains(err.Error(), "unknown.go:11:2: x.later is assigned while the function runs, and Sync needs the Go type of every write") {
 		t.Errorf("want a write the types do not know refused, got %v", err)
 	}
 }
@@ -1149,9 +1149,9 @@ func TestFileWithoutTypesIsRefused(t *testing.T) {
 		"go.mod":  "this is not a go.mod\n",
 		"lock.go": "package lock\n\nimport \"sync\"\n\ntype s struct{ mu sync.Mutex }\n\nfunc (x *s) run() {\n\tx.mu.Lock()\n\tx.mu.Unlock()\n}\n",
 	})
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: filepath.Join(dir, "lock.go"), Function: "s.run", Actors: []string{"Only"},
-		Sync: map[string]modelcheck.Primitive{"x.mu": {Kind: modelcheck.Mutex}},
+		Sync: map[string]go2tla.Primitive{"x.mu": {Kind: go2tla.Mutex}},
 	}
 	rejectedBy(t, model, "Lock", "x.mu is declared Mutex in Sync, and Sync needs the Go types of the code it reads, which could not be loaded")
 	// Control: without Sync the file is read from its syntax, as before.
@@ -1165,20 +1165,20 @@ func TestFileWithoutTypesIsRefused(t *testing.T) {
 func TestSyncCallInASelectCaseIsRefused(t *testing.T) {
 	path := contract(t, "Hits", hits, "NeverHit")
 	source := writeSource(t, "sel.go", "package sel\n\nimport \"sync\"\n\ntype s struct{ mu sync.Mutex }\n\nfunc (x *s) hit() {}\n\nfunc (x *s) run(ch chan bool) {\n\tselect {\n\tcase ch <- x.mu.TryLock():\n\tdefault:\n\t}\n\tif !x.mu.TryLock() {\n\t\tx.hit()\n\t}\n}\n")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: source, Function: "s.run", Actors: []string{"Only"},
 		Calls: map[string][]string{"x.hit": {"Hit"}},
-		Sync:  map[string]modelcheck.Primitive{"x.mu": {Kind: modelcheck.Mutex}},
+		Sync:  map[string]go2tla.Primitive{"x.mu": {Kind: go2tla.Mutex}},
 	}
 	const want = "x.mu.TryLock (Mutex.TryLock) is part of a select case, where Go evaluates it before the case is chosen"
-	var place *modelcheck.SyncPlaceError
-	if err := modelcheck.Check(t.Context(), model, path); !errors.As(err, &place) || !strings.Contains(err.Error(), want) {
+	var place *go2tla.SyncPlaceError
+	if err := go2tla.Check(t.Context(), model, path); !errors.As(err, &place) || !strings.Contains(err.Error(), want) {
 		t.Fatalf("want %q, got %v", want, err)
 	}
 	// Control: the same attempt as a statement before the select takes the
 	// mutex, so the second attempt fails and the work is hit.
 	model.File = writeSource(t, "before.go", "package before\n\nimport \"sync\"\n\ntype s struct{ mu sync.Mutex }\n\nfunc (x *s) hit() {}\n\nfunc (x *s) run(ch chan bool) {\n\tok := x.mu.TryLock()\n\tselect {\n\tcase ch <- ok:\n\tdefault:\n\t}\n\tif !x.mu.TryLock() {\n\t\tx.hit()\n\t}\n}\n")
-	modelcheck.ExpectViolation(t, model, path, "NeverHit")
+	go2tla.ExpectViolation(t, model, path, "NeverHit")
 }
 
 // A result stored in a variable a goroutine literal shares with the function
@@ -1191,17 +1191,17 @@ func TestResultInACapturedVariableIsShared(t *testing.T) {
 		return "\tgo func() {\n\t\tok " + declare + " x.mu.TryLock()\n\t\tif ok {\n\t\t\tx.start()\n\t\t\tx.end()\n\t\t\tx.mu.Unlock()\n\t\t}\n\t}()\n"
 	}
 	head := "package lit\n\nimport \"sync\"\n\ntype s struct{ mu sync.Mutex }\n\nfunc (x *s) start() {}\nfunc (x *s) end()   {}\n\nfunc (x *s) run() {\n\tx.mu.Lock()\n"
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File:     writeSource(t, "shared.go", head+"\tok := false\n\t_ = ok\n"+literal("=")+literal("=")+"\tx.mu.Unlock()\n}\n"),
 		Function: "s.run", Actors: []string{"Parent", "A", "B"},
 		Go:    map[string][]string{"func": {"A"}, "func#2": {"B"}},
 		Calls: map[string][]string{"x.start": {"Start"}, "x.end": {"End"}},
-		Sync:  map[string]modelcheck.Primitive{"x.mu": {Kind: modelcheck.Mutex}},
+		Sync:  map[string]go2tla.Primitive{"x.mu": {Kind: go2tla.Mutex}},
 	}
-	modelcheck.ExpectViolation(t, model, path, "OneAtATime")
+	go2tla.ExpectViolation(t, model, path, "OneAtATime")
 	// Control: each literal's own ok holds its own attempt.
 	model.File = writeSource(t, "own.go", head+literal(":=")+literal(":=")+"\tx.mu.Unlock()\n}\n")
-	modelcheck.Verify(t, model, path)
+	go2tla.Verify(t, model, path)
 }
 
 // A goroutine's function literal reads the receiver and parameters of the
@@ -1212,21 +1212,21 @@ func TestResultInACapturedVariableIsShared(t *testing.T) {
 func TestGoroutineLiteralTakesTheScopeOfItsGoStatement(t *testing.T) {
 	path := contract(t, "Count", countWork, "AtMostOnce")
 	source := writeSource(t, "g.go", "package g\n\nimport \"sync\"\n\ntype box struct{ once sync.Once }\n\nfunc work() {}\n\nfunc run() {\n\tvar b box\n\tlaunch(&b)\n}\n\nfunc launch(s *box) {\n\tb := 0\n\t_ = b\n\tgo func() { s.once.Do(work) }()\n}\n")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		Actors:    []string{"First", "Second", "C1", "C2"},
-		Processes: map[string]modelcheck.Process{"First": {File: source, Function: "run"}, "Second": {File: source, Function: "run"}},
+		Processes: map[string]go2tla.Process{"First": {File: source, Function: "run"}, "Second": {File: source, Function: "run"}},
 		Follow:    map[string]string{"launch": "launch"},
 		Go:        map[string][]string{"func": {"C1", "C2"}},
 		Calls:     map[string][]string{"s.once.Do": {"Work"}},
-		Sync:      map[string]modelcheck.Primitive{"s.once": {Kind: modelcheck.Once}},
+		Sync:      map[string]go2tla.Primitive{"s.once": {Kind: go2tla.Once}},
 	}
 	const want = `s belongs to the function around this goroutine's literal, which Follow["launch"] also runs through a call`
-	var place *modelcheck.SyncPlaceError
-	if err := modelcheck.Check(t.Context(), model, path); !errors.As(err, &place) || !strings.Contains(err.Error(), want) {
+	var place *go2tla.SyncPlaceError
+	if err := go2tla.Check(t.Context(), model, path); !errors.As(err, &place) || !strings.Contains(err.Error(), want) {
 		t.Errorf("want %q, got %v", want, err)
 	}
 	// Control: each caller's local is its own, so the work runs twice.
-	modelcheck.ExpectViolation(t, without(model, "s.once"), path, "AtMostOnce")
+	go2tla.ExpectViolation(t, without(model, "s.once"), path, "AtMostOnce")
 
 	// Started in the function the actor runs, a literal shares the actor's
 	// receiver: both goroutines reach one Once. start follows near, in its
@@ -1237,13 +1237,13 @@ func TestGoroutineLiteralTakesTheScopeOfItsGoStatement(t *testing.T) {
 		"a.go":     "package own\n\nfunc (s *srv) start() {\n\ts.helps()\n\ts.near()\n\tgo func() { s.once.Do(work) }()\n\tgo func() { s.once.Do(work) }()\n}\n\nfunc (s *srv) near() {}\n",
 		"b.go":     "package own\n\nfunc (s *srv) helps() {}\n",
 	})
-	shared := modelcheck.Model{
+	shared := go2tla.Model{
 		File: filepath.Join(dir, "a.go"), Function: "srv.start", Actors: []string{"Parent", "C1", "C2"},
 		Follow: map[string]string{"s.helps": "srv.helps", "s.near": "srv.near"},
 		Go:     map[string][]string{"func": {"C1"}, "func#2": {"C2"}},
 		Calls:  map[string][]string{"s.once.Do": {"Work"}},
-		Sync:   map[string]modelcheck.Primitive{"s.once": {Kind: modelcheck.Once}},
+		Sync:   map[string]go2tla.Primitive{"s.once": {Kind: go2tla.Once}},
 	}
-	modelcheck.Verify(t, shared, path)
-	modelcheck.ExpectViolation(t, without(shared, "s.once"), path, "AtMostOnce")
+	go2tla.Verify(t, shared, path)
+	go2tla.ExpectViolation(t, without(shared, "s.once"), path, "AtMostOnce")
 }

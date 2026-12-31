@@ -1,4 +1,4 @@
-package modelcheck_test
+package go2tla_test
 
 import (
 	"context"
@@ -16,34 +16,34 @@ import (
 	"go.kenn.io/go2tla"
 )
 
-func mustInspect(t *testing.T, file, function string) modelcheck.Outline {
+func mustInspect(t *testing.T, file, function string) go2tla.Outline {
 	t.Helper()
-	o, err := modelcheck.Inspect(file, function)
+	o, err := go2tla.Inspect(file, function)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return o
 }
 
-func mustInspectModel(t testing.TB, model modelcheck.Model) []modelcheck.Outline {
+func mustInspectModel(t testing.TB, model go2tla.Model) []go2tla.Outline {
 	t.Helper()
-	outlines, err := modelcheck.InspectModel(model)
+	outlines, err := go2tla.InspectModel(model)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return outlines
 }
 
-func mustGenerate(t *testing.T, model modelcheck.Model, module string) string {
+func mustGenerate(t *testing.T, model go2tla.Model, module string) string {
 	t.Helper()
-	generated, err := modelcheck.Generate(model, module)
+	generated, err := go2tla.Generate(model, module)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return generated
 }
 
-func wantLastStep(t *testing.T, failure *modelcheck.Violation, description string, want ...string) {
+func wantLastStep(t *testing.T, failure *go2tla.Violation, description string, want ...string) {
 	t.Helper()
 	if len(failure.Steps) == 0 {
 		t.Fatalf("want %s as the last step, got no steps", description)
@@ -56,9 +56,9 @@ func wantLastStep(t *testing.T, failure *modelcheck.Violation, description strin
 	}
 }
 
-func mustBeUnfinished(t *testing.T, err error) *modelcheck.Unfinished {
+func mustBeUnfinished(t *testing.T, err error) *go2tla.Unfinished {
 	t.Helper()
-	stopped, ok := errors.AsType[*modelcheck.Unfinished](err)
+	stopped, ok := errors.AsType[*go2tla.Unfinished](err)
 	if !ok {
 		t.Fatalf("want the search stopped at its limit, got %v", err)
 	}
@@ -68,7 +68,7 @@ func mustBeUnfinished(t *testing.T, err error) *modelcheck.Unfinished {
 func TestQueuedWorker(t *testing.T) {
 	const source = "testdata/merge/merge.go"
 	const contract = "examples/forge/Queue.tla"
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: source, Actors: []string{"Deferred", "Immediate"},
 		Calls: map[string][]string{
 			"r.acquire": {"Acquire"}, "release": {"Release"},
@@ -79,7 +79,7 @@ func TestQueuedWorker(t *testing.T) {
 			"queued": "TRUE",
 		},
 	}
-	modelcheck.Verify(t, model, contract)
+	go2tla.Verify(t, model, contract)
 
 	src, err := os.ReadFile(source)
 	if err != nil {
@@ -93,8 +93,8 @@ func TestQueuedWorker(t *testing.T) {
 	// Keep the real guard but move it outside the lock. There must be an
 	// interleaving between its successful check and the worker's enqueue.
 	model.File = writeSource(t, "merge.go", strings.Replace(string(src), lock+guard, guard+lock, 1))
-	var failure *modelcheck.Violation
-	err = modelcheck.Check(t.Context(), model, contract)
+	var failure *go2tla.Violation
+	err = go2tla.Check(t.Context(), model, contract)
 	if !errors.As(err, &failure) || failure.Name != "NoStaleSubmission" || !strings.Contains(err.Error(), "p.enqueue") {
 		t.Fatalf("want stale submission from checking outside the lock, got %v", err)
 	}
@@ -103,14 +103,14 @@ func TestQueuedWorker(t *testing.T) {
 func TestCheckRequiresGeneratedBehaviorAndProperty(t *testing.T) {
 	path := contract(t, "Queue", "")
 	configPath := filepath.Join(filepath.Dir(path), "Queue.cfg")
-	model := modelcheck.Model{File: "testdata/merge/merge.go", Actors: []string{"Deferred"}}
+	model := go2tla.Model{File: "testdata/merge/merge.go", Actors: []string{"Deferred"}}
 	for _, config := range []string{
 		"INIT GoInit\nNEXT GoNext",
 		"INIT GoInit\nNEXT GoNext\nINVARIANT INVARIANT",
 		"INIT GoInit\nNEXT Actor1Step1\nCHECK_DEADLOCK FALSE\nINVARIANT NoStaleSubmission",
 	} {
-		modelcheck.WriteTestFile(t, configPath, config, 0600)
-		if err := modelcheck.Check(t.Context(), model, path); err == nil || !strings.Contains(err.Error(), configPath+":") {
+		go2tla.WriteTestFile(t, configPath, config, 0600)
+		if err := go2tla.Check(t.Context(), model, path); err == nil || !strings.Contains(err.Error(), configPath+":") {
 			t.Errorf("expected config validation to reject %q, got %v", config, err)
 		}
 	}
@@ -120,9 +120,9 @@ func TestProcessesRunDifferentFunctions(t *testing.T) {
 	const source = "testdata/teardown/teardown.go"
 	const contract = "testdata/teardown/Teardown.tla"
 	const refused = "err := a.claim(); err != nil"
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		Actors: []string{"Launcher", "Teardown"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"Launcher": {File: source, Function: "launch"},
 			"Teardown": {File: source, Function: "teardown"},
 		},
@@ -133,25 +133,25 @@ func TestProcessesRunDifferentFunctions(t *testing.T) {
 		},
 		Conditions: map[string]string{refused: "~inflight"},
 	}
-	modelcheck.Verify(t, model, contract)
+	go2tla.Verify(t, model, contract)
 
 	// A launch that ignores a refused claim can start after teardown stopped
 	// everything, so the pass above depends on the admission check.
 	model.Conditions = map[string]string{refused: "FALSE"}
-	var failure *modelcheck.Violation
-	err := modelcheck.Check(t.Context(), model, contract)
+	var failure *go2tla.Violation
+	err := go2tla.Check(t.Context(), model, contract)
 	if !errors.As(err, &failure) || failure.Name != "NothingRunsAfterRemoval" || !strings.Contains(err.Error(), "w.start") {
 		t.Fatalf("want a launch running after removal, got %v", err)
 	}
 
-	model.Processes["Observer"] = modelcheck.Process{File: source, Function: "launch"}
-	if err := modelcheck.Check(t.Context(), model, contract); err == nil || !strings.Contains(err.Error(), `unknown actor "Observer"`) {
+	model.Processes["Observer"] = go2tla.Process{File: source, Function: "launch"}
+	if err := go2tla.Check(t.Context(), model, contract); err == nil || !strings.Contains(err.Error(), `unknown actor "Observer"`) {
 		t.Fatalf("want an error for a process without an actor, got %v", err)
 	}
 }
 
-func loadModel(actors ...string) modelcheck.Model {
-	return modelcheck.Model{
+func loadModel(actors ...string) go2tla.Model {
+	return go2tla.Model{
 		File: "testdata/cache/cache.go", Function: "cache.get", Actors: actors,
 		Calls:      map[string][]string{"load": {"Load"}},
 		Assigns:    map[string][]string{"c.loaded": {"MarkLoaded"}},
@@ -159,27 +159,27 @@ func loadModel(actors ...string) modelcheck.Model {
 	}
 }
 
-// The check modelcheck init starts for a mutex-guarded function, finished:
+// The check go2tla init starts for a mutex-guarded function, finished:
 // two callers of a cache's get must load its value once.
 func TestLoadOnce(t *testing.T) {
 	const contract = "testdata/cache/LoadOnce.tla"
 	model := loadModel("First", "Second")
-	model.Sync = map[string]modelcheck.Primitive{"c.mu": {Kind: modelcheck.Mutex}}
-	modelcheck.Verify(t, model, contract)
+	model.Sync = map[string]go2tla.Primitive{"c.mu": {Kind: go2tla.Mutex}}
+	go2tla.Verify(t, model, contract)
 
 	// Control: without the lock both callers pass the check before either
 	// loads, so the pass above depends on the lock.
 	model.Sync = nil
-	failure := modelcheck.ExpectViolation(t, model, contract, "AtMostOneLoad")
+	failure := go2tla.ExpectViolation(t, model, contract, "AtMostOneLoad")
 	wantLastStep(t, failure, "the second load", "load / Load", "loads: 1 -> 2")
 }
 
 func TestFunctionNamesAMethodByItsReceiver(t *testing.T) {
-	model := modelcheck.Model{File: "testdata/cache/cache.go", Function: "get", Actors: []string{"First"}}
+	model := go2tla.Model{File: "testdata/cache/cache.go", Function: "get", Actors: []string{"First"}}
 	rejectedBy(t, model, "LoadOnce", `"cache.get", "store.get"`)
 	for _, selector := range []string{"cache.get", "(*cache).get"} {
 		model.Function = selector
-		if _, err := modelcheck.Generate(model, "LoadOnce"); err != nil {
+		if _, err := go2tla.Generate(model, "LoadOnce"); err != nil {
 			t.Errorf("Function %q: %v", selector, err)
 		}
 	}
@@ -188,7 +188,7 @@ func TestFunctionNamesAMethodByItsReceiver(t *testing.T) {
 func TestUnsupportedSyntaxIsReportedTogether(t *testing.T) {
 	const code = "package worker\n\nfunc run(job any) {\n\tswitch job.(type) {\n\tcase func():\n\t}\n\tpanic(job)\n\tgoto end\nend:\n}\n"
 	source := writeSource(t, "worker.go", code)
-	_, err := modelcheck.Generate(modelcheck.Model{File: source, Function: "run", Actors: []string{"Worker"}}, "Jobs")
+	_, err := go2tla.Generate(go2tla.Model{File: source, Function: "run", Actors: []string{"Worker"}}, "Jobs")
 	if err == nil {
 		t.Fatal("accepted a function with a type switch, a panic and a goto")
 	}
@@ -200,7 +200,7 @@ func TestUnsupportedSyntaxIsReportedTogether(t *testing.T) {
 }
 
 func TestMistypedCallNamesTheCallInTheCode(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "testdata/merge/merge.go", Actors: []string{"Deferred"},
 		Calls: map[string][]string{"request.Acquire": {"Acquire"}},
 	}
@@ -258,21 +258,21 @@ func (o *outcome) run(f func(testing.TB)) {
 // A missing checker verifies nothing. That may skip on a developer's machine
 // but must fail where the result gates a merge.
 func TestMissingCheckerSkipsLocallyAndFailsInCI(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "testdata/cache/cache.go", Function: "cache.get", Actors: []string{"First"},
 		Calls: map[string][]string{"load": {"Load"}},
 	}
 	const contract = "testdata/cache/LoadOnce.tla"
 	t.Setenv("EVERYSTATE_BIN", filepath.Join(t.TempDir(), "everystate"))
 	t.Setenv("CI", "")
-	t.Setenv("MODELCHECK_REQUIRE_EVERYSTATE", "")
+	t.Setenv("GO2TLA_REQUIRE_EVERYSTATE", "")
 
-	if err := modelcheck.Check(t.Context(), model, contract); !errors.Is(err, modelcheck.ErrNoChecker) || !strings.Contains(err.Error(), "mise install") {
+	if err := go2tla.Check(t.Context(), model, contract); !errors.Is(err, go2tla.ErrNoChecker) || !strings.Contains(err.Error(), "mise install") {
 		t.Fatalf("want ErrNoChecker with the install step, got %v", err)
 	}
 	helpers := map[string]func(testing.TB){
-		"Verify":          func(tb testing.TB) { modelcheck.Verify(tb, model, contract) },
-		"ExpectViolation": func(tb testing.TB) { modelcheck.ExpectViolation(tb, model, contract, "AtMostOneLoad") },
+		"Verify":          func(tb testing.TB) { go2tla.Verify(tb, model, contract) },
+		"ExpectViolation": func(tb testing.TB) { go2tla.ExpectViolation(tb, model, contract, "AtMostOneLoad") },
 	}
 	for name, helper := range helpers {
 		var local outcome
@@ -280,7 +280,7 @@ func TestMissingCheckerSkipsLocallyAndFailsInCI(t *testing.T) {
 		if !local.skipped || local.failed {
 			t.Errorf("%s on a developer machine: skipped=%v failed=%v, want a skip", name, local.skipped, local.failed)
 		}
-		for _, required := range []string{"CI", "MODELCHECK_REQUIRE_EVERYSTATE"} {
+		for _, required := range []string{"CI", "GO2TLA_REQUIRE_EVERYSTATE"} {
 			t.Setenv(required, "1")
 			var gated outcome
 			gated.run(helper)
@@ -294,8 +294,8 @@ func TestMissingCheckerSkipsLocallyAndFailsInCI(t *testing.T) {
 
 // flat lists the outline of a function and of every function literal its go
 // statements start.
-func flat(o modelcheck.Outline) []modelcheck.Outline {
-	all := []modelcheck.Outline{o}
+func flat(o go2tla.Outline) []go2tla.Outline {
+	all := []go2tla.Outline{o}
 	for _, start := range o.Goroutines {
 		if start.Body != nil {
 			all = append(all, flat(*start.Body)...)
@@ -370,7 +370,7 @@ func (keys listedKeys) check(t *testing.T, function, generated string) {
 }
 
 // Binding the parts of a condition instead must reach the same branch.
-func checkConditionTerms(t *testing.T, base func() modelcheck.Model, outlines []modelcheck.Outline) {
+func checkConditionTerms(t *testing.T, base func() go2tla.Model, outlines []go2tla.Outline) {
 	t.Helper()
 	for _, o := range outlines {
 		for _, condition := range o.Conditions {
@@ -405,7 +405,7 @@ func TestInspectListsKeysTheGeneratorAccepts(t *testing.T) {
 	run := func(file string, functions ...string) {
 		for _, function := range functions {
 			t.Run(file+"/"+function, func(t *testing.T) {
-				modelcheck.ParallelGo(t)
+				go2tla.ParallelGo(t)
 				checkInspection(t, file, mustInspect(t, file, function), nested[function])
 			})
 		}
@@ -425,7 +425,7 @@ func TestInspectListsKeysTheGeneratorAccepts(t *testing.T) {
 	run(lookalike, "vault.deposit")
 }
 
-func checkInspection(t *testing.T, file string, outline modelcheck.Outline, wantNested int) {
+func checkInspection(t *testing.T, file string, outline go2tla.Outline, wantNested int) {
 	t.Helper()
 	function := outline.Function
 	if len(outline.Calls)+len(outline.Channels)+len(outline.Goroutines) == 0 || len(outline.Unsupported) != 0 {
@@ -434,10 +434,10 @@ func checkInspection(t *testing.T, file string, outline modelcheck.Outline, want
 	all := flat(outline)
 	// Every go statement starts an actor, so the keys listed for a
 	// function literal are reached too.
-	base := func() modelcheck.Model {
-		m := modelcheck.Model{
+	base := func() go2tla.Model {
+		m := go2tla.Model{
 			File: file, Function: outline.Function, Actors: []string{"First"},
-			Processes: map[string]modelcheck.Process{}, Go: map[string][]string{},
+			Processes: map[string]go2tla.Process{}, Go: map[string][]string{},
 		}
 		for _, o := range all {
 			for _, start := range o.Goroutines {
@@ -446,7 +446,7 @@ func checkInspection(t *testing.T, file string, outline modelcheck.Outline, want
 				m.Go[start.Key] = []string{actor}
 				// A named callee needs its function. Any function will do here.
 				if !start.Literal {
-					m.Processes[actor] = modelcheck.Process{File: file, Function: outline.Function}
+					m.Processes[actor] = go2tla.Process{File: file, Function: outline.Function}
 				}
 			}
 		}
@@ -465,9 +465,9 @@ func checkInspection(t *testing.T, file string, outline modelcheck.Outline, want
 				continue
 			}
 			if model.Sync == nil {
-				model.Sync = map[string]modelcheck.Primitive{}
+				model.Sync = map[string]go2tla.Primitive{}
 			}
-			model.Sync[site.Key] = modelcheck.Primitive{Kind: site.Kind}
+			model.Sync[site.Key] = go2tla.Primitive{Kind: site.Kind}
 		}
 	}
 	readsResult := false
@@ -476,18 +476,18 @@ func checkInspection(t *testing.T, file string, outline modelcheck.Outline, want
 	// A key marked as nested must be refused when bound, and is left out
 	// of the model that binds every other key.
 	nested := 0
-	refused := func(key string, change func(*modelcheck.Model)) {
+	refused := func(key string, change func(*go2tla.Model)) {
 		nested++
 		wrong := base()
 		change(&wrong)
-		if _, err := modelcheck.Generate(wrong, "Contract"); err == nil {
+		if _, err := go2tla.Generate(wrong, "Contract"); err == nil {
 			t.Errorf("%s: %s is reported as nested but can be bound", function, key)
 		}
 	}
 	for _, o := range all {
 		for _, call := range o.Calls {
 			if call.Nested {
-				refused(call.Key, func(m *modelcheck.Model) { m.Calls = map[string][]string{call.Key: {"Call"}} })
+				refused(call.Key, func(m *go2tla.Model) { m.Calls = map[string][]string{call.Key: {"Call"}} })
 				continue
 			}
 			if _, declared := model.Sync[call.Sync]; declared {
@@ -503,7 +503,7 @@ func checkInspection(t *testing.T, file string, outline modelcheck.Outline, want
 			if call.Key == "close" {
 				alone := base()
 				alone.Calls = map[string][]string{"close": {"CloseCall"}}
-				if generated, err := modelcheck.Generate(alone, "Contract"); err != nil || !strings.Contains(generated, "CloseCall") {
+				if generated, err := go2tla.Generate(alone, "Contract"); err != nil || !strings.Contains(generated, "CloseCall") {
 					t.Errorf("%s: call key \"close\" bound nothing: %v", function, err)
 				}
 				continue
@@ -512,7 +512,7 @@ func checkInspection(t *testing.T, file string, outline modelcheck.Outline, want
 		}
 		for _, site := range o.Channels {
 			if site.Nested {
-				refused(site.Key, func(m *modelcheck.Model) { m.Receives = map[string][]string{site.Key: {"Receive"}} })
+				refused(site.Key, func(m *go2tla.Model) { m.Receives = map[string][]string{site.Key: {"Receive"}} })
 				continue
 			}
 			fields[site.Op][site.Key] = []string{keys.name(site.Op, site.Key)}
@@ -532,7 +532,7 @@ func checkInspection(t *testing.T, file string, outline modelcheck.Outline, want
 	if nested != wantNested {
 		t.Errorf("%s: %d keys are reported as nested, want %d", function, nested, wantNested)
 	}
-	generated, err := modelcheck.Generate(model, "Contract")
+	generated, err := go2tla.Generate(model, "Contract")
 	if err != nil {
 		t.Fatalf("%s: binding every listed key: %v", function, err)
 	}
@@ -563,7 +563,7 @@ func checkInspection(t *testing.T, file string, outline modelcheck.Outline, want
 			}
 		}
 	}
-	generated, err = modelcheck.Generate(named, "Contract")
+	generated, err = go2tla.Generate(named, "Contract")
 	if err != nil {
 		t.Fatalf("%s: naming every literal by its function: %v", function, err)
 	}
@@ -589,7 +589,7 @@ MarkedOnlyOnceStored == loaded => value = "loaded"
 `
 	model := loadModel("First")
 	model.Assigns["c.value"] = []string{"Store"}
-	modelcheck.Verify(t, model, contract(t, "Stored", stored, "StoresWhatWasLoaded", "MarkedOnlyOnceStored"))
+	go2tla.Verify(t, model, contract(t, "Stored", stored, "StoresWhatWasLoaded", "MarkedOnlyOnceStored"))
 
 	model.Assigns["c.missing"] = []string{"Store"}
 	rejectedBy(t, model, "Stored", `assignment to "c.missing" not found`)
@@ -597,10 +597,10 @@ MarkedOnlyOnceStored == loaded => value = "loaded"
 
 // check runs Check and treats a missing checker as Verify does: it skips the
 // test on a developer machine, and in CI the test goes on to fail.
-func check(t *testing.T, ctx context.Context, model modelcheck.Model, contract string, opts ...modelcheck.Option) error {
+func check(t *testing.T, ctx context.Context, model go2tla.Model, contract string, opts ...go2tla.Option) error {
 	t.Helper()
-	err := modelcheck.Check(ctx, model, contract, opts...)
-	if errors.Is(err, modelcheck.ErrNoChecker) && os.Getenv("CI") == "" && os.Getenv("MODELCHECK_REQUIRE_EVERYSTATE") == "" {
+	err := go2tla.Check(ctx, model, contract, opts...)
+	if errors.Is(err, go2tla.ErrNoChecker) && os.Getenv("CI") == "" && os.Getenv("GO2TLA_REQUIRE_EVERYSTATE") == "" {
 		t.Skip(err)
 	}
 	return err
@@ -616,13 +616,13 @@ Count(self) == count' = count + 1
 NeverNegative == count >= 0
 `
 
-func checkCounting(t *testing.T, ctx context.Context, model modelcheck.Model) error {
+func checkCounting(t *testing.T, ctx context.Context, model go2tla.Model) error {
 	t.Helper()
-	return check(t, ctx, model, contract(t, "Counting", counting, "NeverNegative"), modelcheck.MaxStates(1000))
+	return check(t, ctx, model, contract(t, "Counting", counting, "NeverNegative"), go2tla.MaxStates(1000))
 }
 
-func unboundedCloseModel() modelcheck.Model {
-	return modelcheck.Model{
+func unboundedCloseModel() go2tla.Model {
+	return go2tla.Model{
 		File: "testdata/loops/loops.go", Function: "pool.closeAll", Actors: []string{"Closer"},
 		Calls: map[string][]string{"c.close": {"Count"}},
 	}
@@ -638,7 +638,7 @@ func TestSearchWithNoEndStopsAtTheDefaultLimit(t *testing.T) {
 	defer cancel()
 	err := check(t, ctx, model, path)
 	stopped := mustBeUnfinished(t, err)
-	if _, violation := errors.AsType[*modelcheck.Violation](err); violation || errors.Is(err, modelcheck.ErrNoChecker) {
+	if _, violation := errors.AsType[*go2tla.Violation](err); violation || errors.Is(err, go2tla.ErrNoChecker) {
 		t.Errorf("a stopped search is neither a counterexample nor a missing checker: %v", err)
 	}
 	if stopped.Limit != 100_000 || stopped.States <= 100_000 {
@@ -654,7 +654,7 @@ func TestSearchWithNoEndStopsAtTheDefaultLimit(t *testing.T) {
 		"The limit is 100000 states.",
 		"These loops have a condition the contract does not bind.",
 		"\n  testdata/loops/loops.go:30:2  pool.closeAll  range conns\n",
-		"modelcheck.MaxStates",
+		"go2tla.MaxStates",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("want %q in the error:\n%v", want, err)
@@ -663,8 +663,8 @@ func TestSearchWithNoEndStopsAtTheDefaultLimit(t *testing.T) {
 
 	// Both helpers fail the test with that message. Neither skips it.
 	for name, helper := range map[string]func(testing.TB){
-		"Verify":          func(tb testing.TB) { modelcheck.Verify(tb, model, path) },
-		"ExpectViolation": func(tb testing.TB) { modelcheck.ExpectViolation(tb, model, path, "NeverNegative") },
+		"Verify":          func(tb testing.TB) { go2tla.Verify(tb, model, path) },
+		"ExpectViolation": func(tb testing.TB) { go2tla.ExpectViolation(tb, model, path, "NeverNegative") },
 	} {
 		got := outcome{ctx: ctx}
 		got.run(helper)
@@ -678,9 +678,9 @@ func TestSearchWithNoEndStopsAtTheDefaultLimit(t *testing.T) {
 // says about each, and leaves out a loop in a closure.
 func TestStoppedSearchListsEveryLoopWithItsBinding(t *testing.T) {
 	const file = "testdata/loops/loops.go"
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: file, Function: "client.send", Actors: []string{"Sender", "Closer", "Drainer"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"Closer":  {File: file, Function: "pool.closeAll"},
 			"Drainer": {File: file, Function: "queue.drain"},
 		},
@@ -715,9 +715,9 @@ func TestStoppedSearchListsEveryLoopWithItsBinding(t *testing.T) {
 // that loop as bound, with the one binding that limits it.
 func TestStoppedSearchShowsAPartlyBoundLoopAsBound(t *testing.T) {
 	const file = "testdata/loops/loops.go"
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: file, Function: "pool.closeAll", Actors: []string{"Closer", "Drainer"},
-		Processes:  map[string]modelcheck.Process{"Drainer": {File: file, Function: "queue.drainUntil"}},
+		Processes:  map[string]go2tla.Process{"Drainer": {File: file, Function: "queue.drainUntil"}},
 		Calls:      map[string][]string{"c.close": {"Count"}, "q.handle": {"Count"}},
 		Conditions: map[string]string{"q.next()": "count < 3"},
 	}
@@ -740,7 +740,7 @@ func TestStoppedSearchShowsAPartlyBoundLoopAsBound(t *testing.T) {
 	// Alone, the drainer's loop ends, so its search does too.
 	model.Actors, model.File, model.Function = []string{"Drainer"}, file, "queue.drainUntil"
 	delete(model.Calls, "c.close")
-	modelcheck.Verify(t, model, contract(t, "Counting", counting, "NeverNegative"), modelcheck.MaxStates(1000))
+	go2tla.Verify(t, model, contract(t, "Counting", counting, "NeverNegative"), go2tla.MaxStates(1000))
 }
 
 // A loop bound to an expression that stays true runs for ever. The error
@@ -762,12 +762,12 @@ func TestStoppedSearchShowsABindingThatNeverEnds(t *testing.T) {
 // Without a loop every actor stops, so a search over the limit is a large
 // model, not an endless one. The error must not send the author to a loop.
 func TestStoppedSearchWithoutALoopIsALargeModel(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "testdata/loops/loops.go", Function: "worker.handle", Actors: []string{"First", "Second", "Third"},
 		Calls: map[string][]string{"w.log": {"Count"}},
 	}
-	err := check(t, t.Context(), model, contract(t, "Counting", counting, "NeverNegative"), modelcheck.MaxStates(50))
-	stopped, ok := errors.AsType[*modelcheck.Unfinished](err)
+	err := check(t, t.Context(), model, contract(t, "Counting", counting, "NeverNegative"), go2tla.MaxStates(50))
+	stopped, ok := errors.AsType[*go2tla.Unfinished](err)
 	if !ok || len(stopped.Loops) != 0 || !strings.Contains(err.Error(), "The selected functions have no loop") || strings.Contains(err.Error(), "These loops") {
 		t.Errorf("want a stop that blames the size of a model with no loop, got %v", err)
 	}
@@ -783,7 +783,7 @@ Init == count \in 0..500
 Count(self) == count' = count
 NeverNegative == count >= 0
 `
-	err = check(t, t.Context(), model, contract(t, "Wide", wide, "NeverNegative"), modelcheck.MaxStates(100))
+	err = check(t, t.Context(), model, contract(t, "Wide", wide, "NeverNegative"), go2tla.MaxStates(100))
 	if want := "The limit is 100 states. Init alone allows more states than that."; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("want %q in the error, got %v", want, err)
 	}
@@ -797,27 +797,27 @@ Init == a \in 1..100 /\ b \in 1..100 /\ c \in 1..100
 Count(self) == UNCHANGED vars
 NeverNegative == a >= 0
 `
-	err = check(t, t.Context(), model, contract(t, "Million", million, "NeverNegative"), modelcheck.MaxStates(10))
-	if stopped, ok := errors.AsType[*modelcheck.Unfinished](err); !ok || stopped.States != 11 || stopped.Depth != 0 {
+	err = check(t, t.Context(), model, contract(t, "Million", million, "NeverNegative"), go2tla.MaxStates(10))
+	if stopped, ok := errors.AsType[*go2tla.Unfinished](err); !ok || stopped.States != 11 || stopped.Depth != 0 {
 		t.Errorf("want the search stopped at the eleventh initial state, got %v", err)
 	}
 	// A contract's rule broken in an initial state before the limit is
 	// reached is reported, though Init has more states than the limit. A
 	// limit that stops the search before such a state hides it, and the
 	// search is unfinished.
-	err = check(t, t.Context(), model, contract(t, "Million", million+"Never == a > 100\n", "Never"), modelcheck.MaxStates(10))
-	if v, ok := errors.AsType[*modelcheck.Violation](err); !ok || v.Name != "Never" || v.Status != "invariant-init" {
+	err = check(t, t.Context(), model, contract(t, "Million", million+"Never == a > 100\n", "Never"), go2tla.MaxStates(10))
+	if v, ok := errors.AsType[*go2tla.Violation](err); !ok || v.Name != "Never" || v.Status != "invariant-init" {
 		t.Errorf("want the contract's rule Never broken in the first initial state, got %v", err)
 	}
-	err = check(t, t.Context(), model, contract(t, "Million", million+"Small == a < 50\n", "Small"), modelcheck.MaxStates(10))
-	if _, ok := errors.AsType[*modelcheck.Unfinished](err); !ok {
+	err = check(t, t.Context(), model, contract(t, "Million", million+"Small == a < 50\n", "Small"), go2tla.MaxStates(10))
+	if _, ok := errors.AsType[*go2tla.Unfinished](err); !ok {
 		t.Errorf("want the search stopped before it reaches a state that breaks Small, got %v", err)
 	}
 }
 
 // The generator leaves out a loop it cannot reach, so the error does too.
 func TestStoppedSearchLeavesOutALoopThatCannotRun(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "testdata/loops/loops.go", Function: "queue.stopEarly", Actors: []string{"Stopper"},
 		Calls: map[string][]string{"q.handle": {"Count"}},
 	}
@@ -835,13 +835,13 @@ func TestStoppedSearchLeavesOutALoopThatCannotRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	model.Actors = append(model.Actors, "Other", "Dotted", "Abs")
-	model.Processes = map[string]modelcheck.Process{
+	model.Processes = map[string]go2tla.Process{
 		"Other":  {File: model.File, Function: "(*queue).stopEarly"},
 		"Dotted": {File: "./" + model.File, Function: "queue.stopEarly"},
 		"Abs":    {File: absolute, Function: "queue.stopEarly"},
 	}
 	err = checkCounting(t, ctx, model)
-	if stopped, ok := errors.AsType[*modelcheck.Unfinished](err); !ok || len(stopped.Loops) != 1 {
+	if stopped, ok := errors.AsType[*go2tla.Unfinished](err); !ok || len(stopped.Loops) != 1 {
 		t.Errorf("want the loop listed once, got %v", err)
 	}
 }
@@ -850,7 +850,7 @@ func TestStoppedSearchLeavesOutALoopThatCannotRun(t *testing.T) {
 // The error does not invent a branch to bind: it says the contract must stop
 // what the loop changes.
 func TestStoppedSearchExplainsALoopThatNeverLeaves(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "testdata/loops/loops.go", Function: "queue.pump", Actors: []string{"Pumper"},
 		Calls: map[string][]string{"q.handle": {"Count"}},
 	}
@@ -870,7 +870,7 @@ func TestStoppedSearchExplainsALoopThatNeverLeaves(t *testing.T) {
 // A loop on the condition true has nothing to bind, though that condition
 // resolves. It is listed like a for with no condition.
 func TestStoppedSearchListsALoopOnTrue(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "testdata/loops/loops.go", Function: "queue.spin", Actors: []string{"Spinner"},
 		Calls: map[string][]string{"q.handle": {"Count"}},
 	}
@@ -891,18 +891,18 @@ AtMostOne == closed <= 1
 `
 	path := contract(t, "Closing", closing, "AtMostTwo")
 	model := closingModel()
-	if err := check(t, t.Context(), model, path, modelcheck.MaxStates(27)); err != nil {
+	if err := check(t, t.Context(), model, path, go2tla.MaxStates(27)); err != nil {
 		t.Errorf("want a pass with a limit equal to the number of states, got %v", err)
 	}
-	err := check(t, t.Context(), model, path, modelcheck.MaxStates(26))
-	if stopped, ok := errors.AsType[*modelcheck.Unfinished](err); !ok || stopped.Limit != 26 || stopped.States != 27 {
+	err := check(t, t.Context(), model, path, go2tla.MaxStates(26))
+	if stopped, ok := errors.AsType[*go2tla.Unfinished](err); !ok || stopped.Limit != 26 || stopped.States != 27 {
 		t.Errorf("want the search stopped at its 27th state by a limit of 26, got %v", err)
 	}
 	// Both helpers pass the limit on to Check.
 	for name, helper := range map[string]func(testing.TB){
-		"Verify": func(tb testing.TB) { modelcheck.Verify(tb, model, path, modelcheck.MaxStates(26)) },
+		"Verify": func(tb testing.TB) { go2tla.Verify(tb, model, path, go2tla.MaxStates(26)) },
 		"ExpectViolation": func(tb testing.TB) {
-			modelcheck.ExpectViolation(tb, model, contract(t, "Closing", closing, "AtMostOne"), "AtMostOne", modelcheck.MaxStates(2))
+			go2tla.ExpectViolation(tb, model, contract(t, "Closing", closing, "AtMostOne"), "AtMostOne", go2tla.MaxStates(2))
 		},
 	} {
 		var got outcome
@@ -913,7 +913,7 @@ AtMostOne == closed <= 1
 	}
 
 	// A counterexample found inside the limit is still the result.
-	failure := modelcheck.ExpectViolation(t, model, contract(t, "Closing", closing, "AtMostOne"), "AtMostOne", modelcheck.MaxStates(27))
+	failure := go2tla.ExpectViolation(t, model, contract(t, "Closing", closing, "AtMostOne"), "AtMostOne", go2tla.MaxStates(27))
 	if closes := strings.Count(strings.Join(failure.Steps, "\n"), "c.close / Close"); closes != 2 {
 		t.Errorf("want two closes in the counterexample, got %d:\n%v", closes, failure)
 	}
@@ -932,18 +932,18 @@ NeverNegative == closed >= 0
 `
 	path := contract(t, "Closing", closing, "NeverNegative")
 	model := closingModel()
-	if _, stopped := errors.AsType[*modelcheck.Unfinished](check(t, t.Context(), model, path)); !stopped {
+	if _, stopped := errors.AsType[*go2tla.Unfinished](check(t, t.Context(), model, path)); !stopped {
 		t.Fatal("want a model of 180,009 states stopped by the default limit")
 	}
-	if _, stopped := errors.AsType[*modelcheck.Unfinished](check(t, t.Context(), model, path, modelcheck.MaxStates(180_008))); !stopped {
+	if _, stopped := errors.AsType[*go2tla.Unfinished](check(t, t.Context(), model, path, go2tla.MaxStates(180_008))); !stopped {
 		t.Error("want a model of 180,009 states stopped by a limit of 180,008")
 	}
-	for name, option := range map[string]modelcheck.Option{"MaxStates(0)": modelcheck.MaxStates(0), "MaxStates(180_009)": modelcheck.MaxStates(180_009)} {
+	for name, option := range map[string]go2tla.Option{"MaxStates(0)": go2tla.MaxStates(0), "MaxStates(180_009)": go2tla.MaxStates(180_009)} {
 		if err := check(t, t.Context(), model, path, option); err != nil {
 			t.Errorf("%s: want a pass, got %v", name, err)
 		}
 	}
-	if err := check(t, t.Context(), model, path, modelcheck.MaxStates(-1)); err == nil || !strings.Contains(err.Error(), "MaxStates(-1)") {
+	if err := check(t, t.Context(), model, path, go2tla.MaxStates(-1)); err == nil || !strings.Contains(err.Error(), "MaxStates(-1)") {
 		t.Errorf("want a negative limit rejected, got %v", err)
 	}
 }
@@ -962,15 +962,15 @@ FairlyHuge == WF_vars(count' = count + 1) => <>(count > 100000000)
 	defer cancel()
 	cfg := func(property string) string {
 		path := contract(t, "Live", live)
-		modelcheck.WriteTestFile(t, strings.TrimSuffix(path, ".tla")+".cfg", "INIT GoInit\nNEXT GoNext\nINVARIANT NeverNegative\nPROPERTY "+property+"\n", 0o600)
+		go2tla.WriteTestFile(t, strings.TrimSuffix(path, ".tla")+".cfg", "INIT GoInit\nNEXT GoNext\nINVARIANT NeverNegative\nPROPERTY "+property+"\n", 0o600)
 		return path
 	}
-	err := check(t, ctx, model, cfg("EventuallyHuge"), modelcheck.MaxStates(1000))
-	if v, ok := errors.AsType[*modelcheck.Violation](err); !ok || v.Status != "liveness" || v.Name != "EventuallyHuge" {
+	err := check(t, ctx, model, cfg("EventuallyHuge"), go2tla.MaxStates(1000))
+	if v, ok := errors.AsType[*go2tla.Violation](err); !ok || v.Status != "liveness" || v.Name != "EventuallyHuge" {
 		t.Errorf("want a liveness counterexample for EventuallyHuge, got %v", err)
 	}
-	err = check(t, ctx, model, cfg("FairlyHuge"), modelcheck.MaxStates(1000))
-	if _, ok := errors.AsType[*modelcheck.Unfinished](err); !ok {
+	err = check(t, ctx, model, cfg("FairlyHuge"), go2tla.MaxStates(1000))
+	if _, ok := errors.AsType[*go2tla.Unfinished](err); !ok {
 		t.Errorf("want FairlyHuge reported as a stopped search, got %v", err)
 	}
 }
@@ -981,15 +981,15 @@ FairlyHuge == WF_vars(count' = count + 1) => <>(count > 100000000)
 func TestVerdictWithoutAQueueCountIsAnError(t *testing.T) {
 	fake := filepath.Join(t.TempDir(), "everystate")
 	script := "#!/bin/sh\necho '{\"status\":\"ok\",\"distinct\":5,\"depth\":3}'\n"
-	modelcheck.WriteTestFile(t, fake, script, 0o700)
+	go2tla.WriteTestFile(t, fake, script, 0o700)
 	t.Setenv("EVERYSTATE_BIN", fake)
 	model := unboundedCloseModel()
 	path := contract(t, "Counting", counting, "NeverNegative")
-	if err := modelcheck.Check(t.Context(), model, path); err == nil || !strings.Contains(err.Error(), "has no queue count") {
+	if err := go2tla.Check(t.Context(), model, path); err == nil || !strings.Contains(err.Error(), "has no queue count") {
 		t.Errorf("want a verdict with no queue count refused, got %v", err)
 	}
 	// With no limit in force the count decides nothing.
-	if err := modelcheck.Check(t.Context(), model, path, modelcheck.MaxStates(0)); err != nil {
+	if err := go2tla.Check(t.Context(), model, path, go2tla.MaxStates(0)); err != nil {
 		t.Errorf("want the same verdict accepted with no limit, got %v", err)
 	}
 }
@@ -1010,8 +1010,8 @@ func TestInspectModelListsKeysTheGeneratorAccepts(t *testing.T) {
 		{"testdata/callees/twice.go", "start", map[string]string{"start: c.retry": "counter.retry", "c.bump": "counter.bump"}},
 	}
 	for _, target := range append(plainTargets(), followedTargets...) {
-		model := func() modelcheck.Model {
-			return modelcheck.Model{
+		model := func() go2tla.Model {
+			return go2tla.Model{
 				File: target.file, Function: target.function, Actors: []string{"First"}, Follow: target.follow,
 				Calls: map[string][]string{}, Assigns: map[string][]string{}, Conditions: map[string]string{},
 			}
@@ -1070,7 +1070,7 @@ func TestInspectModelListsKeysTheGeneratorAccepts(t *testing.T) {
 					bound.Conditions[name] = keys.name("whole", name)
 				}
 			}
-			generated, err := modelcheck.Generate(bound, "Contract")
+			generated, err := go2tla.Generate(bound, "Contract")
 			if err != nil {
 				t.Fatalf("%s: binding every listed key (limited to its function: %v): %v", target.function, scoped, err)
 			}

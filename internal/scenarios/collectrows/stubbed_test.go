@@ -24,10 +24,10 @@ func noOwners(*database) ([]namedOwner, error) { return nil, errScan }
 
 func nothing(*database) {}
 
-func notFailed(db *database) bool { return !modelcheck.Done("A") || !db.failed }
+func notFailed(db *database) bool { return !go2tla.Done("A") || !db.failed }
 
-func stubbed(run func(*database), stubs map[string]any) modelcheck.Scenario[*database] {
-	return modelcheck.Scenario[*database]{Setup: twoOwners, Actors: map[string]func(*database){"A": run}, Stubs: stubs, Rules: map[string]func(*database) bool{"NoError": notFailed}}
+func stubbed(run func(*database), stubs map[string]any) go2tla.Scenario[*database] {
+	return go2tla.Scenario[*database]{Setup: twoOwners, Actors: map[string]func(*database){"A": run}, Stubs: stubs, Rules: map[string]func(*database) bool{"NoError": notFailed}}
 }
 
 // pgx runs the function pgx.CollectRows is given, and the check reads
@@ -65,7 +65,7 @@ func TestAStubForARowFunctionIsRefused(t *testing.T) {
 // message says what can be given, and to stub the function that makes the
 // call where none of it can.
 func TestARowFunctionTheCheckDoesNotRun(t *testing.T) {
-	for given, check := range map[string]modelcheck.Scenario[*database]{
+	for given, check := range map[string]go2tla.Scenario[*database]{
 		"scan":          stubbed((*database).listHeld, nil),
 		"scanOwnership": stubbed((*database).listNamed, map[string]any{"scanOwnership": noOwnership}),
 	} {

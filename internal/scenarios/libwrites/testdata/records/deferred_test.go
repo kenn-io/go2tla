@@ -48,8 +48,8 @@ func (m *moved) changeOwner() {
 	_ = p
 }
 
-func samePlace(m *moved) bool  { return !modelcheck.Done("a") || m.same }
-func otherPlace(m *moved) bool { return !modelcheck.Done("a") || !m.same }
+func samePlace(m *moved) bool  { return !go2tla.Done("a") || m.same }
+func otherPlace(m *moved) bool { return !go2tla.Done("a") || !m.same }
 
 // A deferred call takes its operands where it is written, so a stub for it
 // writes the place they led to then.

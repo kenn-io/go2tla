@@ -27,7 +27,7 @@ func TestADecoderWritesAMadeUpValue(t *testing.T) {
 	scenariotest.Verify(t, fresh, (*store).decodeThrough, "Sample", targetSample)
 	scenariotest.Breaks(t, fresh, (*store).decodeThrough, "Zero", targetZero)
 	// What the decoder does not set keeps its value.
-	kept := modelcheck.Scenario[*store]{Setup: configured, Actors: map[string]func(*store){"a": (*store).decode}}
+	kept := go2tla.Scenario[*store]{Setup: configured, Actors: map[string]func(*store){"a": (*store).decode}}
 	kept.Rules = map[string]func(*store) bool{"Sample": func(s *store) bool { return s.conf.Port == 5 || s.conf.Port == 0 || s.conf.Port == -1 }}
 	kept.Verify(t, "")
 	kept.Rules = map[string]func(*store) bool{"Changed": func(s *store) bool { return !s.done || s.conf.Port != 5 }}
@@ -49,7 +49,7 @@ func TestAReaderFillsTheBuffer(t *testing.T) {
 	scenariotest.Verify(t, fresh, (*store).readTail, "Kept", isOK)
 	scenariotest.Breaks(t, fresh, (*store).readWhole, "Kept", isOK)
 	// A buffer made for the call is made once.
-	finished := func(s *store) bool { return s.done || !modelcheck.Done("a") }
+	finished := func(s *store) bool { return s.done || !go2tla.Done("a") }
 	scenariotest.Verify(t, fresh, (*store).readFresh, "Finished", finished)
 	scenariotest.Verify(t, fresh, (*store).scan, "Sample", sampleN)
 	scenariotest.Breaks(t, fresh, (*store).scan, "Zero", zeroN)

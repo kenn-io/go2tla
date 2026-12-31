@@ -31,8 +31,8 @@ func onceValues(func() (int, bool)) func() (int, bool) {
 }
 func sevenSeconds(time.Duration) float64 { return 7 }
 
-func gauging(run func(*dials), stubs map[string]any) modelcheck.Scenario[*dials] {
-	s := scenariotest.One(freshDials, run, "Seven", func(g *dials) bool { return !modelcheck.Done("a") || g.got == 7 })
+func gauging(run func(*dials), stubs map[string]any) go2tla.Scenario[*dials] {
+	s := scenariotest.One(freshDials, run, "Seven", func(g *dials) bool { return !go2tla.Done("a") || g.got == 7 })
 	s.Stubs = stubs
 	return s
 }

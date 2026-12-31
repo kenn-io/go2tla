@@ -7,8 +7,8 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func isOK(b *box) bool  { return !modelcheck.Done("a") || b.ok }
-func notOK(b *box) bool { return !modelcheck.Done("a") || !b.ok }
+func isOK(b *box) bool  { return !go2tla.Done("a") || b.ok }
+func notOK(b *box) bool { return !go2tla.Done("a") || !b.ok }
 
 func refusal(t *testing.T, run func(*box), want string) {
 	t.Helper()
@@ -25,8 +25,8 @@ func TestAnErrorDeclaredAsAnotherPackagesIsThatError(t *testing.T) {
 	}
 	scenariotest.Verify(t, fresh, (*box).refused, "OK", isOK)
 	scenariotest.Breaks(t, fresh, (*box).refused, "NotOK", notOK)
-	scenariotest.Verify(t, fresh, (*box).refused, "Text", func(b *box) bool { return !modelcheck.Done("a") || b.text == "catalog: duplicate item" })
-	scenariotest.Breaks(t, fresh, (*box).refused, "Own", func(b *box) bool { return !modelcheck.Done("a") || b.text == "pkgvars: rejected" })
+	scenariotest.Verify(t, fresh, (*box).refused, "Text", func(b *box) bool { return !go2tla.Done("a") || b.text == "catalog: duplicate item" })
+	scenariotest.Breaks(t, fresh, (*box).refused, "Own", func(b *box) bool { return !go2tla.Done("a") || b.text == "pkgvars: rejected" })
 }
 
 // One declared as an error whose value the check does not read is that
@@ -65,10 +65,10 @@ func TestAStringDeclaredAsItoaOfAConstantReadsItsText(t *testing.T) {
 		t.Fatalf("Go gives %q", b.text)
 	}
 	scenariotest.One(fresh, (*box).query, "Text", func(b *box) bool {
-		return !modelcheck.Done("a") || b.text == "SELECT id FROM rows ORDER BY id LIMIT 32 FOR UPDATE"
+		return !go2tla.Done("a") || b.text == "SELECT id FROM rows ORDER BY id LIMIT 32 FOR UPDATE"
 	}).Verify(t, "")
 	scenariotest.One(fresh, (*box).query, "Other", func(b *box) bool {
-		return !modelcheck.Done("a") || b.text == "SELECT id FROM rows ORDER BY id LIMIT 0 FOR UPDATE"
+		return !go2tla.Done("a") || b.text == "SELECT id FROM rows ORDER BY id LIMIT 0 FOR UPDATE"
 	}).ExpectViolation(t, "", "Other")
 	refusal(t, (*box).measured, "widthLimit is a package variable whose first value, strconv.Itoa(len(batchLimit)), a scenario check does not read: it reads a constant, strconv.Itoa of a constant,")
 }
@@ -91,10 +91,10 @@ func TestATableIndexFuncSearchesIsRead(t *testing.T) {
 		t.Fatalf("Go gives %q, %v, %v", d.text, d.ok, d.rejected)
 	}
 	next := func(b *box) bool {
-		return !modelcheck.Done("a") || b.text == "orders WHERE active, then shops" && !b.ok && !b.rejected
+		return !go2tla.Done("a") || b.text == "orders WHERE active, then shops" && !b.ok && !b.rejected
 	}
-	last := func(b *box) bool { return !modelcheck.Done("a") || b.text == "shops" && b.ok && !b.rejected }
-	unknown := func(b *box) bool { return !modelcheck.Done("a") || b.text == "" && !b.ok && b.rejected }
+	last := func(b *box) bool { return !go2tla.Done("a") || b.text == "shops" && b.ok && !b.rejected }
+	unknown := func(b *box) bool { return !go2tla.Done("a") || b.text == "" && !b.ok && b.rejected }
 	scenariotest.Verify(t, fresh, (*box).advanceOrders, "Next", next)
 	scenariotest.Verify(t, fresh, (*box).advanceShops, "Last", last)
 	scenariotest.Verify(t, fresh, (*box).advanceUnknown, "Unknown", unknown)
@@ -120,8 +120,8 @@ func TestTheFunctionIndexFuncRunsLeavesTheTable(t *testing.T) {
 	if b.text != "items" || b.n != -1 {
 		t.Fatalf("Go gives %q, %d", b.text, b.n)
 	}
-	scenariotest.Verify(t, fresh, (*box).rename, "Kept", func(b *box) bool { return !modelcheck.Done("a") || b.text == "items" && b.n == -1 })
-	scenariotest.Breaks(t, fresh, (*box).rename, "Renamed", func(b *box) bool { return !modelcheck.Done("a") || b.text == "renamed" })
+	scenariotest.Verify(t, fresh, (*box).rename, "Kept", func(b *box) bool { return !go2tla.Done("a") || b.text == "items" && b.n == -1 })
+	scenariotest.Breaks(t, fresh, (*box).rename, "Renamed", func(b *box) bool { return !go2tla.Done("a") || b.text == "renamed" })
 }
 
 // A table whose elements hold functions of the package runs the one the
@@ -133,9 +133,9 @@ func TestATableOfFunctionsIndexFuncSearchesRunsTheOneFound(t *testing.T) {
 	if b.text != "s/r" || c.text != "r" {
 		t.Fatalf("Go gives %q and %q", b.text, c.text)
 	}
-	byShop := func(b *box) bool { return !modelcheck.Done("a") || b.text == "s/r" }
+	byShop := func(b *box) bool { return !go2tla.Done("a") || b.text == "s/r" }
 	scenariotest.Verify(t, fresh, (*box).scopedItems, "ByShop", byShop)
-	scenariotest.Verify(t, fresh, (*box).scopedOrders, "ByRegion", func(b *box) bool { return !modelcheck.Done("a") || b.text == "r" })
+	scenariotest.Verify(t, fresh, (*box).scopedOrders, "ByRegion", func(b *box) bool { return !go2tla.Done("a") || b.text == "r" })
 	scenariotest.Breaks(t, fresh, (*box).scopedOrders, "ByShop", byShop)
 }
 
@@ -147,6 +147,6 @@ func TestASliceOfAMapTableIndexFuncSearchesIsRead(t *testing.T) {
 	if b.n != 1 || !b.ok {
 		t.Fatalf("Go gives %d, %v", b.n, b.ok)
 	}
-	scenariotest.Verify(t, fresh, (*box).column, "Second", func(b *box) bool { return !modelcheck.Done("a") || b.n == 1 && b.ok })
-	scenariotest.Breaks(t, fresh, (*box).column, "First", func(b *box) bool { return !modelcheck.Done("a") || b.n == 0 && b.ok })
+	scenariotest.Verify(t, fresh, (*box).column, "Second", func(b *box) bool { return !go2tla.Done("a") || b.n == 1 && b.ok })
+	scenariotest.Breaks(t, fresh, (*box).column, "First", func(b *box) bool { return !go2tla.Done("a") || b.n == 0 && b.ok })
 }

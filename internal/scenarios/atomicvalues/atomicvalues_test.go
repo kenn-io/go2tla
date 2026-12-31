@@ -8,22 +8,22 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func two(a, b func(*box), name string, rule func(*box) bool) modelcheck.Scenario[*box] {
-	return modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"a": a, "b": b}, Rules: map[string]func(*box) bool{name: rule}}
+func two(a, b func(*box), name string, rule func(*box) bool) go2tla.Scenario[*box] {
+	return go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"a": a, "b": b}, Rules: map[string]func(*box) bool{name: rule}}
 }
 
 // An atomic's Store passed as a func sets the atomic where the func is
 // called.
 func TestAnAtomicsMethodPassedAsAFuncRuns(t *testing.T) {
-	scenariotest.Verify(t, fresh, (*box).report, "Seen", func(b *box) bool { return !modelcheck.Done("a") || b.seen })
-	scenariotest.Breaks(t, fresh, (*box).report, "NotSeen", func(b *box) bool { return !modelcheck.Done("a") || !b.seen })
+	scenariotest.Verify(t, fresh, (*box).report, "Seen", func(b *box) bool { return !go2tla.Done("a") || b.seen })
+	scenariotest.Breaks(t, fresh, (*box).report, "NotSeen", func(b *box) bool { return !go2tla.Done("a") || !b.seen })
 }
 
 // A Load and a Store through funcs are two steps: two callers that each
 // load and store one more lose an update, unless a lock holds both.
 func TestALoadAndAStoreThroughFuncsAreTwoSteps(t *testing.T) {
 	both := func(b *box) bool {
-		return !modelcheck.Done("a") || !modelcheck.Done("b") || b.a == 2 || b.b == 2
+		return !go2tla.Done("a") || !go2tla.Done("b") || b.a == 2 || b.b == 2
 	}
 	two((*box).bumpA, (*box).bumpB, "Both", both).ExpectViolation(t, "", "Both")
 	two((*box).bumpLockedA, (*box).bumpLockedB, "Both", both).Verify(t, "")
@@ -56,8 +56,8 @@ func TestAtomicFuncsAgreeWithGo(t *testing.T) {
 
 // An atomic.Pointer's Store and Load through funcs keep what was stored.
 func TestAnAtomicPointersMethodsPassedAsFuncsRun(t *testing.T) {
-	scenariotest.Verify(t, fresh, (*box).publish, "Seen", func(b *box) bool { return !modelcheck.Done("a") || b.seen })
-	scenariotest.Breaks(t, fresh, (*box).publish, "NotSeen", func(b *box) bool { return !modelcheck.Done("a") || !b.seen })
+	scenariotest.Verify(t, fresh, (*box).publish, "Seen", func(b *box) bool { return !go2tla.Done("a") || b.seen })
+	scenariotest.Breaks(t, fresh, (*box).publish, "NotSeen", func(b *box) bool { return !go2tla.Done("a") || !b.seen })
 }
 
 // A method value on a nil pointer to an atomic stops the program where it
@@ -65,13 +65,13 @@ func TestAnAtomicPointersMethodsPassedAsFuncsRun(t *testing.T) {
 func TestAnAtomicsMethodValueOnANilPointerStopsTheProgram(t *testing.T) {
 	scenariotest.PanicContaining(t, scenariotest.One(fresh, (*box).storeNil, "Any", func(b *box) bool { return true }), "",
 		"panic: runtime error: invalid memory address or nil pointer dereference")
-	scenariotest.Verify(t, fresh, (*box).storeThrough, "Seen", func(b *box) bool { return !modelcheck.Done("a") || b.seen })
+	scenariotest.Verify(t, fresh, (*box).storeThrough, "Seen", func(b *box) bool { return !go2tla.Done("a") || b.seen })
 }
 
 // A direct call inside parentheses keeps no method value, so the atomic
 // stays in its object's record, where a contract reads it.
 func TestAParenthesizedDirectCallKeepsTheFieldInItsRecord(t *testing.T) {
-	check := modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"a": (*box).bumpDirect}}
+	check := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"a": (*box).bumpDirect}}
 	contract := scenariotest.Contract(t, "Direct", "EXTENDS GoData, Integers\nBumped == GoDone(\"a\") => goHeap[goRoot][\"direct\"] = 1\n", "INVARIANT Bumped")
 	check.Verify(t, contract)
 }

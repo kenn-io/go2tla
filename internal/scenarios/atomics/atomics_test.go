@@ -10,21 +10,21 @@ import (
 )
 
 func twoAdded(c *counter) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || c.n.Load() == 2
+	return !go2tla.Done("a") || !go2tla.Done("b") || c.n.Load() == 2
 }
 
 func threeAdded(c *counter) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || c.n.Load() == 3
+	return !go2tla.Done("a") || !go2tla.Done("b") || c.n.Load() == 3
 }
 
 func twoPlain(c *counter) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || c.plain == 2
+	return !go2tla.Done("a") || !go2tla.Done("b") || c.plain == 2
 }
 
 func oneWinner(c *counter) bool { return c.winners <= 1 }
 
-func check(a, b func(*counter), name string, rule func(*counter) bool) modelcheck.Scenario[*counter] {
-	return modelcheck.Scenario[*counter]{Setup: fresh, Actors: map[string]func(*counter){"a": a, "b": b}, Rules: map[string]func(*counter) bool{name: rule}}
+func check(a, b func(*counter), name string, rule func(*counter) bool) go2tla.Scenario[*counter] {
+	return go2tla.Scenario[*counter]{Setup: fresh, Actors: map[string]func(*counter){"a": a, "b": b}, Rules: map[string]func(*counter) bool{name: rule}}
 }
 
 // An atomic operation is one step: two adds lose nothing, and a load and
@@ -62,8 +62,8 @@ func TestAddAndSwapGiveWhatGoGives(t *testing.T) {
 	check((*counter).results, (*counter).idle, "Wrong", wrong).ExpectViolation(t, "", "Wrong")
 }
 
-func kept(c *counter) bool  { return !modelcheck.Done("a") || c.got == 58 }
-func wrong(c *counter) bool { return !modelcheck.Done("a") || c.got == 57 }
+func kept(c *counter) bool  { return !go2tla.Done("a") || c.got == 58 }
+func wrong(c *counter) bool { return !go2tla.Done("a") || c.got == 57 }
 
 // A copy of a typed atomic, and an operation the check does not read, are
 // refused.
@@ -77,7 +77,7 @@ func TestWhatTheCheckDoesNotReadOfAnAtomicIsRefused(t *testing.T) {
 func TestACopyOfAnAtomicIsRefused(t *testing.T) {
 	for _, actor := range []string{"copyIt", "copyThroughPointer"} {
 		t.Run(actor, func(t *testing.T) {
-			check := modelcheck.SourceScenario{File: "testdata/copy/copy.go", Setup: "fresh", Actors: map[string]string{"A": actor}}
+			check := go2tla.SourceScenario{File: "testdata/copy/copy.go", Setup: "fresh", Actors: map[string]string{"A": actor}}
 			scenariotest.Refused(t, check, "copies a atomic.Int64, which Go says not to copy")
 		})
 	}
@@ -102,8 +102,8 @@ func TestEveryWidthGivesWhatGoGives(t *testing.T) {
 	scenariotest.Breaks(t, freshWidths, (*widths).every, "Wrong", wrongEvery)
 }
 
-func keptEvery(w *widths) bool  { return !modelcheck.Done("a") || w.got == -2543 }
-func wrongEvery(w *widths) bool { return !modelcheck.Done("a") || w.got == -2544 }
+func keptEvery(w *widths) bool  { return !go2tla.Done("a") || w.got == -2543 }
+func wrongEvery(w *widths) bool { return !go2tla.Done("a") || w.got == -2544 }
 
 // A sum that leaves what the model holds ends the check unfinished, as any
 // integer that does, and is never a wrong value.
@@ -119,7 +119,7 @@ func TestAnAtomicStoredInSetupHoldsItsValue(t *testing.T) {
 	scenariotest.Breaks(t, freshWidths, (*widths).addOne, "Six", six)
 }
 
-func six(w *widths) bool { return !modelcheck.Done("a") || w.n.Load() == 6 }
+func six(w *widths) bool { return !go2tla.Done("a") || w.n.Load() == 6 }
 
 // A deferred atomic call runs when its function returns.
 func TestADeferredAtomicCallRunsOnReturn(t *testing.T) {
@@ -128,28 +128,28 @@ func TestADeferredAtomicCallRunsOnReturn(t *testing.T) {
 }
 
 func allOut(w *widths) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || w.n.Load() == 0
+	return !go2tla.Done("a") || !go2tla.Done("b") || w.n.Load() == 0
 }
 
 // A pointer to an atomic.Pointer is a cell that holds the pointer it
 // stores. A copy of an atomic into a slice is refused.
 func TestAPointerToAnAtomicPointerIsACell(t *testing.T) {
-	run := func(other func(*pointers)) modelcheck.Scenario[*pointers] {
-		return modelcheck.Scenario[*pointers]{Setup: freshPointers, Actors: map[string]func(*pointers){"a": (*pointers).add, "b": other}, Rules: map[string]func(*pointers) bool{"Stored": stored}}
+	run := func(other func(*pointers)) go2tla.Scenario[*pointers] {
+		return go2tla.Scenario[*pointers]{Setup: freshPointers, Actors: map[string]func(*pointers){"a": (*pointers).add, "b": other}, Rules: map[string]func(*pointers) bool{"Stored": stored}}
 	}
 	run((*pointers).idle).Verify(t, "")
 	run((*pointers).clear).ExpectViolation(t, "", "Stored")
-	slice := modelcheck.SourceScenario{File: "testdata/copy/copy.go", Setup: "fresh", Actors: map[string]string{"A": "copyIntoSlice"}}
+	slice := go2tla.SourceScenario{File: "testdata/copy/copy.go", Setup: "fresh", Actors: map[string]string{"A": "copyIntoSlice"}}
 	scenariotest.Refused(t, slice, "which Go says not to copy")
 }
 
 // stored holds once a has stored a counter and b has run.
 func stored(p *pointers) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || p.p.Load() != nil
+	return !go2tla.Done("a") || !go2tla.Done("b") || p.p.Load() != nil
 }
 
 func notThree(c *counter) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || c.n.Load() != 3
+	return !go2tla.Done("a") || !go2tla.Done("b") || c.n.Load() != 3
 }
 
 // A deferred atomic function on a field runs on return too.
@@ -159,19 +159,19 @@ func TestADeferredAtomicFunctionRunsOnReturn(t *testing.T) {
 }
 
 func plainOut(w *widths) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || w.pl == 0
+	return !go2tla.Done("a") || !go2tla.Done("b") || w.pl == 0
 }
 
-func onRegistry(setup func() *registry, a, b func(*registry), name string, rule func(*registry) bool) modelcheck.Scenario[*registry] {
+func onRegistry(setup func() *registry, a, b func(*registry), name string, rule func(*registry) bool) go2tla.Scenario[*registry] {
 	actors := map[string]func(*registry){"a": a}
 	if b != nil {
 		actors["b"] = b
 	}
-	return modelcheck.Scenario[*registry]{Setup: setup, Actors: actors, Rules: map[string]func(*registry) bool{name: rule}}
+	return go2tla.Scenario[*registry]{Setup: setup, Actors: actors, Rules: map[string]func(*registry) bool{name: rule}}
 }
 
 func onePublished(r *registry) bool { return r.published <= 1 }
-func done(r *registry) bool         { return !modelcheck.Done("a") || r.ok }
+func done(r *registry) bool         { return !go2tla.Done("a") || r.ok }
 
 // An atomic.Pointer compares and swaps in one step, so one caller
 // publishes. A load and a store in two steps let both.
@@ -204,7 +204,7 @@ func TestAnAtomicPointerGivesWhatWasStored(t *testing.T) {
 	}
 }
 
-func ownsA(o *owners) bool { return !modelcheck.Done("a") || o.ok }
+func ownsA(o *owners) bool { return !go2tla.Done("a") || o.ok }
 
 // An atomic.Pointer to a map stores and loads a pointer cell that holds
 // the map, so a map published whole is read back through it.
@@ -213,7 +213,7 @@ func TestAnAtomicPointerToAMap(t *testing.T) {
 	scenariotest.Breaks(t, freshOwners, (*owners).publishB, "OwnsA", ownsA)
 }
 
-func patternsCheck(run func(*patterns)) modelcheck.Scenario[*patterns] {
+func patternsCheck(run func(*patterns)) go2tla.Scenario[*patterns] {
 	return scenariotest.One(freshPatterns, run, "Any", anyPatterns)
 }
 
@@ -256,8 +256,8 @@ func TestPointersTheCheckCannotTellApartAreNotCompared(t *testing.T) {
 	if p.ok || !c.ok {
 		t.Fatal("Go does not tell the two patterns apart, or the one from itself")
 	}
-	differ := func(run func(*patterns)) modelcheck.Scenario[*patterns] {
-		return scenariotest.One(freshPatterns, run, "Differ", func(p *patterns) bool { return !modelcheck.Done("a") || !p.ok })
+	differ := func(run func(*patterns)) go2tla.Scenario[*patterns] {
+		return scenariotest.One(freshPatterns, run, "Differ", func(p *patterns) bool { return !go2tla.Done("a") || !p.ok })
 	}
 	differ((*patterns).samePattern).Verify(t, "")
 	differ((*patterns).samePatternControl).ExpectViolation(t, "", "Differ")
@@ -272,14 +272,14 @@ func TestPointersTheCheckCannotTellApartAreNotCompared(t *testing.T) {
 }
 
 func samePatterns(p *patterns) bool  { return p.first == p.first }
-func storedPattern(p *patterns) bool { return !modelcheck.Done("a") || p.ok }
+func storedPattern(p *patterns) bool { return !go2tla.Done("a") || p.ok }
 
-func onDesk(a, b func(*desk), name string, rule func(*desk) bool) modelcheck.Scenario[*desk] {
-	return modelcheck.Scenario[*desk]{Setup: freshDesk, Actors: map[string]func(*desk){"a": a, "b": b}, Rules: map[string]func(*desk) bool{name: rule}}
+func onDesk(a, b func(*desk), name string, rule func(*desk) bool) go2tla.Scenario[*desk] {
+	return go2tla.Scenario[*desk]{Setup: freshDesk, Actors: map[string]func(*desk){"a": a, "b": b}, Rules: map[string]func(*desk) bool{name: rule}}
 }
 
 func oneOnDesk(d *desk) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || d.winners == 1
+	return !go2tla.Done("a") || !go2tla.Done("b") || d.winners == 1
 }
 
 // A pointer to an atomic, made by new or &atomic.Int64{}, is shared by
@@ -324,13 +324,13 @@ func TestAnAtomicThroughAPointerInARuleAndALiteral(t *testing.T) {
 }
 
 func countedTwo(d *desk) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || d.counted.Load() == 2
+	return !go2tla.Done("a") || !go2tla.Done("b") || d.counted.Load() == 2
 }
 
 func countedOne(d *desk) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || d.counted.Load() == 1
+	return !go2tla.Done("a") || !go2tla.Done("b") || d.counted.Load() == 1
 }
 
 func noneOnDesk(d *desk) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || d.winners == 0
+	return !go2tla.Done("a") || !go2tla.Done("b") || d.winners == 0
 }

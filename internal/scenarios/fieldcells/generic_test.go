@@ -9,7 +9,7 @@ import (
 
 func TestAKeptFieldAddressOfAGenericType(t *testing.T) {
 	fresh := func() *generic { return &generic{} }
-	closed := func(g *generic) bool { return !modelcheck.Done("a") || g.ok }
+	closed := func(g *generic) bool { return !go2tla.Done("a") || g.ok }
 	if !scenariotest.Run(t, fresh, (*generic).chains).ok || scenariotest.Run(t, fresh, (*generic).loose).ok {
 		t.Fatal("Go does not close the chains it keeps whole, or closes a loose one")
 	}

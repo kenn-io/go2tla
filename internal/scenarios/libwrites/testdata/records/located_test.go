@@ -40,8 +40,8 @@ func (b bent) ScalarMult(x, y *big.Int, k []byte) (*big.Int, *big.Int) {
 func (b bent) ScalarBaseMult(k []byte) (*big.Int, *big.Int)     { return big.NewInt(1), big.NewInt(1) }
 func (b bent) Add(x1, y1, x2, y2 *big.Int) (*big.Int, *big.Int) { return big.NewInt(1), big.NewInt(1) }
 
-func sameOn(s *shelf) bool    { return !modelcheck.Done("a") || s.same }
-func changedOn(s *shelf) bool { return !modelcheck.Done("a") || !s.same }
+func sameOn(s *shelf) bool    { return !go2tla.Done("a") || s.same }
+func changedOn(s *shelf) bool { return !go2tla.Done("a") || !s.same }
 
 // A library writes a value as a whole, or behind the slice Go makes for a
 // variadic parameter. The code reads a part of the value.

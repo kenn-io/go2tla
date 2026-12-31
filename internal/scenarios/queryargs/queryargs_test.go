@@ -9,7 +9,7 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func ends(s *store) bool     { return !modelcheck.Done("a") || s.done }
+func ends(s *store) bool     { return !go2tla.Done("a") || s.done }
 func succeeds(s *store) bool { return !s.failed }
 
 // A query reads where each any it is given holds an identifier, a string,

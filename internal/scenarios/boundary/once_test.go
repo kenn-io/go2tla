@@ -48,10 +48,10 @@ func TestExclusiveOnce(t *testing.T) {
 			if g.first != 1 || g.n != 1 {
 				t.Fatalf("Go counted %d then %d", g.first, g.n)
 			}
-			s := scenariotest.One(newGuard, run, "Once", func(g *guard) bool { return !modelcheck.Done("a") || g.n == 1 && g.first == 1 })
+			s := scenariotest.One(newGuard, run, "Once", func(g *guard) bool { return !go2tla.Done("a") || g.n == 1 && g.first == 1 })
 			s.FollowLibrarySource = true
 			s.Verify(t, "")
-			s.Rules["Once"] = func(g *guard) bool { return !modelcheck.Done("a") || g.n == 2 }
+			s.Rules["Once"] = func(g *guard) bool { return !go2tla.Done("a") || g.n == 2 }
 			s.ExpectViolation(t, "", "Once")
 		})
 	}

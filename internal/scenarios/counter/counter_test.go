@@ -25,7 +25,7 @@ func TestAssignmentChangesTheField(t *testing.T) {
 }
 
 // both runs one function as two callers.
-func both(run func(*counter)) modelcheck.Scenario[*counter] {
+func both(run func(*counter)) go2tla.Scenario[*counter] {
 	return scenariotest.TwoActors(fresh, run, run)
 }
 
@@ -64,8 +64,8 @@ func told(when string) string {
 		"Told == " + when + " => ((Count = 0) = Free)\n"
 }
 
-func alone(run func(*counter)) modelcheck.Scenario[*counter] {
-	return modelcheck.Scenario[*counter]{Setup: fresh, Actors: map[string]func(*counter){"Only": run}}
+func alone(run func(*counter)) go2tla.Scenario[*counter] {
+	return go2tla.Scenario[*counter]{Setup: fresh, Actors: map[string]func(*counter){"Only": run}}
 }
 
 // TryLock returns whether it took the lock, and a caller that did not get it
@@ -121,7 +121,7 @@ func TestTryLockMayFailOnAFreeMutex(t *testing.T) {
 // model: the run ends there with Go's message.
 func TestUnlockOfAnUnlockedMutexStopsTheProgram(t *testing.T) {
 	contract := counted(t, "0")
-	failure := scenariotest.Panic(t, modelcheck.Scenario[*counter]{
+	failure := scenariotest.Panic(t, go2tla.Scenario[*counter]{
 		Setup:  fresh,
 		Actors: map[string]func(*counter){"First": (*counter).unlockTwice},
 	}, contract)

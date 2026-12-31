@@ -11,7 +11,7 @@ import (
 
 // giving says which objects a call the policy stands in for gives. A result
 // or a decoder's target may stay nil, and then Go makes no object, so a rule
-// over modelcheck.All must not see one. The model therefore chooses first and
+// over go2tla.All must not see one. The model therefore chooses first and
 // makes the object only where the choice says so.
 type giving struct {
 	// chosen is the condition under which the call gives the object being

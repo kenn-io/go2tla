@@ -382,7 +382,7 @@ func TestRewriteUsesTheFileOnDisk(t *testing.T) {
 // overlaid rewrites one file with the sites and returns the overlay.
 func overlaid(t *testing.T, sites []Site) string {
 	t.Helper()
-	files, err := Rewrite(sites, "modelcheckprobe", "go.kenn.io/go2tla/probe")
+	files, err := Rewrite(sites, "go2tlaprobe", "go.kenn.io/go2tla/probe")
 	if err != nil {
 		t.Fatal(err)
 	}

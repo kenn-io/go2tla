@@ -1,4 +1,4 @@
-// Command modelcheck helps write a check for code that already exists. It
+// Command go2tla helps write a check for code that already exists. It
 // finds functions worth checking, lists the calls and conditions a function
 // offers to bind, and writes a starter test, contract and config beside it.
 // The check itself runs in go test.
@@ -23,25 +23,25 @@ import (
 	"go.kenn.io/go2tla"
 )
 
-const usage = `modelcheck helps write a check for Go code that already exists.
+const usage = `go2tla helps write a check for Go code that already exists.
 
-  modelcheck scan [DIR|FILE]         list functions that take a lock or use a sync type and can be modeled
-  modelcheck inspect FILE [FUNCTION] list the calls, assignments, conditions, channel operations,
-                                     go statements and sync types a function offers to bind
-  modelcheck init FILE FUNCTION...   write a starter test, contract and config beside FILE;
-                                     several functions race each other, one caller each
-  modelcheck doctor                  check that the Everystate checker is installed
+  go2tla scan [DIR|FILE]         list functions that take a lock or use a sync type and can be modeled
+  go2tla inspect FILE [FUNCTION] list the calls, assignments, conditions, channel operations,
+                                 go statements and sync types a function offers to bind
+  go2tla init FILE FUNCTION...   write a starter test, contract and config beside FILE;
+                                 several functions race each other, one caller each
+  go2tla doctor                  check that the Everystate checker is installed
 
 FUNCTION is a function name, or Type.method when several types share the name.
 inspect and init take -follow CALL=FUNCTION, any number of times, to step through
 the function a call runs: -follow r.reserve=Resolver.reserve.
-Run "modelcheck COMMAND -h" for a command's flags.
+Run "go2tla COMMAND -h" for a command's flags.
 `
 
 func main() {
 	// Asking a command for its flags with -h is not a failure.
 	if err := run(context.Background(), os.Args[1:], os.Stdout); err != nil && !errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(os.Stderr, "modelcheck:", err)
+		fmt.Fprintln(os.Stderr, "go2tla:", err)
 		os.Exit(1)
 	}
 }
@@ -50,7 +50,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 0 {
 		return errors.New("missing command\n\n" + usage)
 	}
-	flags := flag.NewFlagSet("modelcheck "+args[0], flag.ContinueOnError)
+	flags := flag.NewFlagSet("go2tla "+args[0], flag.ContinueOnError)
 	flags.SetOutput(out)
 	switch args[0] {
 	case "scan":
@@ -70,7 +70,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 		if flags.NArg() < 1 || flags.NArg() > 2 || len(follow) > 0 && flags.NArg() != 2 {
-			return errors.New("usage: modelcheck inspect [-follow CALL=FUNCTION] FILE [FUNCTION]")
+			return errors.New("usage: go2tla inspect [-follow CALL=FUNCTION] FILE [FUNCTION]")
 		}
 		return inspect(out, flags.Arg(0), flags.Arg(1), follow)
 	case "init":
@@ -82,7 +82,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 		if flags.NArg() < 2 {
-			return errors.New("usage: modelcheck init [-contract NAME] [-actors A,B] [-follow CALL=FUNCTION] FILE FUNCTION [FUNCTION...]")
+			return errors.New("usage: go2tla init [-contract NAME] [-actors A,B] [-follow CALL=FUNCTION] FILE FUNCTION [FUNCTION...]")
 		}
 		var names []string
 		for name := range strings.SplitSeq(*actors, ",") {
@@ -96,7 +96,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 		if flags.NArg() != 0 {
-			return errors.New("usage: modelcheck doctor")
+			return errors.New("usage: go2tla doctor")
 		}
 		return doctor(ctx, out)
 	case "help", "-h", "-help", "--help":
@@ -166,7 +166,7 @@ func goFiles(ctx context.Context, dir string) ([]string, error) {
 // locks returns the receivers a function locks, such as "s.mu" for
 // s.mu.Lock(). Functions that take a lock are where callers that run at the
 // same time meet, so they are the first candidates for a check.
-func locks(o modelcheck.Outline) []string {
+func locks(o go2tla.Outline) []string {
 	var held []string
 	for _, c := range o.Calls {
 		for _, method := range []string{".Lock", ".RLock", ".TryLock"} {
@@ -182,7 +182,7 @@ func locks(o modelcheck.Outline) []string {
 // takes, by method name, and the sync types it uses, by the Go types. With
 // types, each lock is shown as the sync type it is, or as not one: a lock of
 // the code's own is still a lock. It is empty for a function with neither.
-func meets(o modelcheck.Outline) string {
+func meets(o go2tla.Outline) string {
 	recognized, unmodeled := map[string]string{}, map[string]string{}
 	for _, site := range o.Sync {
 		if site.Kind != "" {
@@ -233,12 +233,12 @@ func scan(ctx context.Context, out io.Writer, dir string, all bool) error {
 		root, patterns = filepath.Dir(dir), []string{"."}
 	}
 	// SyncHazards loads the types InspectFile reads below, in the one run.
-	found, typesErr := modelcheck.SyncHazards(root, patterns...)
+	found, typesErr := go2tla.SyncHazards(root, patterns...)
 	ready, blocked, untyped, read := 0, 0, 0, 0
 	missing := ""
 	reasons := map[string]int{}
 	for _, file := range files {
-		outlines, err := modelcheck.InspectFile(file)
+		outlines, err := go2tla.InspectFile(file)
 		if err != nil || len(outlines) == 0 {
 			continue // not this tool's job to report a file that does not parse
 		}
@@ -293,14 +293,14 @@ func scan(ctx context.Context, out io.Writer, dir string, all bool) error {
 	if typesErr == nil {
 		hazards(out, found)
 	}
-	fmt.Fprintln(out, "Next: modelcheck inspect FILE FUNCTION")
+	fmt.Fprintln(out, "Next: go2tla inspect FILE FUNCTION")
 	return nil
 }
 
 // hazards prints the sync values in a shape the check cannot follow, with a
 // count by kind. They are likely bugs of their own, so scan lists them for
 // the whole tree, not only for the functions that take a lock.
-func hazards(out io.Writer, found []modelcheck.SyncHazard) {
+func hazards(out io.Writer, found []go2tla.SyncHazard) {
 	if len(found) == 0 {
 		return
 	}
@@ -327,7 +327,7 @@ func hazards(out io.Writer, found []modelcheck.SyncHazard) {
 
 func inspect(out io.Writer, file, function string, follow map[string]string) error {
 	if function == "" {
-		outlines, err := modelcheck.InspectFile(file)
+		outlines, err := go2tla.InspectFile(file)
 		if err != nil {
 			return err
 		}
@@ -347,16 +347,16 @@ func inspect(out io.Writer, file, function string, follow map[string]string) err
 		}
 		return nil
 	}
-	var outlines []modelcheck.Outline
+	var outlines []go2tla.Outline
 	if len(follow) == 0 {
-		o, err := modelcheck.Inspect(file, function)
+		o, err := go2tla.Inspect(file, function)
 		if err != nil {
 			return err
 		}
-		outlines = []modelcheck.Outline{o}
+		outlines = []go2tla.Outline{o}
 	} else {
 		var err error
-		outlines, err = modelcheck.InspectModel(modelcheck.Model{File: file, Function: function, Actors: []string{"Caller"}, Follow: follow})
+		outlines, err = go2tla.InspectModel(go2tla.Model{File: file, Function: function, Actors: []string{"Caller"}, Follow: follow})
 		if err != nil {
 			return err
 		}
@@ -373,7 +373,7 @@ func inspect(out io.Writer, file, function string, follow map[string]string) err
 // describe prints what a function offers a model, then the same for the body
 // of each function literal a go statement in it starts. A function a
 // followed call runs says which call runs it.
-func describe(out io.Writer, file string, o modelcheck.Outline, follow map[string]string) {
+func describe(out io.Writer, file string, o go2tla.Outline, follow map[string]string) {
 	if o.Call != "" {
 		fmt.Fprintf(out, "%s  %s:%d  run by %s at %s:%d\n", o.Function, o.Pos.Filename, o.Pos.Line, o.Call, filepath.Base(o.From.Filename), o.From.Line)
 		fmt.Fprintf(out, "Its keys are spelled as the caller spells what it passes. Write %q to bind a key in this function only.\n", o.Function+": KEY")
@@ -409,7 +409,7 @@ func describe(out io.Writer, file string, o modelcheck.Outline, follow map[strin
 				fmt.Fprintf(out, "  %-40q line %d  %s has no built-in meaning: %s\n", site.Key, site.Pos.Line, site.Type, site.Unmodeled)
 				continue
 			}
-			entry := "{Kind: modelcheck." + string(site.Kind)
+			entry := "{Kind: go2tla." + string(site.Kind)
 			fmt.Fprintf(out, "  %-40s line %d  %s, declared as %s\n", fmt.Sprintf("%q: %s}", site.Key, entry), site.Pos.Line, site.Type, site.Object)
 		}
 		if o.Untyped != "" {
@@ -492,7 +492,7 @@ func describe(out io.Writer, file string, o modelcheck.Outline, follow map[strin
 	}
 }
 
-func channelNote(c modelcheck.ChannelSite) string {
+func channelNote(c go2tla.ChannelSite) string {
 	var notes []string
 	if c.Uses > 1 {
 		notes = append(notes, fmt.Sprintf("%d uses", c.Uses))
@@ -522,7 +522,7 @@ func parenthesized(notes []string) string {
 	return "  (" + strings.Join(notes, "; ") + ")"
 }
 
-func callNote(c modelcheck.CallSite) string {
+func callNote(c go2tla.CallSite) string {
 	var notes []string
 	if c.Uses > 1 {
 		notes = append(notes, fmt.Sprintf("%d uses", c.Uses))
@@ -548,7 +548,7 @@ func doctor(ctx context.Context, out io.Writer) error {
 	}
 	path, err := exec.LookPath(bin)
 	if err != nil {
-		return fmt.Errorf("%w: add `\"github:mattzcarey/everystate\" = %q` under [tools] in mise.toml and run `mise install`, or set EVERYSTATE_BIN", err, modelcheck.Version)
+		return fmt.Errorf("%w: add `\"github:mattzcarey/everystate\" = %q` under [tools] in mise.toml and run `mise install`, or set EVERYSTATE_BIN", err, go2tla.Version)
 	}
 	// The help text starts with "everystate VERSION". Read standard output
 	// alone: a version manager's shim may print warnings on standard error.
@@ -559,8 +559,8 @@ func doctor(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("%s -help did not report a version (%v): %s", path, err, bytes.TrimSpace(first))
 	}
 	fmt.Fprintf(out, "everystate %s at %s\n", fields[1], path)
-	if fields[1] != modelcheck.Version {
-		return fmt.Errorf("this version of go2tla is tested against everystate %s", modelcheck.Version)
+	if fields[1] != go2tla.Version {
+		return fmt.Errorf("this version of go2tla is tested against everystate %s", go2tla.Version)
 	}
 	return nil
 }

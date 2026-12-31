@@ -7,10 +7,10 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func stored(b *box) bool  { return !modelcheck.Done("a") || b.n == 177 }
-func shared(b *box) bool  { return !modelcheck.Done("a") || b.n == 95 && b.m == 23 }
-func same(b *box) bool    { return !modelcheck.Done("a") || b.same }
-func pointed(b *box) bool { return !modelcheck.Done("a") || b.n == 4 }
+func stored(b *box) bool  { return !go2tla.Done("a") || b.n == 177 }
+func shared(b *box) bool  { return !go2tla.Done("a") || b.n == 95 && b.m == 23 }
+func same(b *box) bool    { return !go2tla.Done("a") || b.same }
+func pointed(b *box) bool { return !go2tla.Done("a") || b.n == 4 }
 
 // Each rule holds where Go ends as the fixture says, and fails on a control
 // that Go ends otherwise.
@@ -25,9 +25,9 @@ func TestAnArrayReadsAsGo(t *testing.T) {
 	})
 }
 
-func sampled(b *box) bool { return !modelcheck.Done("a") || b.n == 0 || b.n == 1 }
-func stayed(b *box) bool  { return !modelcheck.Done("a") || b.n == 0 }
-func both(b *box) bool    { return !modelcheck.Done("a") || !modelcheck.Done("b") || b.n == 2 }
+func sampled(b *box) bool { return !go2tla.Done("a") || b.n == 0 || b.n == 1 }
+func stayed(b *box) bool  { return !go2tla.Done("a") || b.n == 0 }
+func both(b *box) bool    { return !go2tla.Done("a") || !go2tla.Done("b") || b.n == 2 }
 
 // A call that fills a slice of a local array writes into the array, as
 // io.ReadFull and binary.BigEndian.PutUint32 do: the byte read is one the
@@ -39,9 +39,9 @@ func TestAFillThroughASliceReachesTheArray(t *testing.T) {
 	scenariotest.Breaks(t, fresh, (*box).encoded, "Stayed", stayed)
 }
 
-func zeroed(b *box) bool     { return !modelcheck.Done("a") || b.same == (b.n == 0) }
-func alwaysZero(b *box) bool { return !modelcheck.Done("a") || b.same }
-func neverZero(b *box) bool  { return !modelcheck.Done("a") || !b.same }
+func zeroed(b *box) bool     { return !go2tla.Done("a") || b.same == (b.n == 0) }
+func alwaysZero(b *box) bool { return !go2tla.Done("a") || b.same }
+func neverZero(b *box) bool  { return !go2tla.Done("a") || !b.same }
 
 // An array a call of another package gives is its zero value, or one whose
 // first element is another, and == tells them apart.
@@ -51,7 +51,7 @@ func TestAMadeUpArray(t *testing.T) {
 	scenariotest.Breaks(t, fresh, (*box).hashed, "NeverZero", neverZero)
 }
 
-func copied(b *box) bool { return !modelcheck.Done("a") || b.n == 6 }
+func copied(b *box) bool { return !go2tla.Done("a") || b.n == 6 }
 
 // Calls of another package that read a slice of a field's array take a
 // copy of it, and their results are made up: bytes.Compare may give any
@@ -65,7 +65,7 @@ func TestACopyGivenToACallThatReads(t *testing.T) {
 	scenariotest.Verify(t, fresh, (*box).ordered, "Copied", copied)
 	scenariotest.Breaks(t, fresh, (*box).compared, "Copied", copied)
 	scenariotest.Breaks(t, fresh, (*box).ordered, "Same", same)
-	scenariotest.Breaks(t, fresh, (*box).ordered, "NotSame", func(b *box) bool { return !modelcheck.Done("a") || !b.same })
+	scenariotest.Breaks(t, fresh, (*box).ordered, "NotSame", func(b *box) bool { return !go2tla.Done("a") || !b.same })
 }
 
 // An element of an array in a field is one place the lock guards: two
@@ -118,4 +118,4 @@ func TestAnArrayOfAGenericInstance(t *testing.T) {
 
 func newSameBox() *box { return &box{} }
 
-func sameBox(b *box) bool { return !modelcheck.Done("a") || b.same }
+func sameBox(b *box) bool { return !go2tla.Done("a") || b.same }

@@ -10,7 +10,7 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func stores42(b *box) bool { return !modelcheck.Done("a") || b.out == 42 }
+func stores42(b *box) bool { return !go2tla.Done("a") || b.out == 42 }
 
 func checkStored(t *testing.T, run, control func(*box)) {
 	t.Helper()
@@ -51,10 +51,10 @@ func TestAnInitializerMakesAnObject(t *testing.T) {
 // An initializer may call outside the package: what it gives is made up
 // as any outside result is, so both names are taken.
 func TestAnInitializerMayCallOutside(t *testing.T) {
-	either := func(b *box) bool { return !modelcheck.Done("a") || b.out == 1 || b.out == 2 }
+	either := func(b *box) bool { return !go2tla.Done("a") || b.out == 1 || b.out == 2 }
 	scenariotest.Verify(t, fresh, (*box).readHost, "Either", either)
-	scenariotest.Breaks(t, fresh, (*box).readHost, "Named", func(b *box) bool { return !modelcheck.Done("a") || b.out == 2 })
-	scenariotest.Breaks(t, fresh, (*box).readHost, "Unnamed", func(b *box) bool { return !modelcheck.Done("a") || b.out == 1 })
+	scenariotest.Breaks(t, fresh, (*box).readHost, "Named", func(b *box) bool { return !go2tla.Done("a") || b.out == 2 })
+	scenariotest.Breaks(t, fresh, (*box).readHost, "Unnamed", func(b *box) bool { return !go2tla.Done("a") || b.out == 1 })
 }
 
 // An initializer the check cannot read refuses only a scenario that
@@ -194,7 +194,7 @@ func TestATestInitializerIsNotThePackages(t *testing.T) {
 func TestInitializationRunsInFileOrder(t *testing.T) {
 	path := scenariotest.Contract(t, "Order",
 		"EXTENDS GoData\nStored == GoDone(\"a\") => goHeap[goRoot][\"out\"] = 42\n", "INVARIANT Stored")
-	check := modelcheck.SourceScenario{Setup: "fresh"}
+	check := go2tla.SourceScenario{Setup: "fresh"}
 	for _, file := range []string{"order_a.go", "order_z.go"} {
 		abs, err := filepath.Abs(file)
 		if err != nil {
@@ -257,7 +257,7 @@ func TestInitAndCallerBothCallTheFunctionVariable(t *testing.T) {
 		t.Fatalf("Go gives %d, want 42", b.out)
 	}
 	scenariotest.Verify(t, fresh, (*box).advanceAgain, "Stored", stores42)
-	onlyOnce := func(b *box) bool { return !modelcheck.Done("a") || b.out == 40 }
+	onlyOnce := func(b *box) bool { return !go2tla.Done("a") || b.out == 40 }
 	scenariotest.Breaks(t, fresh, (*box).advanceAgain, "OnlyOnce", onlyOnce)
 }
 
@@ -268,7 +268,7 @@ func TestInitChangesWhatAnErrorPointsTo(t *testing.T) {
 		t.Fatalf("Go gives %d", b.out)
 	}
 	scenariotest.Verify(t, fresh, (*box).readProblem, "Stored", stores42)
-	unchanged := func(b *box) bool { return !modelcheck.Done("a") || b.out == 40 }
+	unchanged := func(b *box) bool { return !go2tla.Done("a") || b.out == 40 }
 	scenariotest.Breaks(t, fresh, (*box).readProblem, "Unchanged", unchanged)
 }
 
@@ -280,7 +280,7 @@ func TestInitOnlyReadsASentinel(t *testing.T) {
 	}
 	check := scenariotest.One(fresh, (*box).readClosed, "Stored", stores42)
 	check.Verify(t, "")
-	empty := func(b *box) bool { return !modelcheck.Done("a") || b.out == 0 }
+	empty := func(b *box) bool { return !go2tla.Done("a") || b.out == 0 }
 	scenariotest.Breaks(t, fresh, (*box).readClosed, "Empty", empty)
 }
 

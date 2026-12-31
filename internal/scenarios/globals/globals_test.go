@@ -69,17 +69,17 @@ func TestAMapTableIsReadAsWritten(t *testing.T) {
 	if b.n != 5 {
 		t.Fatalf("Go gives %d", b.n)
 	}
-	scenariotest.Verify(t, fresh, (*box).lookupStatus, "Valid", func(b *box) bool { return !modelcheck.Done("a") || b.done })
-	scenariotest.Breaks(t, fresh, (*box).lookupStatus, "Invalid", func(b *box) bool { return !modelcheck.Done("a") || !b.done })
-	scenariotest.Verify(t, fresh, (*box).sumWeights, "Five", func(b *box) bool { return !modelcheck.Done("a") || b.n == 5 })
-	scenariotest.Breaks(t, fresh, (*box).sumWeights, "Three", func(b *box) bool { return !modelcheck.Done("a") || b.n == 3 })
+	scenariotest.Verify(t, fresh, (*box).lookupStatus, "Valid", func(b *box) bool { return !go2tla.Done("a") || b.done })
+	scenariotest.Breaks(t, fresh, (*box).lookupStatus, "Invalid", func(b *box) bool { return !go2tla.Done("a") || !b.done })
+	scenariotest.Verify(t, fresh, (*box).sumWeights, "Five", func(b *box) bool { return !go2tla.Done("a") || b.n == 5 })
+	scenariotest.Breaks(t, fresh, (*box).sumWeights, "Three", func(b *box) bool { return !go2tla.Done("a") || b.n == 3 })
 	// A map passed to a function of the package that only looks it up.
-	scenariotest.Verify(t, fresh, (*box).viaHelper, "Three", func(b *box) bool { return !modelcheck.Done("a") || b.n == 3 })
-	scenariotest.Breaks(t, fresh, (*box).viaHelper, "One", func(b *box) bool { return !modelcheck.Done("a") || b.n == 1 })
+	scenariotest.Verify(t, fresh, (*box).viaHelper, "Three", func(b *box) bool { return !go2tla.Done("a") || b.n == 3 })
+	scenariotest.Breaks(t, fresh, (*box).viaHelper, "One", func(b *box) bool { return !go2tla.Done("a") || b.n == 1 })
 	// A map the package changes is shared state that starts as written:
 	// its entry is 1 before setIn and 2 after.
-	scenariotest.Verify(t, fresh, (*box).viaSetterSum, "Twelve", func(b *box) bool { return !modelcheck.Done("a") || b.n == 12 })
-	scenariotest.Breaks(t, fresh, (*box).viaSetterSum, "Two", func(b *box) bool { return !modelcheck.Done("a") || b.n == 2 })
+	scenariotest.Verify(t, fresh, (*box).viaSetterSum, "Twelve", func(b *box) bool { return !go2tla.Done("a") || b.n == 12 })
+	scenariotest.Breaks(t, fresh, (*box).viaSetterSum, "Two", func(b *box) bool { return !go2tla.Done("a") || b.n == 2 })
 	scenariotest.Refused(t, scenariotest.One(fresh, (*box).readNestedMap, "Any", always),
 		"nestedMap is a package variable whose value at globals.go:")
 }
@@ -95,11 +95,11 @@ func TestATablePassedToAReaderIsRead(t *testing.T) {
 	if !b.done {
 		t.Fatal("Go gives false")
 	}
-	scenariotest.Verify(t, fresh, (*box).checkLevel, "Valid", func(b *box) bool { return !modelcheck.Done("a") || b.done })
-	scenariotest.Breaks(t, fresh, (*box).checkLevel, "Invalid", func(b *box) bool { return !modelcheck.Done("a") || !b.done })
+	scenariotest.Verify(t, fresh, (*box).checkLevel, "Valid", func(b *box) bool { return !go2tla.Done("a") || b.done })
+	scenariotest.Breaks(t, fresh, (*box).checkLevel, "Invalid", func(b *box) bool { return !go2tla.Done("a") || !b.done })
 	// So does an explicit instance of a generic reader.
-	scenariotest.Verify(t, fresh, (*box).checkFormat, "Valid", func(b *box) bool { return !modelcheck.Done("a") || b.done })
-	scenariotest.Breaks(t, fresh, (*box).checkFormat, "Invalid", func(b *box) bool { return !modelcheck.Done("a") || !b.done })
+	scenariotest.Verify(t, fresh, (*box).checkFormat, "Valid", func(b *box) bool { return !go2tla.Done("a") || b.done })
+	scenariotest.Breaks(t, fresh, (*box).checkFormat, "Invalid", func(b *box) bool { return !go2tla.Done("a") || !b.done })
 	// A function that writes into it, a method expression, which passes it
 	// as the receiver, and a method of an interface, whose code the check
 	// does not see there, keep it refused.
@@ -120,12 +120,12 @@ func TestALibraryMethodValueRunsAsAnOutsideCall(t *testing.T) {
 	if !b.done || b.text != "" {
 		t.Fatalf("Go gives %v, %q", b.done, b.text)
 	}
-	scenariotest.Verify(t, fresh, (*box).probe, "Done", func(b *box) bool { return !modelcheck.Done("a") || b.done })
-	scenariotest.Breaks(t, fresh, (*box).probe, "NotDone", func(b *box) bool { return !modelcheck.Done("a") || !b.done })
-	scenariotest.Breaks(t, fresh, (*box).probe, "Empty", func(b *box) bool { return !modelcheck.Done("a") || b.text == "" })
+	scenariotest.Verify(t, fresh, (*box).probe, "Done", func(b *box) bool { return !go2tla.Done("a") || b.done })
+	scenariotest.Breaks(t, fresh, (*box).probe, "NotDone", func(b *box) bool { return !go2tla.Done("a") || !b.done })
+	scenariotest.Breaks(t, fresh, (*box).probe, "Empty", func(b *box) bool { return !go2tla.Done("a") || b.text == "" })
 	// So does one kept in a local.
-	scenariotest.Verify(t, fresh, (*box).probeLocal, "Done", func(b *box) bool { return !modelcheck.Done("a") || b.done })
-	scenariotest.Breaks(t, fresh, (*box).probeLocal, "Empty", func(b *box) bool { return !modelcheck.Done("a") || b.text == "" })
+	scenariotest.Verify(t, fresh, (*box).probeLocal, "Done", func(b *box) bool { return !go2tla.Done("a") || b.done })
+	scenariotest.Breaks(t, fresh, (*box).probeLocal, "Empty", func(b *box) bool { return !go2tla.Done("a") || b.text == "" })
 	scenariotest.Refusals(t, fresh, "Any", always, []scenariotest.Refusal[*box]{
 		{(*box).probeOther, "probeFor is a package variable declared as lib.NewProberFor(prober).Running"},
 		{(*box).probeRunner, "viaRunner is a package variable declared as lib.Runner(lib.NewProber()).Running"},
@@ -136,8 +136,8 @@ func TestALibraryMethodValueRunsAsAnOutsideCall(t *testing.T) {
 // A sealed method value that writes into what it is given writes into it,
 // as the policy for calls outside the package has it.
 func TestASealedMethodValueWritesItsArguments(t *testing.T) {
-	scenariotest.Verify(t, fresh, (*box).readInto, "Done", func(b *box) bool { return !modelcheck.Done("a") || b.done })
-	scenariotest.Breaks(t, fresh, (*box).readInto, "Zero", func(b *box) bool { return !modelcheck.Done("a") || b.n == 0 })
+	scenariotest.Verify(t, fresh, (*box).readInto, "Done", func(b *box) bool { return !go2tla.Done("a") || b.done })
+	scenariotest.Breaks(t, fresh, (*box).readInto, "Zero", func(b *box) bool { return !go2tla.Done("a") || b.n == 0 })
 }
 
 // A stub for the method stands in for a call through a value only where
@@ -253,7 +253,7 @@ func TestAMapTableOfSlicesIsRead(t *testing.T) {
 		t.Fatalf("Go gives %d and %d", b.n, c.n)
 	}
 	// slices.Contains of the slice read out of the table is Go's answer.
-	valid := func(b *box) bool { return !modelcheck.Done("a") || b.n == 720 && b.done }
+	valid := func(b *box) bool { return !go2tla.Done("a") || b.n == 720 && b.done }
 	scenariotest.Verify(t, fresh, (*box).validRetry, "Valid", valid)
 	scenariotest.Breaks(t, fresh, (*box).validRetryControl, "Valid", valid)
 	scenariotest.Refusals(t, fresh, "Any", always, []scenariotest.Refusal[*box]{
@@ -274,8 +274,8 @@ func TestATableASlicesFunctionReadsIsRead(t *testing.T) {
 	if !b.done || b.n != 32 {
 		t.Fatalf("Go gives %v %d", b.done, b.n)
 	}
-	scenariotest.Verify(t, fresh, (*box).checkLevels, "Read", func(b *box) bool { return !modelcheck.Done("a") || b.n == 32 })
-	scenariotest.Breaks(t, fresh, (*box).checkLevels, "Other", func(b *box) bool { return !modelcheck.Done("a") || b.n == 23 })
+	scenariotest.Verify(t, fresh, (*box).checkLevels, "Read", func(b *box) bool { return !go2tla.Done("a") || b.n == 32 })
+	scenariotest.Breaks(t, fresh, (*box).checkLevels, "Other", func(b *box) bool { return !go2tla.Done("a") || b.n == 23 })
 }
 
 // A table an init function changes holds what init left: init bumps the
@@ -286,8 +286,8 @@ func TestATableInitChangesHoldsWhatInitLeft(t *testing.T) {
 	if b.n != 2 {
 		t.Fatalf("Go gives %d", b.n)
 	}
-	scenariotest.Verify(t, fresh, (*box).readItems, "Two", func(b *box) bool { return !modelcheck.Done("a") || b.n == 2 })
-	scenariotest.Breaks(t, fresh, (*box).readItems, "One", func(b *box) bool { return !modelcheck.Done("a") || b.n == 1 })
+	scenariotest.Verify(t, fresh, (*box).readItems, "Two", func(b *box) bool { return !go2tla.Done("a") || b.n == 2 })
+	scenariotest.Breaks(t, fresh, (*box).readItems, "One", func(b *box) bool { return !go2tla.Done("a") || b.n == 1 })
 }
 
 func TestTableReads(t *testing.T) {

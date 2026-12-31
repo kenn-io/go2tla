@@ -40,8 +40,8 @@ func newCluster() *cluster {
 
 // noSplitBrain is the rule that two candidates never both lead.
 func noSplitBrain(c *cluster) bool {
-	for _, a := range modelcheck.All[*candidate]() {
-		for _, b := range modelcheck.All[*candidate]() {
+	for _, a := range go2tla.All[*candidate]() {
+		for _, b := range go2tla.All[*candidate]() {
 			if a != b && a.leading && b.leading {
 				return false
 			}
@@ -53,10 +53,10 @@ func noSplitBrain(c *cluster) bool {
 // someoneLeads is the rule that once every candidate has campaigned, one
 // of them leads.
 func someoneLeads(c *cluster) bool {
-	if !modelcheck.Done("a") || !modelcheck.Done("b") || !modelcheck.Done("c") {
+	if !go2tla.Done("a") || !go2tla.Done("b") || !go2tla.Done("c") {
 		return true
 	}
-	for _, x := range modelcheck.All[*candidate]() {
+	for _, x := range go2tla.All[*candidate]() {
 		if x.leading {
 			return true
 		}
@@ -67,7 +67,7 @@ func someoneLeads(c *cluster) bool {
 // loserKnowsWhy is the rule that a candidate the store turned away holds
 // the store's reason, and a leader holds none.
 func loserKnowsWhy(c *cluster) bool {
-	for _, x := range modelcheck.All[*candidate]() {
+	for _, x := range go2tla.All[*candidate]() {
 		if x.leading && x.lost != "" {
 			return false
 		}
@@ -89,7 +89,7 @@ var rules = map[string]func(*cluster) bool{"NoSplitBrain": noSplitBrain, "Someon
 // Three candidates campaign through one store at once. The checker tries
 // every order of their steps.
 func TestNoSplitBrain(t *testing.T) {
-	modelcheck.Scenario[*cluster]{Setup: newCluster, Actors: candidates, Rules: rules}.Verify(t, "")
+	go2tla.Scenario[*cluster]{Setup: newCluster, Actors: candidates, Rules: rules}.Verify(t, "")
 }
 
 // blindStore sets whatever it is asked to, without comparing: a store
@@ -119,7 +119,7 @@ func newBlindCluster() *cluster {
 // Control: with a store that sets blindly, two candidates that both saw
 // nobody leading both lead.
 func TestABlindStoreSplitsTheBrain(t *testing.T) {
-	modelcheck.Scenario[*cluster]{Setup: newBlindCluster, Actors: candidates, Rules: rules}.ExpectViolation(t, "", "NoSplitBrain")
+	go2tla.Scenario[*cluster]{Setup: newBlindCluster, Actors: candidates, Rules: rules}.ExpectViolation(t, "", "NoSplitBrain")
 }
 
 // curtStore turns a candidate away with a reason that does not name the
@@ -152,7 +152,7 @@ func newCurtCluster() *cluster {
 // Control: a candidate that loses the compare-and-set holds the reason the
 // store gave, so a store whose reason does not name the place fails.
 func TestACurtStoreHidesTheReason(t *testing.T) {
-	modelcheck.Scenario[*cluster]{Setup: newCurtCluster, Actors: candidates, Rules: rules}.ExpectViolation(t, "", "LoserKnowsWhy")
+	go2tla.Scenario[*cluster]{Setup: newCurtCluster, Actors: candidates, Rules: rules}.ExpectViolation(t, "", "LoserKnowsWhy")
 }
 
 // stuckStore never takes a write: a store that is read-only.
@@ -180,5 +180,5 @@ func newStuckCluster() *cluster {
 // Control: with a store that takes no write, every candidate campaigns
 // and none leads.
 func TestAStuckStoreElectsNobody(t *testing.T) {
-	modelcheck.Scenario[*cluster]{Setup: newStuckCluster, Actors: candidates, Rules: rules}.ExpectViolation(t, "", "SomeoneLeads")
+	go2tla.Scenario[*cluster]{Setup: newStuckCluster, Actors: candidates, Rules: rules}.ExpectViolation(t, "", "SomeoneLeads")
 }

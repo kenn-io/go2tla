@@ -7,12 +7,12 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func isOK(b *box) bool   { return !modelcheck.Done("a") || b.ok }
-func notOK(b *box) bool  { return !modelcheck.Done("a") || !b.ok }
-func two(b *box) bool    { return !modelcheck.Done("a") || b.n == 2 }
-func one1(b *box) bool   { return !modelcheck.Done("a") || b.n == 1 }
-func three(b *box) bool  { return !modelcheck.Done("a") || b.n == 3 }
-func zero(b *box) bool   { return !modelcheck.Done("a") || b.n == 0 }
+func isOK(b *box) bool   { return !go2tla.Done("a") || b.ok }
+func notOK(b *box) bool  { return !go2tla.Done("a") || !b.ok }
+func two(b *box) bool    { return !go2tla.Done("a") || b.n == 2 }
+func one1(b *box) bool   { return !go2tla.Done("a") || b.n == 1 }
+func three(b *box) bool  { return !go2tla.Done("a") || b.n == 3 }
+func zero(b *box) bool   { return !go2tla.Done("a") || b.n == 0 }
 func always(b *box) bool { return true }
 
 // Each fixture gives in the model what it gives in Go.
@@ -46,7 +46,7 @@ func TestANilCellStops(t *testing.T) {
 // A value method through a cell gets what it points to: of the package,
 // read exactly, or of another package under the policy.
 func TestAValueMethodThroughACell(t *testing.T) {
-	six := func(b *box) bool { return !modelcheck.Done("a") || b.n == 6 && b.ok }
+	six := func(b *box) bool { return !go2tla.Done("a") || b.n == 6 && b.ok }
 	scenariotest.Verify(t, fresh, (*box).methods, "Six", six)
 	scenariotest.Breaks(t, fresh, (*box).methods, "Zero", zero)
 	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*box).nilMethod, "Any", always), "",

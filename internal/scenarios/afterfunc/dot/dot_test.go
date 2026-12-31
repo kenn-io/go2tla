@@ -15,5 +15,5 @@ func TestResetWithTimeImportedWithADot(t *testing.T) {
 	if b.n != 2 {
 		t.Fatalf("Go runs it %d times", b.n)
 	}
-	scenariotest.Verify(t, fresh, (*box).resetAfterFire, "RanTwice", func(b *box) bool { return !modelcheck.Done("a") || b.n == 2 })
+	scenariotest.Verify(t, fresh, (*box).resetAfterFire, "RanTwice", func(b *box) bool { return !go2tla.Done("a") || b.n == 2 })
 }

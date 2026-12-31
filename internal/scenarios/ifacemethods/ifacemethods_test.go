@@ -23,8 +23,8 @@ func TestAValueWhoseMethodsReadReads(t *testing.T) {
 		if !b.done {
 			t.Fatal("Go does not sort")
 		}
-		scenariotest.Verify(t, fresh, run, "Done", func(b *box) bool { return !modelcheck.Done("a") || b.done })
-		scenariotest.Breaks(t, fresh, run, "NotDone", func(b *box) bool { return !modelcheck.Done("a") || !b.done })
+		scenariotest.Verify(t, fresh, run, "Done", func(b *box) bool { return !go2tla.Done("a") || b.done })
+		scenariotest.Breaks(t, fresh, run, "NotDone", func(b *box) bool { return !go2tla.Done("a") || !b.done })
 	}
 }
 
@@ -128,4 +128,4 @@ func TestAnInterfaceThatMayHoldAWritingTypeStops(t *testing.T) {
 		`io.LimitReader(strings.NewReader("x"), 1) holds a value of type tallying. io.ReadAll may run tallying.Read, which stores into written at ifacemethods.go:`)
 }
 
-func always(b *box) bool { return !modelcheck.Done("a") || b.done }
+func always(b *box) bool { return !go2tla.Done("a") || b.done }

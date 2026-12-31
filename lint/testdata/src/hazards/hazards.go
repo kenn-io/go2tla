@@ -1,4 +1,4 @@
-// Package hazards has one sync value in each shape modelcheck cannot follow,
+// Package hazards has one sync value in each shape go2tla cannot follow,
 // and a value in each shape it can.
 package hazards
 

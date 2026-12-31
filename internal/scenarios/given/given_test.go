@@ -8,7 +8,7 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func check(run func(*box), name string, rule func(*box) bool) modelcheck.Scenario[*box] {
+func check(run func(*box), name string, rule func(*box) bool) go2tla.Scenario[*box] {
 	s := scenariotest.Actor(fresh, run)
 	s.Rules = map[string]func(*box) bool{name: rule}
 	return s
@@ -17,7 +17,7 @@ func check(run func(*box), name string, rule func(*box) bool) modelcheck.Scenari
 // listed says that a run that is done has made a node, and unlisted that
 // one that was given none has made none.
 func listed(b *box) bool {
-	for _, n := range modelcheck.All[*node]() {
+	for _, n := range go2tla.All[*node]() {
 		if n.N != 0 {
 			return true
 		}
@@ -26,7 +26,7 @@ func listed(b *box) bool {
 }
 
 func unlisted(b *box) bool {
-	for _, n := range modelcheck.All[*node]() {
+	for _, n := range go2tla.All[*node]() {
 		if b.none && n.N != 0 {
 			return false
 		}

@@ -13,9 +13,9 @@ import (
 // a .custom-gcl.yml gives, and runs it on testdata/src/unsupported and
 // testdata/src/hazards. Each "// want" comment there is a diagnostic the
 // analyzer must report on that line. A diagnostic on any other line fails
-// the test, so the shapes modelcheck can follow, in hazards, report nothing.
+// the test, so the shapes go2tla can follow, in hazards, report nothing.
 func TestPluginReportsUnsupportedConstructs(t *testing.T) {
-	newPlugin, err := register.GetPlugin("modelcheck")
+	newPlugin, err := register.GetPlugin("go2tla")
 	if err != nil {
 		t.Fatal(err)
 	}

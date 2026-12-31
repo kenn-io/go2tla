@@ -16,7 +16,7 @@ func TestDeferredEnqueue(t *testing.T) {
 		t.Skip("set FORGE_DIR to a kenn-io/forge checkout")
 	}
 	pkg := filepath.Join(dir, "internal/server/pullapi")
-	callback := modelcheck.ErrorGuard{
+	callback := go2tla.ErrorGuard{
 		File:     filepath.Join(pkg, "deferred_merge.go"),
 		Function: "completeDeferredMerge", Call: "s.mergePRWithBodyAdmitted",
 		Conditions: map[string]string{"handle.isSuperseded()": "superseded", "needsQueue && !toQueue": "FALSE"},
@@ -29,7 +29,7 @@ func TestDeferredEnqueue(t *testing.T) {
 
 	// The actor names distinguish the two callers of the same admission path.
 	// The fixture fixes one open PR with passing CI and an accepting queue.
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: filepath.Join(pkg, "routes.go"), Function: "mergePRWithBodyAdmitted",
 		Actors: []string{"Immediate", "Deferred"},
 		Calls: map[string][]string{
@@ -48,7 +48,7 @@ func TestDeferredEnqueue(t *testing.T) {
 			"result.Merged":                                 "FALSE",
 		},
 	}
-	t.Run("current", func(t *testing.T) { modelcheck.Verify(t, model, "Queue.tla") })
+	t.Run("current", func(t *testing.T) { go2tla.Verify(t, model, "Queue.tla") })
 	t.Run("without_final_guard", func(t *testing.T) {
 		data, err := os.ReadFile(callback.File)
 		if err != nil {
@@ -67,8 +67,8 @@ func TestDeferredEnqueue(t *testing.T) {
 			t.Fatal(err)
 		}
 		model.Conditions["err := admit(queueMutator != nil); err != nil"] = guard
-		err = modelcheck.Check(t.Context(), model, "Queue.tla")
-		var failure *modelcheck.Violation
+		err = go2tla.Check(t.Context(), model, "Queue.tla")
+		var failure *go2tla.Violation
 		if !errors.As(err, &failure) || failure.Name != "NoStaleSubmission" || len(failure.Steps) == 0 {
 			t.Fatalf("expected stale worker submission, got %v", err)
 		}

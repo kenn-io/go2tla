@@ -79,9 +79,9 @@ jobs:
         run: go -C experiments/ordering vet ./...
 
       # Fails when the installed checker is not the release that
-      # modelcheck.Version names, so the mise pin and the package agree.
+      # go2tla.Version names, so the mise pin and the package agree.
       - name: Check the checker version
-        run: go run ./cmd/modelcheck doctor
+        run: go run ./cmd/go2tla doctor
 
       # Forge is a public repository, so the fetch needs no credential. The
       # examples read its source as text and never build or run it. The fetch

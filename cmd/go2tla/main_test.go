@@ -31,7 +31,7 @@ func command(t *testing.T, args ...string) string {
 	t.Helper()
 	var out bytes.Buffer
 	if err := run(t.Context(), args, &out); err != nil {
-		t.Fatalf("modelcheck %s: %v", strings.Join(args, " "), err)
+		t.Fatalf("go2tla %s: %v", strings.Join(args, " "), err)
 	}
 	return out.String()
 }
@@ -108,7 +108,7 @@ func TestInitStartsACheckInAnotherModule(t *testing.T) {
 	dir, file, test := module(t, "testdata/cache/cache.go")
 
 	out := command(t, "init", "-contract", "LoadOnce", file, "cache.get")
-	if !strings.Contains(out, "go test -count=1 -run '^TestModelcheckLoadOnce$'") {
+	if !strings.Contains(out, "go test -count=1 -run '^TestGo2tlaLoadOnce$'") {
 		t.Fatalf("init does not say how to run the check:\n%s", out)
 	}
 	if err := run(t.Context(), []string{"init", "-contract", "LoadOnce", file, "cache.get"}, &bytes.Buffer{}); err == nil {
@@ -122,8 +122,8 @@ func TestInitStartsACheckInAnotherModule(t *testing.T) {
 	finished := read(t, "../../testdata/cache/LoadOnce.tla")
 	write(t, dir, "LoadOnce.tla", finished)
 	write(t, dir, "LoadOnce.cfg", "INIT GoInit\nNEXT GoNext\nINVARIANT AtMostOneLoad\n")
-	bound := read(t, filepath.Join(dir, "load_once_modelcheck_test.go"))
-	const declared = `"c.mu": {Kind: modelcheck.Mutex}, // sync.Mutex` + "\n"
+	bound := read(t, filepath.Join(dir, "load_once_go2tla_test.go"))
+	const declared = `"c.mu": {Kind: go2tla.Mutex}, // sync.Mutex` + "\n"
 	for placeholder, binding := range map[string]string{
 		`// "load": {"Action"},`:     `"load": {"Load"},`,
 		`// "c.loaded": {"Action"},`: `"c.loaded": {"MarkLoaded"},`,
@@ -135,9 +135,9 @@ func TestInitStartsACheckInAnotherModule(t *testing.T) {
 		}
 		bound = strings.Replace(bound, placeholder, binding, 1)
 	}
-	write(t, dir, "load_once_modelcheck_test.go", bound)
+	write(t, dir, "load_once_go2tla_test.go", bound)
 	test("")
-	write(t, dir, "load_once_modelcheck_test.go", strings.Replace(bound, declared, "", 1))
+	write(t, dir, "load_once_go2tla_test.go", strings.Replace(bound, declared, "", 1))
 	test("invariant AtMostOneLoad violated")
 }
 
@@ -188,7 +188,7 @@ func module(t *testing.T, fixture string) (dir, file string, test func(wantFailu
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), gotool, "test", "-count=1", "-mod=mod", ".")
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "MODELCHECK_REQUIRE_EVERYSTATE=1")
+		cmd.Env = append(os.Environ(), "GO2TLA_REQUIRE_EVERYSTATE=1")
 		output, err := cmd.CombinedOutput()
 		got := string(output)
 		if wantFailure == "" && err != nil {
@@ -208,11 +208,11 @@ func module(t *testing.T, fixture string) (dir, file string, test func(wantFailu
 func TestInitRacesSeveralFunctions(t *testing.T) {
 	dir, file, test := module(t, "testdata/unlocked/unlocked.go")
 	command(t, "init", "-contract", "Leases", file, "proxy.open", "proxy.revoke")
-	written := read(t, filepath.Join(dir, "leases_modelcheck_test.go"))
+	written := read(t, filepath.Join(dir, "leases_go2tla_test.go"))
 	wantOutput(t, written,
 		`"Open":   {File: "unlocked.go", Function: "proxy.open"}`,
 		`"Revoke": {File: "unlocked.go", Function: "proxy.revoke"}`,
-		`"p.mu": {Kind: modelcheck.Mutex}, // sync.Mutex`,
+		`"p.mu": {Kind: go2tla.Mutex}, // sync.Mutex`,
 		// ok is two variables in open, so each assignment is offered whole.
 		`// "l, ok := p.leases[id]": {"Action"}`,
 	)
@@ -285,7 +285,7 @@ func TestInitListsChannelOperationsAndGoStatements(t *testing.T) {
 		"// \"m.run\": {\"Action\"}, // go func, line 120",
 	)
 	command(t, "init", "-contract", "Attempt", file, "manager.begin", "manager.cancel")
-	modelcheck.ExpectViolation(t, s.model, filepath.Join(dir, "Attempt.tla"), placeholder)
+	go2tla.ExpectViolation(t, s.model, filepath.Join(dir, "Attempt.tla"), placeholder)
 
 	// Two functions with one go key get a key each, because the generator
 	// refuses to share one. A key that cannot be bound is left out.
@@ -301,13 +301,13 @@ func TestInitListsChannelOperationsAndGoStatements(t *testing.T) {
 	// mutex, so the starter declares it in Sync, and an actor the author
 	// names for the goroutine takes it too. The starter loads in the checker.
 	hub := starterFor(t, file, []string{"hub.start"}, "Hub", nil)
-	if text := hub.files[hub.test]; len(hub.model.Calls) != 0 || hub.model.Sync["h.mu"].Kind != modelcheck.Mutex || !strings.Contains(text, `// "func": {"Started"}`) {
+	if text := hub.files[hub.test]; len(hub.model.Calls) != 0 || hub.model.Sync["h.mu"].Kind != go2tla.Mutex || !strings.Contains(text, `// "func": {"Started"}`) {
 		t.Errorf("starter does not declare the lock its goroutine takes, or does not list the goroutine:\n%s", text)
 	}
 	command(t, "init", "-contract", "Hub", file, "hub.start")
 	// The goroutine changes the lock, so leaving it out unasked would hide
 	// what it does: the first run asks for its actor.
-	if err := modelcheck.Check(t.Context(), hub.model, filepath.Join(dir, "Hub.tla")); !errors.Is(err, modelcheck.ErrUnboundGo) {
+	if err := go2tla.Check(t.Context(), hub.model, filepath.Join(dir, "Hub.tla")); !errors.Is(err, go2tla.ErrUnboundGo) {
 		t.Errorf("want the starter's goroutine that takes the lock reported as unbound, got %v", err)
 	}
 	// So is one that only another function's goroutine takes, on another
@@ -333,10 +333,10 @@ func (s *B) start() {
 }
 `)
 	two := starterFor(t, twoTypes, []string{"A.start", "B.start"}, "Two", nil)
-	if text := two.files[two.test]; len(two.model.Calls) != 0 || two.model.Sync["s.mu"].Kind != modelcheck.Mutex || !strings.Contains(text, `// "func": {"Started"}, // B.start`) {
+	if text := two.files[two.test]; len(two.model.Calls) != 0 || two.model.Sync["s.mu"].Kind != go2tla.Mutex || !strings.Contains(text, `// "func": {"Started"}, // B.start`) {
 		t.Errorf("want a starter that declares s.mu and lists B.start's goroutine, got %v with %v:\n%s", two.model.Calls, two.model.Sync, text)
 	}
-	if _, err := modelcheck.Generate(two.model, "Two"); !errors.Is(err, modelcheck.ErrUnboundGo) {
+	if _, err := go2tla.Generate(two.model, "Two"); !errors.Is(err, go2tla.ErrUnboundGo) {
 		t.Errorf("want B.start's goroutine that takes its lock reported as unbound, got %v", err)
 	}
 	// Named, the goroutine takes B's s.mu, which is not A's: the check
@@ -344,8 +344,8 @@ func (s *B) start() {
 	named := two.model
 	named.Actors = append(slices.Clone(named.Actors), "Started")
 	named.Go = map[string][]string{"func": {"Started"}}
-	var choice *modelcheck.SyncChoiceError
-	if _, err := modelcheck.Generate(named, "Two"); !errors.As(err, &choice) || choice.Key != "s.mu" {
+	var choice *go2tla.SyncChoiceError
+	if _, err := go2tla.Generate(named, "Two"); !errors.As(err, &choice) || choice.Key != "s.mu" {
 		t.Errorf("want the check to ask whether A's and B's s.mu are one, got %v", err)
 	}
 	// A lock the goroutine names only in code that never runs is still
@@ -366,7 +366,7 @@ func (s *S) f() {
 }
 `)
 	dead, err := build(deadLock, []string{"S.f"}, "Dead", nil, nil)
-	if err != nil || dead.model.Sync["s.mu"].Kind != modelcheck.Mutex {
+	if err != nil || dead.model.Sync["s.mu"].Kind != go2tla.Mutex {
 		t.Errorf("want the lock declared when the goroutine cannot reach its own use, got %v with %v", err, dead.model.Sync)
 	}
 
@@ -396,7 +396,7 @@ func TestDoctorReadsTheVersionPastWarnings(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("EVERYSTATE_BIN", shim)
-	if out := command(t, "doctor"); !strings.HasPrefix(out, "everystate "+modelcheck.Version+" at "+shim) {
+	if out := command(t, "doctor"); !strings.HasPrefix(out, "everystate "+go2tla.Version+" at "+shim) {
 		t.Fatalf("doctor did not report the version: %s", out)
 	}
 	var help bytes.Buffer
@@ -549,10 +549,10 @@ func TestInitStartsACheckOfTwoDeferredUnlocks(t *testing.T) {
 		t.Fatalf("scan does not list transfer as a function to check:\n%s", out)
 	}
 	command(t, "init", file, "transfer")
-	written := read(t, filepath.Join(dir, "transfer_modelcheck_test.go"))
+	written := read(t, filepath.Join(dir, "transfer_go2tla_test.go"))
 	wantOutput(t, flat(written),
-		`"from.mu": {Kind: modelcheck.Mutex}, // sync.Mutex`,
-		`"to.mu": {Kind: modelcheck.Mutex}, // sync.Mutex`,
+		`"from.mu": {Kind: go2tla.Mutex}, // sync.Mutex`,
+		`"to.mu": {Kind: go2tla.Mutex}, // sync.Mutex`,
 	)
 	test(placeholderFailure)
 
@@ -588,7 +588,7 @@ func TestInspectAndInitFollowACall(t *testing.T) {
 	)
 
 	command(t, append(append([]string{"init", "-contract", "Fetch"}, follow...), file, "resolver.get")...)
-	test := read(t, filepath.Join(dir, "fetch_modelcheck_test.go"))
+	test := read(t, filepath.Join(dir, "fetch_go2tla_test.go"))
 	for _, want := range []string{
 		`"r.reserve": "resolver.reserve",`,
 		// st is a parameter of get, not its receiver, so the lock lookup
@@ -608,7 +608,7 @@ func TestInspectAndInitFollowACall(t *testing.T) {
 		t.Errorf("starter test offers to bind a call it follows:\n%s", test)
 	}
 	s := starterFor(t, file, []string{"resolver.get"}, "Other", map[string]string{"r.reserve": "resolver.reserve", "r.publish": "resolver.publish", "st.lookup": "issuer.lookup"})
-	modelcheck.ExpectViolation(t, s.model, filepath.Join(dir, "Fetch.tla"), placeholder)
+	go2tla.ExpectViolation(t, s.model, filepath.Join(dir, "Fetch.tla"), placeholder)
 }
 
 // Two functions that race may each run the same helper. A lock the helper
@@ -639,7 +639,7 @@ func (p *Proxy) prune() {
 }
 `)
 	s := starterFor(t, file, []string{"Proxy.Revoke", "Proxy.Open"}, "Leases", map[string]string{"p.prune": "Proxy.prune"})
-	if got := s.model.Sync; len(got) != 1 || got["p.mu"].Kind != modelcheck.Mutex || len(s.model.Calls) != 0 {
+	if got := s.model.Sync; len(got) != 1 || got["p.mu"].Kind != go2tla.Mutex || len(s.model.Calls) != 0 {
 		t.Fatalf("want one mutex declared for both callers and the helper, got %v and %v", got, s.model.Calls)
 	}
 	out := command(t, "inspect", "-follow", "p.prune=Proxy.prune", file, "Proxy.Revoke")
@@ -779,7 +779,7 @@ func fresh() {
 }
 `)
 	command(t, "init", "-follow", "fresh=fresh", file, "C.add")
-	written := read(t, filepath.Join(dir, "add_modelcheck_test.go"))
+	written := read(t, filepath.Join(dir, "add_go2tla_test.go"))
 	wantOutput(t, written, `// "C.add: c.bump": "C.bump"`, `// "fresh: c.bump": "C.bump"`)
 }
 
@@ -791,7 +791,7 @@ func TestInitLeavesAGoStatementToBindForTheFirstRun(t *testing.T) {
 		t.Errorf("inspect does not say p.fill must be bound:\n%s", out)
 	}
 	command(t, "init", file, "pool.grow")
-	written := read(t, filepath.Join(dir, "grow_modelcheck_test.go"))
+	written := read(t, filepath.Join(dir, "grow_go2tla_test.go"))
 	if !strings.Contains(written, `// "p.fill": {"Started"}, // pool.grow, line 19; it may run code of this package, so bind it or write {} to start nothing modeled`) {
 		t.Errorf("starter does not offer both choices for p.fill:\n%s", written)
 	}
@@ -808,7 +808,7 @@ func TestInspectAndInitFollowACallBesideAGoStatementToBind(t *testing.T) {
 		t.Errorf("inspect -follow does not say worker must be bound:\n%s", out)
 	}
 	command(t, "init", "-follow", "helper=helper", file, "parent")
-	written := read(t, filepath.Join(dir, "parent_modelcheck_test.go"))
+	written := read(t, filepath.Join(dir, "parent_go2tla_test.go"))
 	wantOutput(t, written,
 		`// "worker": {"Started"}, // parent, line 5; it may run code of this package, so bind it or write {} to start nothing modeled`,
 		"must be listed, with actors or with {} to start nothing modeled; any other",
@@ -856,17 +856,17 @@ func TestInitTellsApartTwoLocksSpelledAlike(t *testing.T) {
 	s := starterFor(t, guarded, []string{"Server.open", "Session.close"}, "Conns", nil)
 	test := flat(s.files[s.test])
 	wantOutput(t, test,
-		`"s.mu": {Kind: modelcheck.Mutex},`,
-		`// "s.mu": {Kind: modelcheck.Mutex, Name: "s.mu"}, // one value every caller shares`,
-		`// "s.mu": {Kind: modelcheck.Mutex, ByActor: map[string]string{"Close": "Close's s.mu", "Open": "Open's s.mu"}}, // one value for each caller`,
+		`"s.mu": {Kind: go2tla.Mutex},`,
+		`// "s.mu": {Kind: go2tla.Mutex, Name: "s.mu"}, // one value every caller shares`,
+		`// "s.mu": {Kind: go2tla.Mutex, ByActor: map[string]string{"Close": "Close's s.mu", "Open": "Open's s.mu"}}, // one value for each caller`,
 	)
 	s.model.Assigns = assigns
-	var refused *modelcheck.SyncChoiceError
-	if err := modelcheck.Check(t.Context(), s.model, contract); !errors.As(err, &refused) {
+	var refused *go2tla.SyncChoiceError
+	if err := go2tla.Check(t.Context(), s.model, contract); !errors.As(err, &refused) {
 		t.Fatalf("want the starter's model to ask about s.mu, got %v", err)
 	}
-	s.model.Sync["s.mu"] = modelcheck.Primitive{Kind: modelcheck.Mutex, ByActor: map[string]string{"Close": "Close's s.mu", "Open": "Open's s.mu"}}
-	modelcheck.ExpectViolation(t, s.model, contract, "NoLostUpdate")
+	s.model.Sync["s.mu"] = go2tla.Primitive{Kind: go2tla.Mutex, ByActor: map[string]string{"Close": "Close's s.mu", "Open": "Open's s.mu"}}
+	go2tla.ExpectViolation(t, s.model, contract, "NoLostUpdate")
 
 	s = starterFor(t, guarded, []string{"Server.open", "Session.closeGuarded"}, "Conns", nil)
 	// The Server's lock reached through the pointer s.srv is not at a fixed
@@ -900,14 +900,14 @@ func TestInitStartsACheckForEachSyncType(t *testing.T) {
 	}
 	// Server.open and Session.close each lock an s.mu of their own type. The
 	// starter asks which it is; pick one lock each, as its comment offers.
-	conns := filepath.Join(dir, "conns_modelcheck_test.go")
+	conns := filepath.Join(dir, "conns_go2tla_test.go")
 	text := read(t, conns)
-	const active = `"s.mu": {Kind: modelcheck.Mutex},` + "\n"
-	apart := regexp.MustCompile(`// ("s\.mu": \{Kind: modelcheck\.Mutex, ByActor: .*\}\}), // one value for each caller`).FindStringSubmatch(text)
+	const active = `"s.mu": {Kind: go2tla.Mutex},` + "\n"
+	apart := regexp.MustCompile(`// ("s\.mu": \{Kind: go2tla\.Mutex, ByActor: .*\}\}), // one value for each caller`).FindStringSubmatch(text)
 	if apart == nil || !strings.Contains(text, active) {
 		t.Fatalf("the Conns starter does not offer a lock for each caller:\n%s", text)
 	}
-	write(t, dir, "conns_modelcheck_test.go", strings.Replace(text, active, apart[1]+",\n", 1))
+	write(t, dir, "conns_go2tla_test.go", strings.Replace(text, active, apart[1]+",\n", 1))
 	output := test(placeholderFailure)
 	if got := strings.Count(output, placeholderFailure); got != len(starters) {
 		t.Fatalf("want each of the %d starters to fail on its placeholder rule, got %d:\n%s", len(starters), got, output)
@@ -958,17 +958,17 @@ func TestInitDeclaresTheSyncTypesItRecognizes(t *testing.T) {
 		want      []string
 	}{
 		{[]string{"table.get", "table.set"}, []string{
-			`"t.mu": {Kind: modelcheck.RWMutex}, // sync.RWMutex`,
+			`"t.mu": {Kind: go2tla.RWMutex}, // sync.RWMutex`,
 			"Do not model them here: t.mu (sync.RWMutex).",
 			`write \* GoSyncState("t.mu").`,
 		}},
 		{[]string{"conn.send"}, []string{
-			`"c.once": {Kind: modelcheck.Once}, // sync.Once`,
+			`"c.once": {Kind: go2tla.Once}, // sync.Once`,
 			`// "c.once.Do": {"Action"}, // conn.send; what the function it runs does`,
 		}},
 		{[]string{"server.stop"}, []string{`// "s.release": {"Action"}, // server.stop; function made by sync.OnceFunc has no built-in meaning: s.release is a struct field`}},
 		{[]string{"current"}, []string{
-			`"loadSettings": {Kind: modelcheck.Once}, // sync.OnceValue`,
+			`"loadSettings": {Kind: go2tla.Once}, // sync.OnceValue`,
 			`// "loadSettings": {"Action"}, // current; what the function it runs does`,
 		}},
 		{[]string{"stream.close"}, []string{`// "s.closed.CompareAndSwap": {"Action"}, // stream.close; atomic.Bool has no built-in meaning: only a mutex or a Once has a built-in meaning`}},
@@ -1132,7 +1132,7 @@ func TestInitFinishesAStarterForOnceFuncHolders(t *testing.T) {
 	}{
 		{[]string{"mixed"}, "loadOnce (sync.OnceFunc) is left out of Sync"},
 		{[]string{"spawn"}, "started (sync.OnceFunc) is left out of Sync"},
-		{[]string{"first", "second"}, `"cleanup": {Kind: modelcheck.Once}, // sync.OnceFunc`},
+		{[]string{"first", "second"}, `"cleanup": {Kind: go2tla.Once}, // sync.OnceFunc`},
 	} {
 		s, err := build(holders, test.functions, "Starter", nil, nil)
 		if err != nil {

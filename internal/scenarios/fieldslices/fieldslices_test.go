@@ -76,18 +76,18 @@ func fresh() *ledger {
 	return l
 }
 
-func check(actors map[string]func(*ledger), name string, rule func(*ledger) bool) modelcheck.Scenario[*ledger] {
-	return modelcheck.Scenario[*ledger]{Setup: fresh, Actors: actors, Rules: map[string]func(*ledger) bool{name: rule}}
+func check(actors map[string]func(*ledger), name string, rule func(*ledger) bool) go2tla.Scenario[*ledger] {
+	return go2tla.Scenario[*ledger]{Setup: fresh, Actors: actors, Rules: map[string]func(*ledger) bool{name: rule}}
 }
 
-func one(run func(*ledger), name string, rule func(*ledger) bool) modelcheck.Scenario[*ledger] {
+func one(run func(*ledger), name string, rule func(*ledger) bool) go2tla.Scenario[*ledger] {
 	return check(map[string]func(*ledger){"a": run}, name, rule)
 }
 
 // oneOwner holds where one reservation is granted, whichever key asks
 // first, and the other key is told of the conflict.
 func oneOwner(l *ledger) bool {
-	return !modelcheck.Done("first") || !modelcheck.Done("second") || l.reserved == 1 && l.conflict == 1
+	return !go2tla.Done("first") || !go2tla.Done("second") || l.reserved == 1 && l.conflict == 1
 }
 
 // A slice of an array in a struct a gateway is given by value, given to a
@@ -109,12 +109,12 @@ func TestAQueryReadsASliceOfAFieldsArray(t *testing.T) {
 	check(map[string]func(*ledger){"first": (*ledger).firstOther, "second": (*ledger).secondOther}, "OneOwner", oneOwner).ExpectViolation(t, "", "OneOwner")
 }
 
-func stamped(l *ledger) bool  { return !modelcheck.Done("a") || l.seen == 7 }
-func acquired(l *ledger) bool { return !modelcheck.Done("a") || l.seen == 17 }
-func counted(l *ledger) bool  { return !modelcheck.Done("a") || l.count == 2 }
-func each(l *ledger) bool     { return !modelcheck.Done("a") || l.seen == 15 }
-func closed(l *ledger) bool   { return !modelcheck.Done("a") || l.seen == 72 }
-func own(l *ledger) bool      { return !modelcheck.Done("a") || l.count == 11 }
+func stamped(l *ledger) bool  { return !go2tla.Done("a") || l.seen == 7 }
+func acquired(l *ledger) bool { return !go2tla.Done("a") || l.seen == 17 }
+func counted(l *ledger) bool  { return !go2tla.Done("a") || l.count == 2 }
+func each(l *ledger) bool     { return !go2tla.Done("a") || l.seen == 15 }
+func closed(l *ledger) bool   { return !go2tla.Done("a") || l.seen == 72 }
+func own(l *ledger) bool      { return !go2tla.Done("a") || l.count == 11 }
 
 // The slice shares the field's array: what the callee writes into it is in
 // the field after, a callee that kept it reads what the field holds by
@@ -137,8 +137,8 @@ func TestASliceOfAFieldsArraySharesIt(t *testing.T) {
 	})
 }
 
-func sampled(l *ledger) bool { return !modelcheck.Done("a") || l.seen == 0 || l.seen == 1 }
-func stayed(l *ledger) bool  { return !modelcheck.Done("a") || l.seen == 0 }
+func sampled(l *ledger) bool { return !go2tla.Done("a") || l.seen == 0 || l.seen == 1 }
+func stayed(l *ledger) bool  { return !go2tla.Done("a") || l.seen == 0 }
 
 // A call outside the package that fills the slice writes into the field's
 // array: the byte read is one the policy makes up, so it is not always the

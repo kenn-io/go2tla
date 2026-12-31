@@ -8,12 +8,12 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func ledgers(posts ...func(*ledger)) modelcheck.Scenario[*ledger] {
+func ledgers(posts ...func(*ledger)) go2tla.Scenario[*ledger] {
 	actors := map[string]func(*ledger){}
 	for i, post := range posts {
 		actors[[]string{"A", "B", "C"}[i]] = post
 	}
-	return modelcheck.Scenario[*ledger]{Setup: func() *ledger { return &ledger{} }, Actors: actors}
+	return go2tla.Scenario[*ledger]{Setup: func() *ledger { return &ledger{} }, Actors: actors}
 }
 
 // What a caller does before its first synchronization point, no other
@@ -27,9 +27,9 @@ func TestCallersRunWhatComesBeforeTheirFirstLockInOneStep(t *testing.T) {
 	contract := scenariotest.Contract(t, "Posted",
 		"EXTENDS GoData\nPosted == GoDone(\"A\") /\\ GoDone(\"B\") /\\ GoDone(\"C\") => goHeap[goRoot][\"total\"] = 6\n", "INVARIANT Posted")
 	three := ledgers((*ledger).post, (*ledger).post, (*ledger).post)
-	three.Verify(t, contract, modelcheck.MaxStates(21))
+	three.Verify(t, contract, go2tla.MaxStates(21))
 	// Control: one state fewer is not enough.
-	stopped := scenariotest.Unfinished(t, three, contract, modelcheck.MaxStates(20))
+	stopped := scenariotest.Unfinished(t, three, contract, go2tla.MaxStates(20))
 	if stopped.Reason != "" || stopped.States <= 20 {
 		t.Errorf("want the search stopped by the limit of 20 states, got %d states: %q", stopped.States, stopped.Reason)
 	}

@@ -7,13 +7,13 @@ import (
 )
 
 // Actor builds a scenario for a contract that names its only caller A.
-func Actor[T any](setup func() T, run func(T)) modelcheck.Scenario[T] {
-	return modelcheck.Scenario[T]{Setup: setup, Actors: map[string]func(T){"A": run}}
+func Actor[T any](setup func() T, run func(T)) go2tla.Scenario[T] {
+	return go2tla.Scenario[T]{Setup: setup, Actors: map[string]func(T){"A": run}}
 }
 
 // TwoActors builds a scenario for a contract naming First and Second.
-func TwoActors[T any](setup func() T, first, second func(T)) modelcheck.Scenario[T] {
-	return modelcheck.Scenario[T]{Setup: setup, Actors: map[string]func(T){"First": first, "Second": second}}
+func TwoActors[T any](setup func() T, first, second func(T)) go2tla.Scenario[T] {
+	return go2tla.Scenario[T]{Setup: setup, Actors: map[string]func(T){"First": first, "Second": second}}
 }
 
 // Stored requires A to have stored n in out by the time it returns.

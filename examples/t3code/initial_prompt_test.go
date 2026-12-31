@@ -20,14 +20,14 @@ const reservesAfterRecording = "076135074"
 // it.
 func TestInitialPromptDuringLaunch(t *testing.T) {
 	const pkg = "internal/server/workspaceapi/"
-	pinnedLaunch := modelcheck.Process{File: forgeFile(t, reservesAfterRecording, pkg+"t3code_sessions.go"), Function: "launchT3CodeThread"}
-	reserveFirstLaunch := modelcheck.Process{File: "testdata/initial_prompt.go", Function: "launchReservingFirst"}
-	pinnedSubmit := modelcheck.Process{File: "testdata/initial_prompt.go", Function: "submitInitialMessageT3"}
-	lockedSubmit := modelcheck.Process{File: "testdata/initial_prompt.go", Function: "submitInitialMessageT3Locked"}
-	model := func(launcher, submitter modelcheck.Process) modelcheck.Model {
-		return modelcheck.Model{
+	pinnedLaunch := go2tla.Process{File: forgeFile(t, reservesAfterRecording, pkg+"t3code_sessions.go"), Function: "launchT3CodeThread"}
+	reserveFirstLaunch := go2tla.Process{File: "testdata/initial_prompt.go", Function: "launchReservingFirst"}
+	pinnedSubmit := go2tla.Process{File: "testdata/initial_prompt.go", Function: "submitInitialMessageT3"}
+	lockedSubmit := go2tla.Process{File: "testdata/initial_prompt.go", Function: "submitInitialMessageT3Locked"}
+	model := func(launcher, submitter go2tla.Process) go2tla.Model {
+		return go2tla.Model{
 			Actors: []string{"Launcher", "Submitter", "T3"},
-			Processes: map[string]modelcheck.Process{
+			Processes: map[string]go2tla.Process{
 				"Launcher":  launcher,
 				"Submitter": submitter,
 				"T3":        {File: "testdata/prompt_launch.go", Function: "t3Server"},
@@ -75,14 +75,14 @@ func TestInitialPromptDuringLaunch(t *testing.T) {
 	// sees the session finds the prompt reserved. The control is
 	// records_before_reserving above.
 	t.Run("reserves_before_recording", func(t *testing.T) {
-		modelcheck.Verify(t, model(reserveFirstLaunch, pinnedSubmit), "InitialPromptDuringLaunch.tla")
+		go2tla.Verify(t, model(reserveFirstLaunch, pinnedSubmit), "InitialPromptDuringLaunch.tla")
 	})
 
 	// Fix: the request takes the workspace runtime lock the launch holds
 	// across recording, reserving, and sending. It sees either no row or a
 	// reserved prompt. The control is records_before_reserving above.
 	t.Run("submit_takes_the_lock", func(t *testing.T) {
-		modelcheck.Verify(t, model(pinnedLaunch, lockedSubmit), "InitialPromptDuringLaunch.tla")
+		go2tla.Verify(t, model(pinnedLaunch, lockedSubmit), "InitialPromptDuringLaunch.tla")
 	})
 }
 
@@ -91,10 +91,10 @@ func TestInitialPromptDuringLaunch(t *testing.T) {
 // of deliverToT3CodeThread and its caller's reading of the error; the
 // remover deletes the executable at any point.
 func TestPromptWithMissingCLI(t *testing.T) {
-	model := func(prompter string, conditions map[string]string) modelcheck.Model {
-		m := modelcheck.Model{
+	model := func(prompter string, conditions map[string]string) go2tla.Model {
+		m := go2tla.Model{
 			Actors: []string{"Prompter", "Remover"},
-			Processes: map[string]modelcheck.Process{
+			Processes: map[string]go2tla.Process{
 				"Prompter": {File: "testdata/initial_prompt.go", Function: prompter},
 				"Remover":  {File: "testdata/initial_prompt.go", Function: "removeT3Binary"},
 			},
@@ -127,6 +127,6 @@ func TestPromptWithMissingCLI(t *testing.T) {
 	// control is pinned above.
 	t.Run("wraps_missing_cli", func(t *testing.T) {
 		fix := map[string]string{"errors.Is(err, errT3CLINotFound)": "missingAtSend"}
-		modelcheck.Verify(t, model("deliverWrappingMissingCLI", fix), "PromptMissingCLI.tla")
+		go2tla.Verify(t, model("deliverWrappingMissingCLI", fix), "PromptMissingCLI.tla")
 	})
 }

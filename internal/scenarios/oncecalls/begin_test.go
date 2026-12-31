@@ -9,7 +9,7 @@ import (
 
 func neverBegun(s *store) bool       { return s.begun == 0 }
 func functionNeverRan(s *store) bool { return s.ran == 0 }
-func storeNotDone(s *store) bool     { return !modelcheck.Done("a") || !s.done }
+func storeNotDone(s *store) bool     { return !go2tla.Done("a") || !s.done }
 
 var begins = map[string]struct {
 	method string

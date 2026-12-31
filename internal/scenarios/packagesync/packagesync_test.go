@@ -7,8 +7,8 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func once(b *box) bool  { return !modelcheck.Done("a") || !modelcheck.Done("b") || b.n == 1 }
-func seven(b *box) bool { return !modelcheck.Done("a") || b.n == 7 }
+func once(b *box) bool  { return !go2tla.Done("a") || !go2tla.Done("b") || b.n == 1 }
+func seven(b *box) bool { return !go2tla.Done("a") || b.n == 7 }
 
 // A sync.Once declared as a package variable runs its function once for
 // every caller, also where a struct with no name wraps it; without it, two

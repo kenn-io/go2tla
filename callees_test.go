@@ -1,4 +1,4 @@
-package modelcheck_test
+package go2tla_test
 
 import (
 	"errors"
@@ -15,8 +15,8 @@ import (
 // fetchModel checks a resolver function with its helpers followed. The helpers
 // name the issuer s, state and target; the bindings name it st, as the
 // function the callers run does.
-func fetchModel(function string) modelcheck.Model {
-	return modelcheck.Model{
+func fetchModel(function string) go2tla.Model {
+	return go2tla.Model{
 		File: "testdata/callees/resolver.go", Function: function,
 		Actors: []string{"First", "Second"},
 		Follow: map[string]string{
@@ -49,13 +49,13 @@ func fetchModel(function string) modelcheck.Model {
 func TestFollowedCallsRunTheHelpersLocks(t *testing.T) {
 	const contract = "testdata/callees/Fetch.tla"
 	model := fetchModel("resolver.get")
-	modelcheck.Verify(t, model, contract)
+	go2tla.Verify(t, model, contract)
 
 	// Control: without the lock both callers pass reserve's check before
 	// either sets the flag, so the pass above depends on the helper's lock.
 	delete(model.Calls, "st.mu.Lock")
 	delete(model.Calls, "st.mu.Unlock")
-	failure := modelcheck.ExpectViolation(t, model, contract, "AtMostOneFetch")
+	failure := go2tla.ExpectViolation(t, model, contract, "AtMostOneFetch")
 	steps := strings.Join(failure.Steps, "\n")
 	for _, want := range []string{
 		// A step inside a helper names the helper's line, and spells the
@@ -92,11 +92,11 @@ func TestDeferredFollowedCallRunsAtTheReturn(t *testing.T) {
 	refresh := fetchModel("resolver.refresh")
 	delete(refresh.Follow, "st.lookup") // refresh does not look the key up
 	delete(refresh.Assigns, "issuer.lookup: ok")
-	modelcheck.Verify(t, refresh, contract)
+	go2tla.Verify(t, refresh, contract)
 
 	// The deferred publish does run, and only once refresh has fetched.
 	dir := t.TempDir()
-	modelcheck.WriteTestFile(t, filepath.Join(dir, "Fetch.cfg"), "INIT GoInit\nNEXT GoNext\nINVARIANT StaysReserved\n", 0o600)
+	go2tla.WriteTestFile(t, filepath.Join(dir, "Fetch.cfg"), "INIT GoInit\nNEXT GoNext\nINVARIANT StaysReserved\n", 0o600)
 	module, err := os.ReadFile(contract)
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestDeferredFollowedCallRunsAtTheReturn(t *testing.T) {
 		t.Fatal(err)
 	}
 	refresh.Actors = []string{"First"}
-	published := modelcheck.ExpectViolation(t, refresh, filepath.Join(dir, "Fetch.tla"), "StaysReserved")
+	published := go2tla.ExpectViolation(t, refresh, filepath.Join(dir, "Fetch.tla"), "StaysReserved")
 	steps := strings.Join(published.Steps, "\n")
 	fetched, ran := strings.Index(steps, "resolver.go:39:2  fetch / EndFetch"), strings.Index(steps, "resolver.go:38:2  run deferred r.publish")
 	if fetched < 0 || ran < fetched || !strings.HasSuffix(steps, "helpers.go:28:3  st.fetching = ... / Finish  [fetching: TRUE -> FALSE]") {
@@ -114,7 +114,7 @@ func TestDeferredFollowedCallRunsAtTheReturn(t *testing.T) {
 
 	// Control: publishing before the fetch lets the second caller reserve
 	// while the first still fetches.
-	failure := modelcheck.ExpectViolation(t, fetchModel("resolver.getEagerly"), contract, "AtMostOneFetch")
+	failure := go2tla.ExpectViolation(t, fetchModel("resolver.getEagerly"), contract, "AtMostOneFetch")
 	wantLastStep(t, failure, "the second fetch", "resolver.go:48:2  fetch / StartFetch")
 }
 
@@ -143,8 +143,8 @@ func TestFollowNamesAFunctionInThePackage(t *testing.T) {
 		"wrong file":      {map[string]string{"r.reserve": "testdata/callees/resolver.go:resolver.reserve"}, `follow r.reserve: testdata/callees/resolver.go: no function "resolver.reserve"`},
 		"other directory": {map[string]string{"fetch": "testdata/teardown/teardown.go:launch"}, ""},
 	} {
-		model := modelcheck.Model{File: "testdata/callees/resolver.go", Function: "resolver.get", Actors: []string{"First"}, Follow: test.follow}
-		_, err := modelcheck.Generate(model, "Fetch")
+		model := go2tla.Model{File: "testdata/callees/resolver.go", Function: "resolver.get", Actors: []string{"First"}, Follow: test.follow}
+		_, err := go2tla.Generate(model, "Fetch")
 		if test.want == "" && err != nil || test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)) {
 			t.Errorf("%s: want %q, got %v", name, test.want, err)
 		}
@@ -163,11 +163,11 @@ func TestFollowNamesAFunctionInThePackage(t *testing.T) {
 		}
 	}
 	const other = "package callees\n\ntype gauge struct{}\n\nfunc (g *gauge) bump() {}\n"
-	model := modelcheck.Model{File: filepath.Join(dir, "twice.go"), Function: "counter.bumpTwice", Actors: []string{"First"}, Follow: map[string]string{"c.bump": "bump"}}
+	model := go2tla.Model{File: filepath.Join(dir, "twice.go"), Function: "counter.bumpTwice", Actors: []string{"First"}, Follow: map[string]string{"c.bump": "bump"}}
 	// A test file beside the caller is not searched.
-	modelcheck.WriteTestFile(t, filepath.Join(dir, "gauge_test.go"), other, 0o600)
+	go2tla.WriteTestFile(t, filepath.Join(dir, "gauge_test.go"), other, 0o600)
 	mustGenerate(t, model, "Count")
-	modelcheck.WriteTestFile(t, filepath.Join(dir, "gauge.go"), other, 0o600)
+	go2tla.WriteTestFile(t, filepath.Join(dir, "gauge.go"), other, 0o600)
 	rejectedBy(t, model, "Count", `function "bump" is ambiguous`, `gauge.go:gauge.bump"`, `twice.go:counter.bump"`)
 	model.Follow["c.bump"] = "counter.bump"
 	mustGenerate(t, model, "Count")
@@ -178,7 +178,7 @@ func TestFollowNamesAFunctionInThePackage(t *testing.T) {
 func TestFollowedFunctionMustBeSupported(t *testing.T) {
 	const code = "package worker\n\nfunc run(done chan bool) {\n\twait(done)\n}\n\nfunc wait(done chan bool) {\n\tgoto end\nend:\n}\n"
 	source := writeSource(t, "worker.go", code)
-	model := modelcheck.Model{File: source, Function: "run", Actors: []string{"Worker"}, Follow: map[string]string{"wait": "wait"}}
+	model := go2tla.Model{File: source, Function: "run", Actors: []string{"Worker"}, Follow: map[string]string{"wait": "wait"}}
 	rejectedBy(t, model, "Jobs", "worker.go:4:2: follow wait: ", "worker.go:8:2: goto is not supported")
 }
 
@@ -186,7 +186,7 @@ func TestFollowedFunctionMustBeSupported(t *testing.T) {
 func TestFollowedCallMustHaveOnePlaceInTheOrderOfSteps(t *testing.T) {
 	const code = "package nested\n\nfunc run() {\n\tuse(pick(), 1)\n}\n\nfunc pick() int { return 1 }\n"
 	source := writeSource(t, "nested.go", code)
-	model := modelcheck.Model{File: source, Function: "run", Actors: []string{"First"}, Follow: map[string]string{"pick": "pick"}}
+	model := go2tla.Model{File: source, Function: "run", Actors: []string{"First"}, Follow: map[string]string{"pick": "pick"}}
 	rejectedBy(t, model, "Nested", "nested.go:4:2: followed call pick must be a whole statement")
 }
 
@@ -266,7 +266,7 @@ out:
 }
 `
 	source := writeSource(t, "pass.go", code)
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: source, Function: "counter.run", Actors: []string{"First"},
 		Follow: map[string]string{
 			"lock": "lock", "take": "take", "unlock": "unlock", "drop": "drop", "counter.unlock": "counter.unlock", "swap": "swap",
@@ -307,7 +307,7 @@ out:
 	// and once on a new counter, which has no name in the caller, so the
 	// line keeps the name held. held.mu.Unlock binds that run alone.
 	model.Calls["held.mu.Unlock"] = []string{"UnlockNew"}
-	generated, err := modelcheck.Generate(model, "Pass")
+	generated, err := go2tla.Generate(model, "Pass")
 	if err != nil || strings.Count(generated, "held.mu.Unlock / UnlockNew") != 1 || strings.Count(generated, "c.mu.Unlock / UnlockC") != 1 {
 		t.Errorf("want one unlock bound as c's and one as the new counter's, got %v:\n%s", err, generated)
 	}
@@ -371,8 +371,8 @@ CountsAtMostOnce == n <= 1
 CountsAtMostTwice == n <= 2
 `
 
-func countModel(function string) modelcheck.Model {
-	return modelcheck.Model{
+func countModel(function string) go2tla.Model {
+	return go2tla.Model{
 		File: "testdata/callees/literals.go", Function: function, Actors: []string{"First", "Second"},
 		Calls: map[string][]string{
 			"c.mu.Lock": {"Acquire"}, "c.mu.Unlock": {"Release"}, "c.notify": {"Notify"},
@@ -385,12 +385,12 @@ func countModel(function string) modelcheck.Model {
 // where the call is, and its deferred unlock runs when the literal returns.
 func TestFunctionLiteralCalledInPlaceRunsWhereItIsCalled(t *testing.T) {
 	model := countModel("counter.add")
-	modelcheck.Verify(t, model, contract(t, "Counting", countingContract, "EveryAddCounts", "NotifiesAfterUnlocking"))
+	go2tla.Verify(t, model, contract(t, "Counting", countingContract, "EveryAddCounts", "NotifiesAfterUnlocking"))
 
 	// Control: without the lock in the literal one caller's count is lost.
 	delete(model.Calls, "c.mu.Lock")
 	delete(model.Calls, "c.mu.Unlock")
-	failure := modelcheck.ExpectViolation(t, model, contract(t, "Counting", countingContract, "EveryAddCounts"), "EveryAddCounts")
+	failure := go2tla.ExpectViolation(t, model, contract(t, "Counting", countingContract, "EveryAddCounts"), "EveryAddCounts")
 	if steps := strings.Join(failure.Steps, "\n"); !strings.Contains(steps, "literals.go:17:3  c.n = ... / Write") {
 		t.Errorf("want the write inside the literal named by its line:\n%v", failure)
 	}
@@ -402,13 +402,13 @@ func TestDeferredFunctionLiteralRunsAtEveryReturn(t *testing.T) {
 	model := countModel("counter.drain")
 	model.Assigns = map[string][]string{"c.closed": {"Close"}}
 	delete(model.Calls, "c.notify")
-	modelcheck.Verify(t, model, contract(t, "Counting", countingContract, "ClosesUnderTheLock"))
+	go2tla.Verify(t, model, contract(t, "Counting", countingContract, "ClosesUnderTheLock"))
 
 	// Control: the literal does run, on the early return as well.
 	model.Actors = []string{"First"}
 	for condition, line := range map[string]string{"TRUE": "literals.go:31:3", "FALSE": "literals.go:34:1"} {
 		model.Conditions = map[string]string{"c.n == 0": condition}
-		failure := modelcheck.ExpectViolation(t, model, contract(t, "Counting", countingContract, "NeverCloses"), "NeverCloses")
+		failure := go2tla.ExpectViolation(t, model, contract(t, "Counting", countingContract, "NeverCloses"), "NeverCloses")
 		steps := strings.Join(failure.Steps, "\n")
 		if !strings.Contains(steps, line+"  return\n") || !strings.HasSuffix(steps, "literals.go:27:3  c.closed = ... / Close  [closed: FALSE -> TRUE]") {
 			t.Errorf("c.n == 0 is %s: want the return at %s and then the close in the deferred literal:\n%v", condition, line, failure)
@@ -423,10 +423,10 @@ func TestDeferredLiteralLeavesTheOtherDeferredCallsToRun(t *testing.T) {
 	model := countModel("counter.seal")
 	model.Assigns = map[string][]string{"c.closed": {"Close"}}
 	delete(model.Calls, "c.notify")
-	modelcheck.Verify(t, model, contract(t, "Counting", countingContract, "ClosesUnderTheLock"))
+	go2tla.Verify(t, model, contract(t, "Counting", countingContract, "ClosesUnderTheLock"))
 
 	model.Actors = []string{"First"}
-	failure := modelcheck.ExpectViolation(t, model, contract(t, "Counting", countingContract, "NeverCloses"), "NeverCloses")
+	failure := go2tla.ExpectViolation(t, model, contract(t, "Counting", countingContract, "NeverCloses"), "NeverCloses")
 	generated := mustGenerate(t, model, "Counting")
 	closed, unlocked := strings.Index(generated, "literals.go:53:3 c.closed = ... / Close"), strings.Index(generated, "literals.go:51:2 deferred c.mu.Unlock / Release")
 	if closed < 0 || unlocked < 0 || !strings.HasSuffix(strings.Join(failure.Steps, "\n"), "Close  [closed: FALSE -> TRUE]") {
@@ -465,11 +465,11 @@ func TestInspectListsTheKeysOfACalledFunctionLiteral(t *testing.T) {
 	if len(o.Assigns) != 1 || len(o.Assigns[0].Statements) != 1 || strings.Contains(o.Assigns[0].Statements[0], "target.n") {
 		t.Fatalf("want one statement key that reads the counter as c, got %+v", o.Assigns)
 	}
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "testdata/callees/literals.go", Function: "counter.read", Actors: []string{"First"},
 		Assigns: map[string][]string{o.Assigns[0].Statements[0]: {"Read"}},
 	}
-	if generated, err := modelcheck.Generate(model, "Counting"); err != nil || !strings.Contains(generated, "Read(self)") {
+	if generated, err := go2tla.Generate(model, "Counting"); err != nil || !strings.Contains(generated, "Read(self)") {
 		t.Errorf("binding the listed statement key ran nothing, or: %v", err)
 	}
 }
@@ -477,8 +477,8 @@ func TestInspectListsTheKeysOfACalledFunctionLiteral(t *testing.T) {
 // A function in a test file can be followed from that file.
 func TestFollowFindsAFunctionInTheCallersOwnTestFile(t *testing.T) {
 	source := writeSource(t, "flow_test.go", "package flow\n\nfunc run() {\n\thelp()\n}\n\nfunc help() {\n\tstep()\n}\n")
-	model := modelcheck.Model{File: source, Function: "run", Actors: []string{"First"}, Follow: map[string]string{"help": "help"}, Calls: map[string][]string{"step": {"Step"}}}
-	generated, err := modelcheck.Generate(model, "Flow")
+	model := go2tla.Model{File: source, Function: "run", Actors: []string{"First"}, Follow: map[string]string{"help": "help"}, Calls: map[string][]string{"step": {"Step"}}}
+	generated, err := go2tla.Generate(model, "Flow")
 	if err != nil || !strings.Contains(generated, "flow_test.go:8:2 step / Step") {
 		t.Fatalf("want help followed inside the test file, got %v:\n%s", err, generated)
 	}
@@ -504,9 +504,9 @@ func TestFunctionFollowedFromTwoCallSitesRunsAtEach(t *testing.T) {
 	model.File, model.Actors = "testdata/callees/twice.go", []string{"First"}
 	model.Follow = map[string]string{"c.bump": "counter.bump"}
 	delete(model.Calls, "c.notify")
-	modelcheck.Verify(t, model, contract(t, "Counting", countingContract, "CountsAtMostTwice"))
+	go2tla.Verify(t, model, contract(t, "Counting", countingContract, "CountsAtMostTwice"))
 
-	failure := modelcheck.ExpectViolation(t, model, contract(t, "Counting", countingContract, "CountsAtMostOnce"), "CountsAtMostOnce")
+	failure := go2tla.ExpectViolation(t, model, contract(t, "Counting", countingContract, "CountsAtMostOnce"), "CountsAtMostOnce")
 	steps := strings.Join(failure.Steps, "\n")
 	if writes := strings.Count(steps, "twice.go:6:2  c.n = ... / Write"); writes != 2 {
 		t.Errorf("want the count written twice at bump's line, got %d:\n%v", writes, failure)
@@ -528,11 +528,11 @@ func TestFunctionIsNotFollowedIntoItself(t *testing.T) {
 	rejectedBy(t, model, "Counting", "twice.go:23:3: follow c.retry: counter.retry is already running")
 
 	model.Follow = map[string]string{"start: c.retry": "counter.retry", "c.bump": "counter.bump"}
-	modelcheck.Verify(t, model, contract(t, "Counting", countingContract, "CountsAtMostOnce"))
+	go2tla.Verify(t, model, contract(t, "Counting", countingContract, "CountsAtMostOnce"))
 
 	// Two functions that call each other end the same way.
 	source := writeSource(t, "turns.go", "package turns\n\nfunc ping() {\n\tpong()\n}\n\nfunc pong() {\n\tping()\n}\n")
-	turns := modelcheck.Model{File: source, Function: "ping", Actors: []string{"First"}, Follow: map[string]string{"ping": "ping", "pong": "pong"}}
+	turns := go2tla.Model{File: source, Function: "ping", Actors: []string{"First"}, Follow: map[string]string{"ping": "ping", "pong": "pong"}}
 	rejectedBy(t, turns, "Turns", "turns.go:8:2: follow ping: ping is already running")
 
 	// A function is not offered to follow from inside itself.
@@ -549,7 +549,7 @@ func TestFunctionIsNotFollowedIntoItself(t *testing.T) {
 	limited.File, limited.Actors = "testdata/callees/twice.go", []string{"First"}
 	limited.Follow = map[string]string{"c.retry": "counter.retry", "c.bump": "counter.bump"}
 	limited.Calls = map[string][]string{"c.mu.Lock": {"Acquire"}, "c.mu.Unlock": {"Release"}, "counter.retry: c.retry": {"Notify"}}
-	generated, err := modelcheck.Generate(limited, "Counting")
+	generated, err := go2tla.Generate(limited, "Counting")
 	if err != nil || !strings.Contains(generated, "twice.go:29:2 call c.retry") || !strings.Contains(generated, "twice.go:23:3 c.retry / Notify") {
 		t.Fatalf("want retry followed from start and bound inside itself by a key limited to it, got %v:\n%s", err, generated)
 	}
@@ -557,7 +557,7 @@ func TestFunctionIsNotFollowedIntoItself(t *testing.T) {
 	// The call retry makes to itself can be bound instead: a call is
 	// followed from one function and bound in the others.
 	model.Calls["c.retry"] = []string{"Notify"}
-	generated, err = modelcheck.Generate(model, "Counting")
+	generated, err = go2tla.Generate(model, "Counting")
 	if err != nil || !strings.Contains(generated, "twice.go:29:2 call c.retry") || !strings.Contains(generated, "twice.go:23:3 c.retry / Notify") {
 		t.Fatalf("want retry followed from start and bound inside itself, got %v:\n%s", err, generated)
 	}
@@ -566,19 +566,19 @@ func TestFunctionIsNotFollowedIntoItself(t *testing.T) {
 // Deferred calls run in the reverse of the order they were deferred.
 func TestDeferredCallsRunNewestFirst(t *testing.T) {
 	const contract = "testdata/callees/Transfer.tla"
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "testdata/callees/defers.go", Function: "transfer", Actors: []string{"First", "Second"},
 		Calls: map[string][]string{
 			"from.mu.Lock": {"LockFrom"}, "from.mu.Unlock": {"UnlockFrom"},
 			"to.mu.Lock": {"LockTo"}, "to.mu.Unlock": {"UnlockTo"},
 		},
 	}
-	modelcheck.Verify(t, model, contract)
+	go2tla.Verify(t, model, contract)
 
 	// Control: deferred in the other order, the first account is let go
 	// while the second is still held.
 	model.Function = "transferLoose"
-	failure := modelcheck.ExpectViolation(t, model, contract, "SecondHeldInsideFirst")
+	failure := go2tla.ExpectViolation(t, model, contract, "SecondHeldInsideFirst")
 	wantLastStep(t, failure, "the deferred unlock of the first account", "defers.go:27:2  deferred from.mu.Unlock / UnlockFrom")
 }
 
@@ -596,14 +596,14 @@ HoldsEveryLockUntilItWorked == released > 0 => worked
 ReleasesWhatItTook == released <= taken
 ReleasesAtMostOne == released <= 1
 `
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "testdata/callees/defers.go", Function: "lockAll", Actors: []string{"First"},
 		Calls:      map[string][]string{"l.Lock": {"Take"}, "l.Unlock": {"Release"}, "work": {"Work"}},
 		Conditions: map[string]string{"range locks": "taken < 2"},
 	}
-	modelcheck.Verify(t, model, contract(t, "Locking", locking, "HoldsEveryLockUntilItWorked", "ReleasesWhatItTook"))
+	go2tla.Verify(t, model, contract(t, "Locking", locking, "HoldsEveryLockUntilItWorked", "ReleasesWhatItTook"))
 
-	failure := modelcheck.ExpectViolation(t, model, contract(t, "Locking", locking, "ReleasesAtMostOne"), "ReleasesAtMostOne")
+	failure := go2tla.ExpectViolation(t, model, contract(t, "Locking", locking, "ReleasesAtMostOne"), "ReleasesAtMostOne")
 	if releases := strings.Count(strings.Join(failure.Steps, "\n"), "defers.go:36:3  deferred l.Unlock / Release"); releases != 2 {
 		t.Errorf("want one release for each of the two trips, got %d:\n%v", releases, failure)
 	}
@@ -611,7 +611,7 @@ ReleasesAtMostOne == released <= 1
 
 // A deferred call bound to several actions runs them in order, one step each.
 func TestDeferredCallRunsEachOfItsActions(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "testdata/cache/cache.go", Function: "cache.get", Actors: []string{"First"},
 		Calls: map[string][]string{"c.mu.Unlock": {"Flush", "Release"}},
 	}
@@ -622,7 +622,7 @@ Flush(self) == log' = <<"flush">> /\ UNCHANGED <<>>
 Release(self) == log' = <<log[1], "release">> /\ UNCHANGED <<>>
 NeverReleases == log # <<"flush", "release">>
 `
-	failure := modelcheck.ExpectViolation(t, model, contract(t, "Flushing", flushing, "NeverReleases"), "NeverReleases")
+	failure := go2tla.ExpectViolation(t, model, contract(t, "Flushing", flushing, "NeverReleases"), "NeverReleases")
 	wantLastStep(t, failure, "the second action of the deferred call", "deferred c.mu.Unlock / Release")
 }
 
@@ -703,7 +703,7 @@ func TestKeyThatNamesTwoThingsAcrossFunctionsIsRejected(t *testing.T) {
 	dir := t.TempDir()
 	write := func(code string) string {
 		file := filepath.Join(dir, "locks.go")
-		modelcheck.WriteTestFile(t, file, code, 0o600)
+		go2tla.WriteTestFile(t, file, code, 0o600)
 		return file
 	}
 	const other = `package locks
@@ -720,7 +720,7 @@ func fresh() {
 	c.mu.Unlock()
 }
 `
-	locks := modelcheck.Model{
+	locks := go2tla.Model{
 		File: write(other), Function: "counter.add", Actors: []string{"First"},
 		Follow: map[string]string{"fresh": "fresh"},
 		Calls:  map[string][]string{"c.mu.Lock": {"Acquire"}, "c.mu.Unlock": {"Release"}},
@@ -730,7 +730,7 @@ func fresh() {
 		"counter.add: c.mu.Lock": {"Acquire"}, "counter.add: c.mu.Unlock": {"Release"},
 		"fresh: c.mu.Lock": {"AcquireFresh"}, "fresh: c.mu.Unlock": {"ReleaseFresh"},
 	}
-	generated, err := modelcheck.Generate(locks, "Locks")
+	generated, err := go2tla.Generate(locks, "Locks")
 	if err != nil || !strings.Contains(generated, "locks.go:11:2 c.mu.Lock / AcquireFresh") || !strings.Contains(generated, "locks.go:4:2 c.mu.Lock / Acquire\n") {
 		t.Fatalf("want each lock bound in its own function, got %v:\n%s", err, generated)
 	}
@@ -751,7 +751,7 @@ func fresh() {
 	c.bump()
 }
 `
-	steps := modelcheck.Model{
+	steps := go2tla.Model{
 		File: write(followed), Function: "counter.add", Actors: []string{"First"},
 		Follow: map[string]string{"fresh": "fresh", "c.bump": "counter.bump"},
 	}
@@ -775,11 +775,11 @@ func global(p *flags) {
 	}
 }
 `
-	global := modelcheck.Model{
+	global := go2tla.Model{
 		File: write(packaged), Function: "root", Actors: []string{"First"}, Follow: map[string]string{"global": "global"},
 		Assigns: map[string][]string{"p.on": {"Set"}}, Conditions: map[string]string{"st.on": "packageFlag"},
 	}
-	generated, err = modelcheck.Generate(global, "Locks")
+	generated, err = go2tla.Generate(global, "Locks")
 	if err != nil || !strings.Contains(generated, "locks.go:10:2 p.on = ... / Set") || !strings.Contains(generated, "(packageFlag)") {
 		t.Fatalf("want the write through p kept apart from the package's st, got %v:\n%s", err, generated)
 	}
@@ -801,11 +801,11 @@ func merge(from *counter) {
 	from.mu.Lock()
 }
 `
-	clash := modelcheck.Model{
+	clash := go2tla.Model{
 		File: write(shadowed), Function: "counter.add", Actors: []string{"First"}, Follow: map[string]string{"merge": "merge"},
 		Calls: map[string][]string{"from.mu.Lock": {"LockPassed"}},
 	}
-	generated, err = modelcheck.Generate(clash, "Locks")
+	generated, err = go2tla.Generate(clash, "Locks")
 	if err != nil || !strings.Contains(generated, "locks.go:11:2 from.mu.Lock / LockPassed") {
 		t.Fatalf("want from to keep its name, got %v:\n%s", err, generated)
 	}
@@ -838,7 +838,7 @@ func (l *ledger) credit() {
 func lock(x *account)   { x.mu.Lock() }
 func unlock(x *account) { x.mu.Unlock() }
 `
-	ledger := modelcheck.Model{
+	ledger := go2tla.Model{
 		File: write(twice), Function: "ledger.move", Actors: []string{"First", "Second"},
 		Follow: map[string]string{"l.debit": "ledger.debit", "l.credit": "ledger.credit", "lock": "lock", "unlock": "unlock"},
 		Calls:  map[string][]string{"acct.mu.Lock": {"Acquire"}, "acct.mu.Unlock": {"Release"}},
@@ -896,9 +896,9 @@ Add(self) == conns' = read[self] + 1 /\ UNCHANGED <<serverLock, sessionLock, rea
 Drop(self) == conns' = read[self] - 1 /\ UNCHANGED <<serverLock, sessionLock, read, done>>
 EveryChangeCounts == done = {"Opener", "Closer"} => conns = 0
 `
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		Actors: []string{"Opener", "Closer"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"Opener": {File: source, Function: "Server.open"},
 			"Closer": {File: source, Function: "Session.close"},
 		},
@@ -907,13 +907,13 @@ EveryChangeCounts == done = {"Opener", "Closer"} => conns = 0
 	}
 	path := contract(t, "Conns", conns, "EveryChangeCounts")
 	// One binding for both: the model has exclusion the code does not have.
-	modelcheck.Verify(t, model, path)
+	go2tla.Verify(t, model, path)
 
 	model.Calls = map[string][]string{
 		"Server.open: s.mu.Lock": {"AcquireServer"}, "Server.open: s.mu.Unlock": {"ReleaseServer"},
 		"Session.close: s.mu.Lock": {"AcquireSession"}, "Session.close: s.mu.Unlock": {"ReleaseSession"},
 	}
-	failure := modelcheck.ExpectViolation(t, model, path, "EveryChangeCounts")
+	failure := go2tla.ExpectViolation(t, model, path, "EveryChangeCounts")
 	if steps := strings.Join(failure.Steps, "\n"); !strings.Contains(steps, "s.mu.Lock / AcquireServer") || !strings.Contains(steps, "s.mu.Lock / AcquireSession") {
 		t.Errorf("want each function to take its own lock:\n%v", failure)
 	}
@@ -933,8 +933,8 @@ NeverBad == ~failed
 // copy spelled as what the caller passed would read or write the caller's
 // state later instead, and every one of them would pass.
 func TestParameterThatHoldsACopyIsNotTheCallersState(t *testing.T) {
-	model := func(function string, follow map[string]string) modelcheck.Model {
-		return modelcheck.Model{
+	model := func(function string, follow map[string]string) go2tla.Model {
+		return go2tla.Model{
 			File: "testdata/callees/values.go", Function: function, Actors: []string{"First"},
 			Follow:     follow,
 			Calls:      map[string][]string{"bad": {"Bad"}},
@@ -947,34 +947,34 @@ func TestParameterThatHoldsACopyIsNotTheCallersState(t *testing.T) {
 	// The deferred literal's argument is read at the defer statement.
 	snap := model("snap", nil)
 	snap.Assigns["st.on = false"] = []string{"Clear"}
-	modelcheck.ExpectViolation(t, snap, path, "NeverBad")
+	go2tla.ExpectViolation(t, snap, path, "NeverBad")
 
 	// A flag passed by value is read at the call. Another caller clearing it
 	// while the helper pauses does not change what the helper tests.
 	peek := model("peek", map[string]string{"late": "late"})
 	peek.Actors = []string{"First", "Second"}
 	peek.Calls["pause"] = []string{"Clear"}
-	modelcheck.ExpectViolation(t, peek, path, "NeverBad")
+	go2tla.ExpectViolation(t, peek, path, "NeverBad")
 
 	// A write to a copy of the struct is not a write to the caller's.
 	keep := model("keep", map[string]string{"reset": "reset"})
-	generated, err := modelcheck.Generate(keep, "Flagging")
+	generated, err := go2tla.Generate(keep, "Flagging")
 	if err != nil || strings.Contains(generated, "st.on = false") {
 		t.Fatalf("reset's write to its copy is spelled as a write to st, or: %v\n%s", err, generated)
 	}
-	modelcheck.ExpectViolation(t, keep, path, "NeverBad")
+	go2tla.ExpectViolation(t, keep, path, "NeverBad")
 }
 
 // In (*Type).method(x, y) the first argument is the receiver, whatever
 // parameters the method has.
 func TestMethodCalledByItsTypeTakesTheFirstArgumentAsReceiver(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "testdata/callees/values.go", Function: "through", Actors: []string{"First"},
 		Follow:     map[string]string{"(*flags).test": "flags.test"},
 		Calls:      map[string][]string{"bad": {"Bad"}},
 		Conditions: map[string]string{"other.on": "TRUE", "st.on": "flag"},
 	}
-	failure := modelcheck.ExpectViolation(t, model, contract(t, "Flagging", flagging, "NeverBad"), "NeverBad")
+	failure := go2tla.ExpectViolation(t, model, contract(t, "Flagging", flagging, "NeverBad"), "NeverBad")
 	if steps := strings.Join(failure.Steps, "\n"); !strings.Contains(steps, "values.go:49:5  other.on") {
 		t.Errorf("want test to read the flag of its second argument:\n%v", failure)
 	}
@@ -990,7 +990,7 @@ func TestFunctionLiteralCannotBeBoundAway(t *testing.T) {
 // A followed call in code that never runs is reported as a bound one is.
 func TestFollowedCallInCodeThatNeverRunsIsReported(t *testing.T) {
 	source := writeSource(t, "dead.go", "package dead\n\nfunc run() {\n\treturn\n\thelp()\n}\n\nfunc help() {}\n")
-	model := modelcheck.Model{File: source, Function: "run", Actors: []string{"First"}, Follow: map[string]string{"help": "help"}}
+	model := go2tla.Model{File: source, Function: "run", Actors: []string{"First"}, Follow: map[string]string{"help": "help"}}
 	rejectedBy(t, model, "Dead", `followed call "help" is only in code that never runs`)
 }
 
@@ -1003,7 +1003,7 @@ func writeFiles(t *testing.T, files map[string]string) string {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		modelcheck.WriteTestFile(t, path, code, 0o600)
+		go2tla.WriteTestFile(t, path, code, 0o600)
 	}
 	return dir
 }
@@ -1031,13 +1031,13 @@ func twice() {
 func touch(x *Account) { x.mu.Lock() }
 `})
 	file := filepath.Join(dir, "acct.go")
-	values := modelcheck.Model{
+	values := go2tla.Model{
 		File: file, Function: "transfer", Actors: []string{"First"},
 		Follow: map[string]string{"lockA": "Account.lock", "lockB": "Account.lock"},
 		Calls:  map[string][]string{"acc.mu.Lock": {"Acquire"}},
 	}
 	rejectedBy(t, values, "Acct", `Calls key "acc.mu.Lock" names one thing in the run of Account.lock called at`)
-	results := modelcheck.Model{
+	results := go2tla.Model{
 		File: file, Function: "twice", Actors: []string{"First"},
 		Follow: map[string]string{"touch": "touch"},
 		Calls:  map[string][]string{"x.mu.Lock": {"Acquire"}},
@@ -1045,7 +1045,7 @@ func touch(x *Account) { x.mu.Lock() }
 	rejectedBy(t, results, "Acct", `Calls key "x.mu.Lock" names one thing in the run of touch called at`)
 	// Called once, the key binds.
 	values.Follow = map[string]string{"lockA": "Account.lock"}
-	if generated, err := modelcheck.Generate(values, "Acct"); err != nil || !strings.Contains(generated, "acc.mu.Lock / Acquire") {
+	if generated, err := go2tla.Generate(values, "Acct"); err != nil || !strings.Contains(generated, "acc.mu.Lock / Acquire") {
 		t.Fatalf("want the one run bound, got %v", err)
 	}
 }
@@ -1057,7 +1057,7 @@ func TestFunctionsOfOneNameInTwoPackagesAreToldApart(t *testing.T) {
 		"one/a.go": "package one\n\nfunc get() {\n\tmu := newMutex()\n\tmu.Lock()\n\tfetch()\n}\n",
 		"two/b.go": "package two\n\nfunc get() {\n\tmu := newMutex()\n\tmu.Lock()\n}\n",
 	})
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: filepath.Join(dir, "one/a.go"), Function: "get", Actors: []string{"First"},
 		Follow: map[string]string{"fetch": filepath.Join(dir, "two/b.go") + ":get"},
 		Calls:  map[string][]string{"mu.Lock": {"Acquire"}},
@@ -1084,12 +1084,12 @@ func (d *Derived) run() {
 	d.lock()
 }
 `})
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: filepath.Join(dir, "embed.go"), Function: "Derived.run", Actors: []string{"First"},
 		Follow: map[string]string{"d.lock": "Base.lock"},
 		Calls:  map[string][]string{"d.mu.Lock": {"LockDerived"}, "d.Base.mu.Lock": {"LockBase"}},
 	}
-	generated, err := modelcheck.Generate(model, "Embed")
+	generated, err := go2tla.Generate(model, "Embed")
 	if err != nil || !strings.Contains(generated, "embed.go:5:25 d.Base.mu.Lock / LockBase") || !strings.Contains(generated, "embed.go:13:2 d.mu.Lock / LockDerived") {
 		t.Fatalf("want the base's lock and the derived lock apart, got %v:\n%s", err, generated)
 	}
@@ -1098,11 +1098,11 @@ func (d *Derived) run() {
 // A function passed &x reads and writes x through *p, which is spelled x.
 func TestPointerToAVariableIsSpelledAsTheVariable(t *testing.T) {
 	file := writeSource(t, "set.go", "package set\n\nfunc caller() {\n\tvar x int\n\tset(&x)\n}\n\nfunc set(p *int) {\n\t*p = 1\n}\n")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: file, Function: "caller", Actors: []string{"First"},
 		Follow: map[string]string{"set": "set"}, Assigns: map[string][]string{"x": {"Set"}},
 	}
-	if generated, err := modelcheck.Generate(model, "Set"); err != nil || !strings.Contains(generated, "set.go:9:3 x = ... / Set") {
+	if generated, err := go2tla.Generate(model, "Set"); err != nil || !strings.Contains(generated, "set.go:9:3 x = ... / Set") {
 		t.Fatalf("want *p = 1 bound as x, got %v:\n%s", err, generated)
 	}
 }
@@ -1129,7 +1129,7 @@ func helper(done bool) {
 }
 `})
 	file := filepath.Join(dir, "sw.go")
-	outlines := mustInspectModel(t, modelcheck.Model{File: file, Function: "sw", Actors: []string{"First"}, Follow: map[string]string{"helper": "helper"}})
+	outlines := mustInspectModel(t, go2tla.Model{File: file, Function: "sw", Actors: []string{"First"}, Follow: map[string]string{"helper": "helper"}})
 	var keys []string
 	for _, o := range outlines {
 		for _, c := range o.Conditions {
@@ -1139,8 +1139,8 @@ func helper(done bool) {
 	if got := strings.Join(keys, "; "); got != "sw: flag == true ; sw: flag == false " {
 		t.Errorf("conditions listed: %q", got)
 	}
-	model := modelcheck.Model{File: file, Function: "sw", Actors: []string{"First"}, Conditions: map[string]string{"flag == true": "on", "flag == false": "off"}}
-	if generated, err := modelcheck.Generate(model, "Sw"); err != nil || !strings.Contains(generated, "(on)") || !strings.Contains(generated, "(off)") {
+	model := go2tla.Model{File: file, Function: "sw", Actors: []string{"First"}, Conditions: map[string]string{"flag == true": "on", "flag == false": "off"}}
+	if generated, err := go2tla.Generate(model, "Sw"); err != nil || !strings.Contains(generated, "(on)") || !strings.Contains(generated, "(off)") {
 		t.Errorf("want both cases bound, got %v", err)
 	}
 }
@@ -1176,9 +1176,9 @@ func await(ch chan struct{}) {
 		"Ready.cfg": "INIT GoInit\nNEXT GoNext\nINVARIANT NeverEarly\n",
 	})
 	file, contract := filepath.Join(dir, "wait.go"), filepath.Join(dir, "Ready.tla")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		Actors: []string{"Server", "Opener"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"Server": {File: file, Function: "server.serve"}, "Opener": {File: file, Function: "server.open"},
 		},
 		Follow:   map[string]string{"await": "await"},
@@ -1186,12 +1186,12 @@ func await(ch chan struct{}) {
 		Sends:    map[string][]string{"s.ready": {"Open"}},
 		Receives: map[string][]string{"s.ready": {"Take"}},
 	}
-	modelcheck.Verify(t, model, contract)
+	go2tla.Verify(t, model, contract)
 
 	// Control: not followed, the wait is gone and the server handles early.
 	delete(model.Follow, "await")
 	delete(model.Receives, "s.ready")
-	failure := modelcheck.ExpectViolation(t, model, contract, "NeverEarly")
+	failure := go2tla.ExpectViolation(t, model, contract, "NeverEarly")
 	wantLastStep(t, failure, "the early handle", "wait.go:5:2  s.handle / Handle")
 }
 
@@ -1225,7 +1225,7 @@ func kick() {
 func hit() {}
 `)
 	file, contract := filepath.Join(dir, "spawn.go"), filepath.Join(dir, "Hits.tla")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: file, Function: "run", Actors: []string{"Runner"},
 		Follow: map[string]string{"kick": "kick"}, Calls: map[string][]string{"hit": {"Hit"}},
 	}
@@ -1233,7 +1233,7 @@ func hit() {}
 	rejectedBy(t, model, "Hits", "spawn.go:9:2: go statement not bound: this go statement starts a function literal that contains the bound call hit")
 	model.Actors = append(model.Actors, "Kicked")
 	model.Go = map[string][]string{"kick func": {"Kicked"}}
-	failure := modelcheck.ExpectViolation(t, model, contract, "AtMostOne")
+	failure := go2tla.ExpectViolation(t, model, contract, "AtMostOne")
 	steps := strings.Join(failure.Steps, "\n")
 	if !strings.Contains(steps, "spawn.go:9:2  go func (starts Kicked)") || !strings.Contains(steps, "Kicked  "+file+":10:3  hit / Hit") && !strings.Contains(steps, "Kicked  "+strings.TrimPrefix(file, "/")+":10:3  hit / Hit") {
 		t.Errorf("want the literal started from kick and its hit run by Kicked:\n%v", failure)
@@ -1272,13 +1272,13 @@ var shared *counter
 		"Spin.tla": "---- MODULE Spin ----\nEXTENDS Naturals\nVARIABLES n\nvars == <<n>>\nInit == n = 0\nTick(self) == n' = n + 1\nNeverNegative == n >= 0\n====\n",
 		"Spin.cfg": "INIT GoInit\nNEXT GoNext\nINVARIANT NeverNegative\n",
 	})
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: filepath.Join(dir, "spin.go"), Function: "run", Actors: []string{"Runner", "Spinner"},
 		Follow: map[string]string{"spin": "spin"},
 		Calls:  map[string][]string{"c.tick": {"Tick"}, "shared.tick": {"Tick"}},
 		Go:     map[string][]string{"spin func": {"Spinner"}},
 	}
-	err := check(t, t.Context(), model, filepath.Join(dir, "Spin.tla"), modelcheck.MaxStates(200))
+	err := check(t, t.Context(), model, filepath.Join(dir, "Spin.tla"), go2tla.MaxStates(200))
 	stopped := mustBeUnfinished(t, err)
 	var listed []string
 	for _, l := range stopped.Loops {
@@ -1293,13 +1293,13 @@ var shared *counter
 // counted in source order.
 func TestGoStatementInACalledLiteralHasAKey(t *testing.T) {
 	file := writeSource(t, "w.go", "package w\n\nfunc parent() {\n\tgo func() { hit() }()\n\tfunc() {\n\t\tgo func() { hit() }()\n\t}()\n}\n\nfunc hit() {}\n")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: file, Function: "parent", Actors: []string{"Parent", "First", "Second"},
 		Calls: map[string][]string{"hit": {"Hit"}}, Go: map[string][]string{"func": {"First"}},
 	}
 	rejectedBy(t, model, "Hits", "w.go:6:3: go statement not bound: this go statement starts a function literal that contains the bound call hit", `Model.Go["func#2"]`)
 	model.Go["func#2"] = []string{"Second"}
-	generated, err := modelcheck.Generate(model, "Hits")
+	generated, err := go2tla.Generate(model, "Hits")
 	if err != nil || !strings.Contains(generated, "go func#2 (starts Second)") {
 		t.Fatalf("want the second goroutine started, got %v", err)
 	}
@@ -1313,13 +1313,13 @@ func TestStoppedSearchListsALoopUnderEachKey(t *testing.T) {
 		"Spin.tla": "---- MODULE Spin ----\nEXTENDS Naturals\nVARIABLES n\nvars == <<n>>\nInit == n = 0\nTick(self) == n' = n + 1\nNeverNegative == n >= 0\n====\n",
 		"Spin.cfg": "INIT GoInit\nNEXT GoNext\nINVARIANT NeverNegative\n",
 	})
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: filepath.Join(dir, "spin.go"), Function: "run", Actors: []string{"Runner"},
 		Follow:     map[string]string{"spin": "spin"},
 		Calls:      map[string][]string{"a.tick": {"Tick"}, "b.tick": {"Tick"}},
 		Conditions: map[string]string{"a.busy": "FALSE"},
 	}
-	err := check(t, t.Context(), model, filepath.Join(dir, "Spin.tla"), modelcheck.MaxStates(200))
+	err := check(t, t.Context(), model, filepath.Join(dir, "Spin.tla"), go2tla.MaxStates(200))
 	stopped := mustBeUnfinished(t, err)
 	var listed []string
 	for _, l := range stopped.Loops {
@@ -1334,7 +1334,7 @@ func TestStoppedSearchListsALoopUnderEachKey(t *testing.T) {
 // and the error names the spelling the code uses.
 func TestKeyInAFollowedFunctionUsesTheCallersSpelling(t *testing.T) {
 	file := writeSource(t, "spin.go", "package spin\n\nfunc run(a *counter) {\n\tspin(a)\n}\n\nfunc spin(s *counter) {\n\ts.tick()\n}\n")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: file, Function: "run", Actors: []string{"Runner"},
 		Follow: map[string]string{"spin": "spin"}, Calls: map[string][]string{"spin: s.tick": {"Tick"}},
 	}
@@ -1352,18 +1352,18 @@ func parent() { hit(); go worker() }
 func other() {}
 func second() { go other() }
 `)
-	m := modelcheck.Model{
+	m := go2tla.Model{
 		File: file, Function: "parent", Actors: []string{"Parent"},
 		Calls: map[string][]string{"hit": {"Hit"}}, Go: map[string][]string{"worker": {}},
 	}
-	generated, err := modelcheck.Generate(m, "Hits")
+	generated, err := go2tla.Generate(m, "Hits")
 	if err != nil || strings.Contains(generated, "EveryGoStatementStartsANamedActor") || strings.Contains(generated, "go worker") {
 		t.Fatalf("want an empty list to start nothing, got %v:\n%s", err, generated)
 	}
 	m.Actors = []string{"Parent", "Second", "Other"}
-	m.Processes = map[string]modelcheck.Process{"Second": {File: file, Function: "second"}, "Other": {File: file, Function: "other"}}
+	m.Processes = map[string]go2tla.Process{"Second": {File: file, Function: "second"}, "Other": {File: file, Function: "other"}}
 	m.Go["other"] = []string{"Other"}
-	generated, err = modelcheck.Generate(m, "Hits")
+	generated, err = go2tla.Generate(m, "Hits")
 	if err != nil || !strings.Contains(generated, "EveryGoStatementStartsANamedActor ==") {
 		t.Fatalf("want the invariant for the bound go statement, got %v", err)
 	}
@@ -1374,13 +1374,13 @@ func second() { go other() }
 func TestGoStatementOfPackageCodeRunsWhenBound(t *testing.T) {
 	dir := writeHits(t, "w.go", "package w\n\nfunc parent() {\n\thit()\n\tgo worker()\n}\n\nfunc worker() {\n\thit()\n}\n\nfunc hit() {}\n")
 	file := filepath.Join(dir, "w.go")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: file, Function: "parent", Actors: []string{"Parent", "Worker"},
 		Calls:     map[string][]string{"hit": {"Hit"}},
 		Go:        map[string][]string{"worker": {"Worker"}},
-		Processes: map[string]modelcheck.Process{"Worker": {File: file, Function: "worker"}},
+		Processes: map[string]go2tla.Process{"Worker": {File: file, Function: "worker"}},
 	}
-	failure := modelcheck.ExpectViolation(t, model, filepath.Join(dir, "Hits.tla"), "AtMostOne")
+	failure := go2tla.ExpectViolation(t, model, filepath.Join(dir, "Hits.tla"), "AtMostOne")
 	wantLastStep(t, failure, "the worker's hit", "w.go:9:2  hit / Hit")
 }
 
@@ -1401,12 +1401,12 @@ func TestInspectMarksAGoStatementToBind(t *testing.T) {
 // though the literal does bound work.
 func TestEmptyGoListLeavesALiteralOut(t *testing.T) {
 	file := writeSource(t, "w.go", "package w\n\nfunc parent() {\n\thit()\n\tgo func() { hit() }()\n}\n\nfunc hit() {}\n")
-	model := modelcheck.Model{File: file, Function: "parent", Actors: []string{"Parent"}, Calls: map[string][]string{"hit": {"Hit"}}}
-	if _, err := modelcheck.Generate(model, "Hits"); !errors.Is(err, modelcheck.ErrUnboundGo) || !strings.Contains(err.Error(), `or write Model.Go["func"] = []string{} to say it starts nothing modeled`) {
+	model := go2tla.Model{File: file, Function: "parent", Actors: []string{"Parent"}, Calls: map[string][]string{"hit": {"Hit"}}}
+	if _, err := go2tla.Generate(model, "Hits"); !errors.Is(err, go2tla.ErrUnboundGo) || !strings.Contains(err.Error(), `or write Model.Go["func"] = []string{} to say it starts nothing modeled`) {
 		t.Fatalf("want the literal refused with both ways out, got %v", err)
 	}
 	model.Go = map[string][]string{"func": {}}
-	if generated, err := modelcheck.Generate(model, "Hits"); err != nil || strings.Contains(generated, "go func") {
+	if generated, err := go2tla.Generate(model, "Hits"); err != nil || strings.Contains(generated, "go func") {
 		t.Fatalf("want the literal left out, got %v", err)
 	}
 }
@@ -1437,7 +1437,7 @@ func TestUnboundLiteralIsReadAsTheGeneratorReadsIt(t *testing.T) {
 		},
 	} {
 		dir := writeFiles(t, map[string]string{"w.go": "package w\n\n" + tc.code})
-		model := modelcheck.Model{File: filepath.Join(dir, "w.go"), Function: "parent", Actors: []string{"Parent"}}
+		model := go2tla.Model{File: filepath.Join(dir, "w.go"), Function: "parent", Actors: []string{"Parent"}}
 		if tc.calls != "" {
 			model.Calls = map[string][]string{tc.calls: {"Hit"}}
 		}
@@ -1447,11 +1447,11 @@ func TestUnboundLiteralIsReadAsTheGeneratorReadsIt(t *testing.T) {
 		if tc.follow != "" {
 			model.Follow = map[string]string{tc.follow: tc.follow}
 		}
-		if _, err := modelcheck.Generate(model, "Hits"); !errors.Is(err, modelcheck.ErrUnboundGo) || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), tc.also) {
+		if _, err := go2tla.Generate(model, "Hits"); !errors.Is(err, go2tla.ErrUnboundGo) || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), tc.also) {
 			t.Errorf("%s: want the literal refused because it %s %s, got %v", name, tc.want, tc.also, err)
 		}
 		model.Go = map[string][]string{"func": {}}
-		if _, err := modelcheck.Generate(model, "Hits"); err != nil {
+		if _, err := go2tla.Generate(model, "Hits"); err != nil {
 			t.Errorf("%s: want an empty list to leave the literal out, got %v", name, err)
 		}
 	}
@@ -1461,12 +1461,12 @@ func TestUnboundLiteralIsReadAsTheGeneratorReadsIt(t *testing.T) {
 // and the second hit breaks the rule.
 func TestBoundLiteralCountsTheWorkOfALiteralItCalls(t *testing.T) {
 	dir := writeHits(t, "w.go", "package w\n\ntype counter struct{}\n\nfunc (c *counter) hit() {}\n\nfunc parent(c *counter) {\n\tc.hit()\n\tgo func() {\n\t\tfunc(target *counter) { target.hit() }(c)\n\t}()\n}\n")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: filepath.Join(dir, "w.go"), Function: "parent", Actors: []string{"Parent", "Spawned"},
 		Calls: map[string][]string{"c.hit": {"Hit"}},
 		Go:    map[string][]string{"func": {"Spawned"}},
 	}
-	failure := modelcheck.ExpectViolation(t, model, filepath.Join(dir, "Hits.tla"), "AtMostOne")
+	failure := go2tla.ExpectViolation(t, model, filepath.Join(dir, "Hits.tla"), "AtMostOne")
 	wantLastStep(t, failure, "the called literal's hit", "w.go:10:27  c.hit / Hit")
 }
 
@@ -1480,13 +1480,13 @@ func TestGoStatementOfAFunctionInASiblingTestFileIsRefused(t *testing.T) {
 		"project[1]/worker_test.go":   "package w\n\nfunc worker() { hit() }\n",
 		"project[1]/external_test.go": "package w_test\n\nfunc other() {}\n",
 	}), "project[1]")
-	model := modelcheck.Model{File: filepath.Join(dir, "parent_test.go"), Function: "parent", Actors: []string{"Parent"}, Calls: map[string][]string{"hit": {"Hit"}}}
-	if _, err := modelcheck.Generate(model, "Hits"); !errors.Is(err, modelcheck.ErrUnboundGo) || !strings.Contains(err.Error(), "it may start worker") {
+	model := go2tla.Model{File: filepath.Join(dir, "parent_test.go"), Function: "parent", Actors: []string{"Parent"}, Calls: map[string][]string{"hit": {"Hit"}}}
+	if _, err := go2tla.Generate(model, "Hits"); !errors.Is(err, go2tla.ErrUnboundGo) || !strings.Contains(err.Error(), "it may start worker") {
 		t.Fatalf("want go worker() refused, got %v", err)
 	}
 	// A test file of the external test package is another package.
 	model.File = filepath.Join(dir, "external_test.go")
-	modelcheck.WriteTestFile(t, model.File, "package w_test\n\nfunc hit() {}\n\nfunc parent() {\n\thit()\n\tgo worker()\n}\n", 0o600)
+	go2tla.WriteTestFile(t, model.File, "package w_test\n\nfunc hit() {}\n\nfunc parent() {\n\thit()\n\tgo worker()\n}\n", 0o600)
 	mustGenerate(t, model, "Hits")
 }
 
@@ -1494,12 +1494,12 @@ func TestGoStatementOfAFunctionInASiblingTestFileIsRefused(t *testing.T) {
 // for what it starts, so a literal that runs it must be bound.
 func TestUnboundLiteralThatStartsABoundGoroutineUnderTheCallersNameIsRefused(t *testing.T) {
 	file := writeSource(t, "w.go", "package w\n\nfunc work() {}\n\nfunc parent(run func()) {\n\tgo run()\n\tgo func() {\n\t\tfunc(fn func()) { go fn() }(run)\n\t}()\n}\n")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: file, Function: "parent", Actors: []string{"Parent", "W1", "W2"},
 		Go:        map[string][]string{"run": {"W1", "W2"}},
-		Processes: map[string]modelcheck.Process{"W1": {File: file, Function: "work"}, "W2": {File: file, Function: "work"}},
+		Processes: map[string]go2tla.Process{"W1": {File: file, Function: "work"}, "W2": {File: file, Function: "work"}},
 	}
-	if _, err := modelcheck.Generate(model, "Hits"); !errors.Is(err, modelcheck.ErrUnboundGo) || !strings.Contains(err.Error(), "contains the bound go statement run") {
+	if _, err := go2tla.Generate(model, "Hits"); !errors.Is(err, go2tla.ErrUnboundGo) || !strings.Contains(err.Error(), "contains the bound go statement run") {
 		t.Fatalf("want the literal refused for its go run, got %v", err)
 	}
 	model.Go["func"] = []string{}
@@ -1510,14 +1510,14 @@ func TestUnboundLiteralThatStartsABoundGoroutineUnderTheCallersNameIsRefused(t *
 // out says so, and not that its code never runs.
 func TestKeyOnlyInALeftOutLiteralSaysSo(t *testing.T) {
 	file := writeSource(t, "w.go", "package w\n\nfunc hit() {}\n\nfunc helper() {}\n\nfunc work() {}\n\nfunc parent(ch chan int) {\n\tgo func() {\n\t\thit()\n\t\thelper()\n\t\tch <- 1\n\t\tgo work()\n\t}()\n}\n")
-	for key, model := range map[string]modelcheck.Model{
+	for key, model := range map[string]go2tla.Model{
 		`modeled call "hit"`:                 {Calls: map[string][]string{"hit": {"Hit"}}},
 		`followed call "helper"`:             {Follow: map[string]string{"helper": "helper"}},
 		`modeled send on "ch" (Model.Sends)`: {Sends: map[string][]string{"ch": {"Put"}}},
 		`modeled go statement "work" (Model.Go)`: {
 			Actors:    []string{"Parent", "W"},
 			Go:        map[string][]string{"work": {"W"}},
-			Processes: map[string]modelcheck.Process{"W": {File: file, Function: "work"}},
+			Processes: map[string]go2tla.Process{"W": {File: file, Function: "work"}},
 		},
 	} {
 		model.File, model.Function = file, "parent"
@@ -1534,12 +1534,12 @@ func TestKeyOnlyInALeftOutLiteralSaysSo(t *testing.T) {
 // as it does not when the literal is bound.
 func TestUnboundLiteralIsReadWithTheModelAsWritten(t *testing.T) {
 	file := writeSource(t, "w.go", "package w\n\nfunc hit() {}\n\nfunc noop() {}\n\nfunc helper() { hit() }\n\nfunc parent() {\n\thit()\n\thelper()\n\tgo func() {\n\t\thelper()\n\t}()\n}\n")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: file, Function: "parent", Actors: []string{"Parent"},
 		Calls:  map[string][]string{"hit": {"Hit"}},
 		Follow: map[string]string{"parent: hit": "noop", "helper": "helper"},
 	}
-	if _, err := modelcheck.Generate(model, "Hits"); !errors.Is(err, modelcheck.ErrUnboundGo) || !strings.Contains(err.Error(), "contains the bound call hit") {
+	if _, err := go2tla.Generate(model, "Hits"); !errors.Is(err, go2tla.ErrUnboundGo) || !strings.Contains(err.Error(), "contains the bound call hit") {
 		t.Fatalf("want the literal refused for the hit its helper makes, got %v", err)
 	}
 }
@@ -1548,12 +1548,12 @@ func TestUnboundLiteralIsReadWithTheModelAsWritten(t *testing.T) {
 // the reading instead of reading each other without end.
 func TestLiteralsThatStartEachOthersFunctionsAreReadOnce(t *testing.T) {
 	file := writeSource(t, "w.go", "package w\n\nfunc hit() {}\n\nfunc a() {\n\tgo func() {\n\t\tb()\n\t}()\n}\n\nfunc b() {\n\thit()\n\tgo func() {\n\t\ta()\n\t}()\n}\n")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: file, Function: "a", Actors: []string{"A"},
 		Calls:  map[string][]string{"hit": {"Hit"}},
 		Follow: map[string]string{"a": "a", "b": "b"},
 	}
-	if _, err := modelcheck.Generate(model, "Hits"); !errors.Is(err, modelcheck.ErrUnboundGo) || !strings.Contains(err.Error(), "w.go:6:2") || !strings.Contains(err.Error(), "contains the bound call hit") {
+	if _, err := go2tla.Generate(model, "Hits"); !errors.Is(err, go2tla.ErrUnboundGo) || !strings.Contains(err.Error(), "w.go:6:2") || !strings.Contains(err.Error(), "contains the bound call hit") {
 		t.Fatalf("want a's literal refused for b's hit, got %v", err)
 	}
 }
@@ -1562,7 +1562,7 @@ func TestLiteralsThatStartEachOthersFunctionsAreReadOnce(t *testing.T) {
 // that never runs says so.
 func TestKeyOnlyInDeadCodeOfABoundLiteralSaysItNeverRuns(t *testing.T) {
 	file := writeSource(t, "w.go", "package w\n\nfunc hit() {}\n\nfunc parent(ch chan int) {\n\tgo func() {\n\t\treturn\n\t\thit()\n\t\tch <- 1\n\t}()\n}\n")
-	for want, model := range map[string]modelcheck.Model{
+	for want, model := range map[string]go2tla.Model{
 		`modeled call "hit" is only in code that never runs`:                 {Calls: map[string][]string{"hit": {"Hit"}}},
 		`modeled send on "ch" (Model.Sends) is only in code that never runs`: {Sends: map[string][]string{"ch": {"Put"}}},
 	} {
@@ -1594,7 +1594,7 @@ func TestGoroutineOfAFollowedFunctionCannotReadACallersVariable(t *testing.T) {
 			want: "reads flag, which this call of helper spells ready,",
 		},
 	} {
-		model := modelcheck.Model{
+		model := go2tla.Model{
 			File: writeSource(t, "w.go", "package w\n\n"+tc.code), Function: "parent", Actors: []string{"Parent", "Spawned"},
 			Calls:  map[string][]string{tc.call: {"Hit"}},
 			Follow: map[string]string{"helper": "helper"},
@@ -1615,13 +1615,13 @@ func TestGoroutineOfAFollowedFunctionReadsWhatHolds(t *testing.T) {
 	const counter = "type counter struct{}\n\nfunc (c *counter) hit() {}\n\nfunc hit() {}\n\n"
 	generate := func(code string, goList []string) error {
 		dir := writeFiles(t, map[string]string{"w.go": "package w\n\n" + counter + code})
-		model := modelcheck.Model{
+		model := go2tla.Model{
 			File: filepath.Join(dir, "w.go"), Function: "parent", Actors: append([]string{"Parent"}, goList...),
 			Calls:  map[string][]string{"hit": {"Hit"}},
 			Follow: map[string]string{"helper": "helper"},
 			Go:     map[string][]string{"func": goList},
 		}
-		_, err := modelcheck.Generate(model, "Hits")
+		_, err := go2tla.Generate(model, "Hits")
 		return err
 	}
 	for name, code := range map[string]string{
@@ -1662,7 +1662,7 @@ func checkGoCallees(t testing.TB, dir string, depth int, argument string) {
 	t.Helper()
 	// Give imports and interface methods local namesakes. The declaration
 	// selected at the call site determines which goroutines need actors.
-	modelcheck.WriteTestFile(t, filepath.Join(dir, "more.go"), `package w
+	go2tla.WriteTestFile(t, filepath.Join(dir, "more.go"), `package w
 
 type w struct{ f func() }
 func (w) run() {}
@@ -1740,15 +1740,15 @@ import (
 }
 `, generic)
 	file := filepath.Join(dir, "w.go")
-	modelcheck.WriteTestFile(t, file, code.String(), 0o600)
-	outlines, err := modelcheck.InspectFile(file)
+	go2tla.WriteTestFile(t, file, code.String(), 0o600)
+	outlines, err := go2tla.InspectFile(file)
 	if err != nil || len(outlines) != len(cases)+1 {
 		t.Fatalf("want %d parent functions, got %d, %v", len(cases)+1, len(outlines), err)
 	}
 	for i, tc := range cases {
 		checkGoBinding(t, file, outlines[i], tc.bind)
 	}
-	o, err := modelcheck.Inspect(file, "parent")
+	o, err := go2tla.Inspect(file, "parent")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1785,7 +1785,7 @@ func TestInspectMarksAGoStatementByItsDeclaration(t *testing.T) {
 	}
 }
 
-func checkGoBinding(t testing.TB, file string, o modelcheck.Outline, bind bool) {
+func checkGoBinding(t testing.TB, file string, o go2tla.Outline, bind bool) {
 	t.Helper()
 	sites := o.Goroutines
 	for len(sites) == 1 && sites[0].Body != nil {
@@ -1794,11 +1794,11 @@ func checkGoBinding(t testing.TB, file string, o modelcheck.Outline, bind bool) 
 	if len(sites) != 1 || sites[0].Bind != bind {
 		t.Fatalf("want one go statement with Bind %v, got %v", bind, sites)
 	}
-	_, err := modelcheck.Generate(modelcheck.Model{File: file, Function: o.Function, Actors: []string{"Parent"}}, "Hits")
+	_, err := go2tla.Generate(go2tla.Model{File: file, Function: o.Function, Actors: []string{"Parent"}}, "Hits")
 	if !bind && err != nil {
 		t.Errorf("go %s: want no binding required, got %v", sites[0].Key, err)
 	}
-	if bind && (!errors.Is(err, modelcheck.ErrUnboundGo) || !strings.Contains(err.Error(), "w.go:") || !strings.Contains(err.Error(), "name the actors it starts in Model.Go[") || !strings.Contains(err.Error(), "= []string{} to say it starts nothing modeled")) {
+	if bind && (!errors.Is(err, go2tla.ErrUnboundGo) || !strings.Contains(err.Error(), "w.go:") || !strings.Contains(err.Error(), "name the actors it starts in Model.Go[") || !strings.Contains(err.Error(), "= []string{} to say it starts nothing modeled")) {
 		t.Errorf("go %s: want refusal with both ways out, got %v", sites[0].Key, err)
 	}
 }
@@ -1832,12 +1832,12 @@ func parent(s *store) {
 func mark(m locks) { m["x"] = true }
 `})
 	for key, action := range map[string]string{"s.marks[\"x\"]": "Mark", "d.base.held": "Take"} {
-		model := modelcheck.Model{
+		model := go2tla.Model{
 			File: filepath.Join(dir, "w.go"), Function: "parent", Actors: []string{"Parent"},
 			Follow:  map[string]string{"mark": "mark", "d.take": "base.take"},
 			Assigns: map[string][]string{key: {action}},
 		}
-		if _, err := modelcheck.Generate(model, "Hits"); err != nil {
+		if _, err := go2tla.Generate(model, "Hits"); err != nil {
 			t.Errorf("want %s in the caller's spelling to bind, got %v", key, err)
 		}
 	}
@@ -1848,14 +1848,14 @@ var raceEnabled bool
 
 // Review of the type-checked resolution: what each case below got wrong.
 func TestTypedResolutionCases(t *testing.T) {
-	generate := func(t *testing.T, files map[string]string, model modelcheck.Model) error {
+	generate := func(t *testing.T, files map[string]string, model go2tla.Model) error {
 		t.Helper()
 		model.File = filepath.Join(writeFiles(t, files), "w.go")
 		model.Function = "parent"
 		if model.Actors == nil {
 			model.Actors = []string{"Parent"}
 		}
-		_, err := modelcheck.Generate(model, "Hits")
+		_, err := go2tla.Generate(model, "Hits")
 		return err
 	}
 	wantOffer := func(t *testing.T, file, want string) {
@@ -1885,7 +1885,7 @@ func parent(s *server) { s.onClose() }
 		{"a field holding a function names no receiver", onClose, "s.onClose", "handler.onClose", "h.n", "s.n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := modelcheck.Model{
+			m := go2tla.Model{
 				File: writeSource(t, "w.go", "package w\n"+tc.code), Function: "parent", Actors: []string{"Parent"},
 				Follow: map[string]string{tc.call: tc.target}, Assigns: map[string][]string{tc.key: {"Write"}},
 			}
@@ -1904,10 +1904,10 @@ func parent(s *server) { s.onClose() }
 			"worker_feature.go": "//go:build feature\n\npackage w\n\nfunc worker() {}\n",
 		}
 		for tags, want := range map[string]string{"": "worker.go", "feature": "worker_feature.go"} {
-			modelcheck.BuildTagsForTest(t, tags)
+			go2tla.BuildTagsForTest(t, tags)
 			dir := writeFiles(t, files)
 			wantOffer(t, filepath.Join(dir, "w.go"), "worker")
-			outlines, err := modelcheck.InspectModel(modelcheck.Model{File: filepath.Join(dir, "w.go"), Function: "parent", Actors: []string{"Parent"}, Follow: map[string]string{"worker": "worker"}})
+			outlines, err := go2tla.InspectModel(go2tla.Model{File: filepath.Join(dir, "w.go"), Function: "parent", Actors: []string{"Parent"}, Follow: map[string]string{"worker": "worker"}})
 			if err != nil || len(outlines) != 2 || filepath.Base(outlines[1].Pos.Filename) != want {
 				t.Errorf("tags %q: want the worker of %s followed, got %v", tags, want, err)
 			}
@@ -1923,12 +1923,12 @@ func parent(s *server) { s.onClose() }
 				"Write(self) == count' = IF count < 2 THEN count + 1 ELSE count\nAtMostOne == count <= 1\n====\n",
 			"Writes.cfg": "INIT GoInit\nNEXT GoNext\nINVARIANT AtMostOne\n",
 		})
-		model := modelcheck.Model{
+		model := go2tla.Model{
 			File: filepath.Join(dir, "w.go"), Function: "parent", Actors: []string{"Parent"},
 			Follow: map[string]string{"set": "set"}, Assigns: map[string][]string{"x": {"Write"}},
 		}
 		// Both the caller's x = true and set's deferred *p = true write x.
-		failure := modelcheck.ExpectViolation(t, model, filepath.Join(dir, "Writes.tla"), "AtMostOne")
+		failure := go2tla.ExpectViolation(t, model, filepath.Join(dir, "Writes.tla"), "AtMostOne")
 		wantLastStep(t, failure, "the second write from set", "w.go:5:22  x = ... / Write")
 		// A field may be replaced before the deferred call runs.
 		field := code + "func parent(s *state) {\n\tdefer mark(s.values)\n\ts.values = nil\n}\n"
@@ -1947,8 +1947,8 @@ func parent(s *server) { s.onClose() }
 			"w.go":      "package w\n\ntype T struct{}\n\nfunc (T) Run() {}\n",
 			"w_test.go": "package w_test\n\nimport \"example.com/w\"\n\nfunc parent() {\n\tvar x w.T\n\tgo x.Run()\n}\n",
 		})
-		_, err := modelcheck.Generate(modelcheck.Model{File: filepath.Join(dir, "w_test.go"), Function: "parent", Actors: []string{"Parent"}}, "Hits")
-		if !errors.Is(err, modelcheck.ErrUnboundGo) {
+		_, err := go2tla.Generate(go2tla.Model{File: filepath.Join(dir, "w_test.go"), Function: "parent", Actors: []string{"Parent"}}, "Hits")
+		if !errors.Is(err, go2tla.ErrUnboundGo) {
 			t.Errorf("want go x.Run() refused, got %v", err)
 		}
 	})
@@ -1965,8 +1965,8 @@ func parent(s *server) { s.onClose() }
 				"w_test.go":      "package w_test\n\nimport \"example.com/w\"\n\nfunc parent() {\n\t" + body + "\n}\n",
 			})
 			t.Chdir(dir)
-			_, err := modelcheck.Generate(modelcheck.Model{File: "w_test.go", Function: "parent", Actors: []string{"Parent"}}, "Hits")
-			if !errors.Is(err, modelcheck.ErrUnboundGo) {
+			_, err := go2tla.Generate(go2tla.Model{File: "w_test.go", Function: "parent", Actors: []string{"Parent"}}, "Hits")
+			if !errors.Is(err, go2tla.ErrUnboundGo) {
 				t.Errorf("%s: want the go statement refused, got %v", name, err)
 			}
 		}
@@ -1979,13 +1979,13 @@ func parent(s *server) { s.onClose() }
 			"w_test.go":      "package w_test\n\nimport \"example.com/w\"\n\nfunc parent() {\n\tvar r interface{ Run() }\n\tgo r.Run()\n}\n\nfunc direct() {\n\tgo w.Tagged()\n}\n",
 		}
 		for _, tags := range []string{"", "feature"} {
-			modelcheck.BuildTagsForTest(t, tags)
+			go2tla.BuildTagsForTest(t, tags)
 			dir := writeFiles(t, files)
 			for _, function := range []string{"parent", "direct"} {
-				_, err := modelcheck.Generate(modelcheck.Model{File: filepath.Join(dir, "w_test.go"), Function: function, Actors: []string{"Parent"}}, "Hits")
+				_, err := go2tla.Generate(go2tla.Model{File: filepath.Join(dir, "w_test.go"), Function: function, Actors: []string{"Parent"}}, "Hits")
 				// Without the tag, Run and Tagged are not in the build the
 				// test runs, so nothing of the package can run there.
-				if refused := errors.Is(err, modelcheck.ErrUnboundGo); refused != (tags == "feature") {
+				if refused := errors.Is(err, go2tla.ErrUnboundGo); refused != (tags == "feature") {
 					t.Errorf("tags %q, %s: want refused %v, got %v", tags, function, tags == "feature", err)
 				}
 			}
@@ -2001,7 +2001,7 @@ func parent(s *server) { s.onClose() }
 		file := filepath.Join(dir, "w_test.go")
 		want := filepath.Join(dir, "export_test.go") + ":WorkerForTest"
 		wantOffer(t, file, want)
-		if _, err := modelcheck.Generate(modelcheck.Model{File: file, Function: "parent", Actors: []string{"Parent"}, Follow: map[string]string{"w.WorkerForTest": want}}, "Hits"); err != nil {
+		if _, err := go2tla.Generate(go2tla.Model{File: file, Function: "parent", Actors: []string{"Parent"}, Follow: map[string]string{"w.WorkerForTest": want}}, "Hits"); err != nil {
 			t.Errorf("want the offer accepted, got %v", err)
 		}
 	})
@@ -2018,9 +2018,9 @@ func parent(s *server) { s.onClose() }
 			},
 		} {
 			for _, tags := range []string{"", "feature"} {
-				modelcheck.BuildTagsForTest(t, tags)
-				err := generate(t, files, modelcheck.Model{})
-				if refused := errors.Is(err, modelcheck.ErrUnboundGo); refused != (tags == "feature") {
+				go2tla.BuildTagsForTest(t, tags)
+				err := generate(t, files, go2tla.Model{})
+				if refused := errors.Is(err, go2tla.ErrUnboundGo); refused != (tags == "feature") {
 					t.Errorf("%s, tags %q: want refused %v, got %v", name, tags, tags == "feature", err)
 				}
 			}
@@ -2030,18 +2030,18 @@ func parent(s *server) { s.onClose() }
 		err := generate(t, map[string]string{
 			"w.go":    "package w\n\nfunc parent() {\n\tvar r interface{ Run() }\n\tgo r.Run()\n}\n",
 			"race.go": "//go:build race\n\npackage w\n\ntype T struct{}\n\nfunc (T) Run() {}\n",
-		}, modelcheck.Model{})
-		if refused := errors.Is(err, modelcheck.ErrUnboundGo); refused != raceEnabled {
+		}, go2tla.Model{})
+		if refused := errors.Is(err, go2tla.ErrUnboundGo); refused != raceEnabled {
 			t.Errorf("race %v: want refused %v, got %v", raceEnabled, raceEnabled, err)
 		}
 	})
 	t.Run("a pointer method of the build the test runs takes the address", func(t *testing.T) {
-		modelcheck.BuildTagsForTest(t, "feature")
+		go2tla.BuildTagsForTest(t, "feature")
 		dir := writeFiles(t, map[string]string{
 			"w.go":       "package w\n\ntype flags map[string]bool\n\nfunc mark(v flags) { v[\"x\"] = true }\n\nfunc parent() {\n\tcurrent := flags{}\n\tdefer mark(current)\n\tcurrent.Reset()\n}\n",
 			"feature.go": "//go:build feature\n\npackage w\n\nfunc (f *flags) Reset() { *f = nil }\n",
 		})
-		model := modelcheck.Model{
+		model := go2tla.Model{
 			File: filepath.Join(dir, "w.go"), Function: "parent", Actors: []string{"Parent"},
 			Follow: map[string]string{"mark": "mark"},
 		}
@@ -2051,7 +2051,7 @@ func parent(s *server) { s.onClose() }
 	})
 	t.Run("a key of a named map literal is a read of the variable", func(t *testing.T) {
 		code := "package w\n\ntype counter struct{}\n\ntype locks map[*counter]bool\n\nfunc parent(c *counter) {\n\thelper(c)\n}\n\nfunc helper(target *counter) {\n\tgo func() {\n\t\t_ = locks{target: true}\n\t}()\n}\n"
-		err := generate(t, map[string]string{"w.go": code}, modelcheck.Model{
+		err := generate(t, map[string]string{"w.go": code}, go2tla.Model{
 			Actors: []string{"Parent", "Spawned"},
 			Follow: map[string]string{"helper": "helper"},
 			Go:     map[string][]string{"func": {"Spawned"}},
@@ -2066,7 +2066,7 @@ func parent(s *server) { s.onClose() }
 	})
 }
 
-func assignmentKeys(t testing.TB, model modelcheck.Model, call string) []string {
+func assignmentKeys(t testing.TB, model go2tla.Model, call string) []string {
 	t.Helper()
 	var keys []string
 	for _, o := range mustInspectModel(t, model) {
@@ -2142,7 +2142,7 @@ func throughAddress() { current := flags{}; defer (&current).mark(); current = n
 		{"throughPointer", "p.mark", "flags.mark", `f["x"]`, "", nil},
 		{"throughAddress", "(&current).mark", "flags.mark", `f["x"]`, "", nil},
 	} {
-		m := modelcheck.Model{File: file, Function: tc.entry, Actors: []string{"Parent"}, Follow: map[string]string{tc.call: tc.target}}
+		m := go2tla.Model{File: file, Function: tc.entry, Actors: []string{"Parent"}, Follow: map[string]string{tc.call: tc.target}}
 		for _, fn := range tc.via {
 			m.Follow[fn] = fn
 		}
@@ -2163,7 +2163,7 @@ func throughAddress() { current := flags{}; defer (&current).mark(); current = n
 // deferred call there must retain its own receiver name.
 func checkDeferredReceiver(t testing.TB, file string, depth int, overwrite bool) {
 	t.Helper()
-	m := modelcheck.Model{File: file, Function: "parent", Actors: []string{"Parent"}, Follow: map[string]string{"x.set": "cell.set"}}
+	m := go2tla.Model{File: file, Function: "parent", Actors: []string{"Parent"}, Follow: map[string]string{"x.set": "cell.set"}}
 	var code strings.Builder
 	code.WriteString("package w\ntype cell struct{ on bool }\nfunc (c *cell) set(){ c.on = true }\n")
 	call, want := "defer x.set()", "x.on"
@@ -2181,7 +2181,7 @@ func checkDeferredReceiver(t testing.TB, file string, depth int, overwrite bool)
 		call += "; x = cell{}"
 	}
 	fmt.Fprintf(&code, "func parent(){ var x cell; %s }", call)
-	modelcheck.WriteTestFile(t, file, code.String(), 0o600)
+	go2tla.WriteTestFile(t, file, code.String(), 0o600)
 	if got := assignmentKeys(t, m, "x.set"); !slices.Equal(got, []string{want}) {
 		t.Errorf("assignments %v, want %s for %s", got, want, code.String())
 	}
@@ -2191,7 +2191,7 @@ func checkDeferredReceiver(t testing.TB, file string, depth int, overwrite bool)
 // and a key limited to that function binds them.
 func TestDeferredCallOfAFollowedMethodBindsByItsFunction(t *testing.T) {
 	file := writeSource(t, "w.go", "package w\n\nimport \"sync\"\n\ntype server struct{ mu sync.Mutex }\n\nfunc (r *server) release() { r.mu.Unlock() }\n\nfunc (s *server) close() {\n\ts.mu.Lock()\n\tdefer s.release()\n}\n\nfunc parent(srv *server) {\n\tsrv.close()\n}\n")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: file, Function: "parent", Actors: []string{"Parent"},
 		Follow: map[string]string{"srv.close": "server.close", "srv.release": "server.release"},
 		Calls:  map[string][]string{"srv.mu.Lock": {"Acquire"}, "server.release: r.mu.Unlock": {"Release"}},
@@ -2224,9 +2224,9 @@ func TestFollowingACallThatPassesAVariableAndItsAddressIsRefused(t *testing.T) {
 		{"s.fill(&s.buf)", map[string]string{"s.fill": "state.fill"}, false},
 		{"swap(s, &s.current)", map[string]string{"swap": "swap"}, false},
 	} {
-		modelcheck.WriteTestFile(t, file, "package w\n"+decls+"func parent(s *state) {\ncurrent, other := flags{}, flags{}\n_, _ = current, other\n"+tc.body+"\n}\n", 0o600)
-		model := modelcheck.Model{File: file, Function: "parent", Actors: []string{"Parent"}, Follow: tc.follow}
-		_, err := modelcheck.Generate(model, "Hits")
+		go2tla.WriteTestFile(t, file, "package w\n"+decls+"func parent(s *state) {\ncurrent, other := flags{}, flags{}\n_, _ = current, other\n"+tc.body+"\n}\n", 0o600)
+		model := go2tla.Model{File: file, Function: "parent", Actors: []string{"Parent"}, Follow: tc.follow}
+		_, err := go2tla.Generate(model, "Hits")
 		switch {
 		case !tc.refuse && err != nil:
 			t.Errorf("%s: want the call followed, got %v", tc.body, err)
@@ -2242,7 +2242,7 @@ func TestFollowingACallThatPassesAVariableAndItsAddressIsRefused(t *testing.T) {
 			"w.go":      "package w\n\ntype Flags map[string]bool\n\nvar Current Flags\n",
 			"w_test.go": "package w_test\n\nimport \"example.com/w\"\n\nfunc helper(saved w.Flags, slot *w.Flags) {\n\t*slot = nil\n\tsaved[\"x\"] = true\n}\n\nfunc wrapper(saved w.Flags) {\n\thelper(saved, &w.Current)\n}\n\nfunc parent() {\n\twrapper(w.Current)\n}\n",
 		})
-		model := modelcheck.Model{File: filepath.Join(dir, "w_test.go"), Function: "parent", Actors: []string{"Parent"}, Follow: map[string]string{"wrapper": "wrapper", "helper": "helper"}}
+		model := go2tla.Model{File: filepath.Join(dir, "w_test.go"), Function: "parent", Actors: []string{"Parent"}, Follow: map[string]string{"wrapper": "wrapper", "helper": "helper"}}
 		rejectedBy(t, model, "Hits", "passes both w.Current and &w.Current")
 	})
 }

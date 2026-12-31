@@ -9,11 +9,11 @@ import (
 )
 
 func TestTaggedCounter(t *testing.T) {
-	check := modelcheck.Scenario[*counter]{
+	check := go2tla.Scenario[*counter]{
 		Setup:  func() *counter { return &counter{} },
 		Actors: map[string]func(*counter){"A": (*counter).add},
 		Rules: map[string]func(*counter) bool{
-			"Added": func(c *counter) bool { return !modelcheck.Done("A") || c.n == 1 },
+			"Added": func(c *counter) bool { return !go2tla.Done("A") || c.n == 1 },
 		},
 	}
 	check.Verify(t, "")

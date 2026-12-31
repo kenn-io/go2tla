@@ -6,18 +6,18 @@ import (
 	"go.kenn.io/go2tla"
 )
 
-func applyModel() modelcheck.Model {
-	return modelcheck.Model{
+func applyModel() go2tla.Model {
+	return go2tla.Model{
 		File: "machine.go", Function: "machine.apply", Actors: []string{"Only"},
 		Assigns: map[string][]string{"m.n++": {"Up"}, "m.n--": {"Down"}},
-		Sync:    map[string]modelcheck.Primitive{"m.mu": {Kind: modelcheck.Mutex}},
+		Sync:    map[string]go2tla.Primitive{"m.mu": {Kind: go2tla.Mutex}},
 	}
 }
 
 // Four trips of a loop with a three-way switch and a select in it: the
 // first case, the second by each of its values, and the default.
 func TestSwitchInALoopConforms(t *testing.T) {
-	modelcheck.Conform(t, applyModel(), "Count.tla", func() map[string]func() {
+	go2tla.Conform(t, applyModel(), "Count.tla", func() map[string]func() {
 		m := &machine{}
 		return map[string]func(){"Only": func() { m.apply([]int{1, 2, 9, 3}) }}
 	})
@@ -26,11 +26,11 @@ func TestSwitchInALoopConforms(t *testing.T) {
 // One caller enters the case by its value, and the other through the
 // default, which falls into it.
 func TestDefaultThatFallsThroughConforms(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "machine.go", Function: "machine.route", Actors: []string{"Direct", "Through"},
 		Assigns: map[string][]string{"m.n++": {"Up"}, "m.n--": {"Down"}},
 	}
-	modelcheck.Conform(t, model, "Count.tla", func() map[string]func() {
+	go2tla.Conform(t, model, "Count.tla", func() map[string]func() {
 		m := &machine{}
 		return map[string]func(){"Direct": func() { m.route(1) }, "Through": func() { m.route(5) }}
 	})
@@ -39,11 +39,11 @@ func TestDefaultThatFallsThroughConforms(t *testing.T) {
 // The code falls into a case one of whose values equals the switch's. No
 // comparison led there, and the trace must have the fall, not that value.
 func TestFallIntoACaseWithAnEqualValueConforms(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "machine.go", Function: "machine.overlap", Actors: []string{"Only"},
 		Assigns: map[string][]string{"m.n++": {"Up"}, "m.n--": {"Down"}},
 	}
-	modelcheck.Conform(t, model, "Count.tla", func() map[string]func() {
+	go2tla.Conform(t, model, "Count.tla", func() map[string]func() {
 		m := &machine{}
 		return map[string]func(){"Only": func() { m.overlap(3, 3) }}
 	})
@@ -51,11 +51,11 @@ func TestFallIntoACaseWithAnEqualValueConforms(t *testing.T) {
 
 // Seven calls of Do in one run: one runs the function and six find it done.
 func TestSevenCallsOfDoConform(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "machine.go", Function: "machine.warm", Actors: []string{"Only"},
-		Sync: map[string]modelcheck.Primitive{"m.once": {Kind: modelcheck.Once}},
+		Sync: map[string]go2tla.Primitive{"m.once": {Kind: go2tla.Once}},
 	}
-	modelcheck.Conform(t, model, "Count.tla", func() map[string]func() {
+	go2tla.Conform(t, model, "Count.tla", func() map[string]func() {
 		m := &machine{}
 		return map[string]func(){"Only": m.warm}
 	})
@@ -64,11 +64,11 @@ func TestSevenCallsOfDoConform(t *testing.T) {
 // Four callers with two calls of Do each: whoever goes first runs both
 // functions, and the other three find both done.
 func TestFourCallersWithTwoCallsOfDoConform(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "machine.go", Function: "machine.both", Actors: []string{"First", "Second", "Third", "Fourth"},
-		Sync: map[string]modelcheck.Primitive{"m.a": {Kind: modelcheck.Once}, "m.b": {Kind: modelcheck.Once}},
+		Sync: map[string]go2tla.Primitive{"m.a": {Kind: go2tla.Once}, "m.b": {Kind: go2tla.Once}},
 	}
-	modelcheck.Conform(t, model, "Count.tla", func() map[string]func() {
+	go2tla.Conform(t, model, "Count.tla", func() map[string]func() {
 		m := &machine{}
 		return map[string]func(){"First": m.both, "Second": m.both, "Third": m.both, "Fourth": m.both}
 	})

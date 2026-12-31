@@ -73,8 +73,8 @@ type ratio struct {
 	share float64
 }
 
-func observed(b *box) bool { return !modelcheck.Done("a") || b.ok }
-func opposite(b *box) bool { return !modelcheck.Done("a") || !b.ok }
+func observed(b *box) bool { return !go2tla.Done("a") || b.ok }
+func opposite(b *box) bool { return !go2tla.Done("a") || !b.ok }
 
 // agrees runs the actor in Go, where it must set ok, and holds the model to
 // it: the rule passes and its opposite fails. The second check follows a
@@ -390,8 +390,8 @@ type shared struct {
 	back          bool
 }
 
-func pair(a, b func(*shared), name string, rule func(*shared) bool) modelcheck.Scenario[*shared] {
-	return modelcheck.Scenario[*shared]{
+func pair(a, b func(*shared), name string, rule func(*shared) bool) go2tla.Scenario[*shared] {
+	return go2tla.Scenario[*shared]{
 		Setup:  func() *shared { return &shared{expires: time.Now().Add(time.Minute)} },
 		Actors: map[string]func(*shared){"first": a, "second": b},
 		Rules:  map[string]func(*shared) bool{name: rule},
@@ -547,7 +547,7 @@ func TestAGoroutineReadsTheClockAfterItsCaller(t *testing.T) {
 
 	// Setup goes on beside a goroutine it starts, so what it reads after the
 	// go statement may come after or before.
-	start := func(early bool) modelcheck.Scenario[*shared] {
+	start := func(early bool) go2tla.Scenario[*shared] {
 		check := pair(idle, idle, "NoEarlier", func(s *shared) bool { return !s.back })
 		check.Setup = func() *shared {
 			s := &shared{}
@@ -618,8 +618,8 @@ func (l *limiter) allow() bool {
 	return true
 }
 
-func limited(setup func() *limiter) modelcheck.Scenario[*limiter] {
-	return modelcheck.Scenario[*limiter]{
+func limited(setup func() *limiter) go2tla.Scenario[*limiter] {
+	return go2tla.Scenario[*limiter]{
 		Setup: setup,
 		Actors: map[string]func(*limiter){
 			"first":  func(l *limiter) { l.first = l.allow() },
@@ -682,7 +682,7 @@ func (c *clock) use(lease time.Duration) {
 }
 
 func TestAScenarioMovesItsClock(t *testing.T) {
-	check := modelcheck.Scenario[*clock]{
+	check := go2tla.Scenario[*clock]{
 		Setup: func() *clock { return &clock{at: time.Unix(1_000, 0), granted: time.Unix(1_000, 0)} },
 		Actors: map[string]func(*clock){
 			"Clock": func(c *clock) { c.advance(10 * time.Minute) },
@@ -764,7 +764,7 @@ func TestAnUnknownLengthEndsTheCheck(t *testing.T) {
 	}
 	keyed := func() *box { b := fresh(); b.limits = map[time.Duration]int{0: 1, time.Second: 2}; return b }
 	looks := func(b *box) { start := time.Now(); b.d = time.Since(start) / time.Second }
-	misses := func(b *box) bool { return !modelcheck.Done("a") || b.limits[b.d] == 0 }
+	misses := func(b *box) bool { return !go2tla.Done("a") || b.limits[b.d] == 0 }
 	scenariotest.UnfinishedBecause(t, scenariotest.One(keyed, looks, "Misses", misses), "", "a rule reads")
 	// The control looks up a duration the model knows.
 	scenariotest.Breaks(t, keyed, func(b *box) { b.d = b.at.Add(time.Second).Sub(b.at) }, "Misses", misses)
@@ -806,9 +806,9 @@ func (s *store) save() {
 // from its own durations beside it stays exact. Its text may be any.
 func TestAnErrorIsJudgedWhereItsTextIsRead(t *testing.T) {
 	open := func() *store { return &store{db: &sql.DB{}, wait: 90 * time.Second} }
-	exact := func(s *store) bool { return !modelcheck.Done("a") || s.millis == 90_000 }
+	exact := func(s *store) bool { return !go2tla.Done("a") || s.millis == 90_000 }
 	scenariotest.Verify(t, open, (*store).record, "Exact", exact)
-	scenariotest.Breaks(t, open, (*store).record, "Other", func(s *store) bool { return !modelcheck.Done("a") || s.millis != 90_000 })
+	scenariotest.Breaks(t, open, (*store).record, "Other", func(s *store) bool { return !go2tla.Done("a") || s.millis != 90_000 })
 	check := scenariotest.One(open, (*store).explain, "Differs", func(s *store) bool { return !s.failed || s.saved })
 	scenariotest.UnfinishedBecause(t, check, "", "(error.Error)")
 	check.Stubs = map[string]any{"store.insert": func(*store) error { return errors.New("1m30s") }}
@@ -853,7 +853,7 @@ func TestAContextOfALibraryMayHoldAnyValue(t *testing.T) {
 		})
 	}
 	scenariotest.Breaks(t, open, (*visit).inline, "Differs", differs)
-	scenariotest.Verify(t, open, (*visit).inline, "Same", func(v *visit) bool { return !modelcheck.Done("a") || v.same })
+	scenariotest.Verify(t, open, (*visit).inline, "Same", func(v *visit) bool { return !go2tla.Done("a") || v.same })
 }
 
 type visit struct {
@@ -899,8 +899,8 @@ func (v *visit) inline() {
 // check beside a timeout of any length, until the call has a stub.
 func TestAStubStandsForACallBesideATimeout(t *testing.T) {
 	open := func() *service { return &service{db: &sql.DB{}, raw: []byte{1}} }
-	found := func(s *service) bool { return !modelcheck.Done("a") || s.found || s.failed }
-	loaded := func(s *service) bool { return !modelcheck.Done("a") || s.loaded }
+	found := func(s *service) bool { return !go2tla.Done("a") || s.found || s.failed }
+	loaded := func(s *service) bool { return !go2tla.Done("a") || s.loaded }
 	scenariotest.UnfinishedBecause(t, scenariotest.One(open, (*service).update, "Loaded", loaded), "", "a duration another package gives")
 	check := scenariotest.One(open, (*service).update, "Found", found)
 	check.Stubs = map[string]any{"sql.Result.RowsAffected": func(sql.Result) (int64, error) { return 1, nil }}
@@ -932,8 +932,8 @@ func (s *service) update() {
 // A database call takes an unknown number or text, and its error is read.
 func TestAnUnknownNumberIsStored(t *testing.T) {
 	open := func() *store { return &store{db: &sql.DB{}} }
-	scenariotest.Verify(t, open, (*store).save, "Either", func(s *store) bool { return !modelcheck.Done("a") || s.saved != s.failed })
-	scenariotest.Breaks(t, open, (*store).save, "Saved", func(s *store) bool { return !modelcheck.Done("a") || s.saved })
+	scenariotest.Verify(t, open, (*store).save, "Either", func(s *store) bool { return !go2tla.Done("a") || s.saved != s.failed })
+	scenariotest.Breaks(t, open, (*store).save, "Saved", func(s *store) bool { return !go2tla.Done("a") || s.saved })
 }
 
 type leg struct{ D time.Duration }
@@ -1049,7 +1049,7 @@ func TestAReadingSetupReturnsKeepsBothClocks(t *testing.T) {
 			panic("set back")
 		}
 	}
-	check := modelcheck.Scenario[time.Time]{
+	check := go2tla.Scenario[time.Time]{
 		Setup:  func() time.Time { return time.Now() },
 		Actors: map[string]func(time.Time){"a": disagree},
 		Rules:  map[string]func(time.Time) bool{"Any": func(time.Time) bool { return true }},
@@ -1082,7 +1082,7 @@ func TestSetupReadsTheClockAroundAGoStatement(t *testing.T) {
 	check := pair(compare, idle, "InOrder", func(s *shared) bool { return !s.back })
 	check.Setup = setup
 	check.Verify(t, "")
-	check = pair(compare, idle, "Quick", func(s *shared) bool { return !modelcheck.Done("first") || s.live })
+	check = pair(compare, idle, "Quick", func(s *shared) bool { return !go2tla.Done("first") || s.live })
 	check.Setup = setup
 	check.ExpectViolation(t, "", "Quick")
 }
@@ -1454,9 +1454,9 @@ func TestAStoppedCheckNamesTheCallsThatMadeNumbersUp(t *testing.T) {
 		b.d = time.Hour / time.Duration(b.n)
 	}
 	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, printed, "Any", observed), "", "(the text fmt prints for ")
-	check.Rules = map[string]func(*box) bool{"Third": func(b *box) bool { return !modelcheck.Done("a") || b.d == 20*time.Minute }}
+	check.Rules = map[string]func(*box) bool{"Third": func(b *box) bool { return !go2tla.Done("a") || b.d == 20*time.Minute }}
 	check.Verify(t, "")
-	check.Rules = map[string]func(*box) bool{"Half": func(b *box) bool { return !modelcheck.Done("a") || b.d == 30*time.Minute }}
+	check.Rules = map[string]func(*box) bool{"Half": func(b *box) bool { return !go2tla.Done("a") || b.d == 30*time.Minute }}
 	check.ExpectViolation(t, "", "Half")
 }
 
@@ -1546,7 +1546,7 @@ func TestATimeDecodesItself(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			for _, rule := range []func(*box) bool{observed, opposite} {
 				err := scenariotest.One(fresh, tc.run, "Any", rule).Check(t.Context(), "")
-				if err == nil || errors.As(err, new(*modelcheck.Violation)) || !strings.Contains(err.Error(), tc.want) {
+				if err == nil || errors.As(err, new(*go2tla.Violation)) || !strings.Contains(err.Error(), tc.want) {
 					t.Errorf("want the check to end or refuse the call with %q, got %v", tc.want, err)
 				}
 			}
@@ -1737,7 +1737,7 @@ func TestAKnownNumberIsNoGuess(t *testing.T) {
 		_ = json.Unmarshal(b.config.raw, &b.other)
 		b.d = time.Hour / time.Duration(b.n)
 	}
-	scenariotest.Verify(t, fresh, flag, "Third", func(b *box) bool { return !modelcheck.Done("a") || b.d == 20*time.Minute })
+	scenariotest.Verify(t, fresh, flag, "Third", func(b *box) bool { return !go2tla.Done("a") || b.d == 20*time.Minute })
 	scenariotest.Breaks(t, fresh, flag, "Unset", func(b *box) bool { return !b.other })
 	always(t, func(b *box) {
 		attempt := 0
@@ -1785,7 +1785,7 @@ func TestAContractReadsNoUnknownNumber(t *testing.T) {
 
 	// Setup may give a value the heap does not hold.
 	pair := scenariotest.Contract(t, "Pair", "EXTENDS GoData\nPair == goRoot[1] = goRoot[2]\n", "INVARIANT Pair")
-	array := modelcheck.Scenario[[2]int64]{Setup: twoTimes, Actors: map[string]func([2]int64){"A": func([2]int64) {}}}
+	array := go2tla.Scenario[[2]int64]{Setup: twoTimes, Actors: map[string]func([2]int64){"A": func([2]int64) {}}}
 	scenariotest.UnfinishedBecause(t, array, pair, "which the check does not know")
 	locals := scenariotest.Contract(t, "Locals", "EXTENDS GoData\nLocals == goLocals[\"A\"] = goLocals[\"A\"]\n", "INVARIANT Locals")
 	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, func(b *box) { at := unix(b.at); b.mu.Lock(); b.unix = at; b.mu.Unlock() }), locals, "which the check does not know")
@@ -1848,7 +1848,7 @@ func TestACounterexampleShowsTimes(t *testing.T) {
 	}
 }
 
-func countedFive(b *counted) bool { return !modelcheck.Done("a") || b.ok }
+func countedFive(b *counted) bool { return !go2tla.Done("a") || b.ok }
 
 type five struct{}
 

@@ -8,12 +8,12 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func one(setup func() *store, name string, rule func(*store) bool) modelcheck.Scenario[*store] {
+func one(setup func() *store, name string, rule func(*store) bool) go2tla.Scenario[*store] {
 	return scenariotest.One(setup, (*store).add, name, rule)
 }
 
-func two(s *store) bool    { return !modelcheck.Done("a") || s.n == 2 }
-func one1(s *store) bool   { return !modelcheck.Done("a") || s.n == 1 }
+func two(s *store) bool    { return !go2tla.Done("a") || s.n == 2 }
+func one1(s *store) bool   { return !go2tla.Done("a") || s.n == 1 }
 func always(s *store) bool { return true }
 
 // A lock Setup takes and releases leaves the store as it set it, and the
@@ -36,7 +36,7 @@ func TestALockSetupMisuses(t *testing.T) {
 	}
 }
 
-func writer(setup func() *store, name string, rule func(*store) bool) modelcheck.Scenario[*store] {
+func writer(setup func() *store, name string, rule func(*store) bool) go2tla.Scenario[*store] {
 	return scenariotest.One(setup, (*store).write, name, rule)
 }
 

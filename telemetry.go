@@ -1,4 +1,4 @@
-package modelcheck
+package go2tla
 
 import (
 	"context"
@@ -35,7 +35,7 @@ func testContext(t testing.TB) context.Context {
 			// The failure goes to stderr, not the test's log: a collector
 			// that is down is not the test's concern.
 			if err := telemetry.Flush(ctx); err != nil {
-				fmt.Fprintf(os.Stderr, "modelcheck: telemetry was not exported: %v\n", err)
+				fmt.Fprintf(os.Stderr, "go2tla: telemetry was not exported: %v\n", err)
 			}
 		})
 	}
@@ -58,19 +58,19 @@ func startCheck(ctx context.Context, contract string) (context.Context, *search)
 	}
 	name := telemetry.Scenario(ctx, fallback)
 	ctx = telemetry.WithScenario(ctx, name)
-	ctx, span := telemetry.Start(ctx, "modelcheck.check",
-		attribute.String("modelcheck.scenario", name), attribute.String("modelcheck.contract", contract))
+	ctx, span := telemetry.Start(ctx, "go2tla.check",
+		attribute.String("go2tla.scenario", name), attribute.String("go2tla.contract", contract))
 	return ctx, &search{contract: contract, traced: traced{span: span, profile: telemetry.StartProfile(name)}}
 }
 
 func (c *traced) emitting(ctx context.Context) {
-	_, c.emit = telemetry.Start(ctx, "modelcheck.emit")
+	_, c.emit = telemetry.Start(ctx, "go2tla.emit")
 }
 
 // generated records the emitted model's size and ends the profile of the generation.
 func (c *traced) generated(bytes int) {
 	if telemetry.Enabled() {
-		size := attribute.Int("modelcheck.spec_bytes", bytes)
+		size := attribute.Int("go2tla.spec_bytes", bytes)
 		c.emit.SetAttributes(size)
 		c.span.SetAttributes(size)
 	}
@@ -88,13 +88,13 @@ func (c *traced) end(err error) {
 	outcome := "pass"
 	if v, ok := errors.AsType[*Violation](err); ok {
 		outcome = "violation"
-		c.span.SetAttributes(attribute.String("modelcheck.violated", v.Name))
+		c.span.SetAttributes(attribute.String("go2tla.violated", v.Name))
 	} else if _, ok := errors.AsType[*Unfinished](err); ok {
 		outcome = "unfinished"
 	} else if err != nil {
 		outcome = "error"
 		c.span.SetStatus(codes.Error, err.Error())
 	}
-	c.span.SetAttributes(attribute.String("modelcheck.outcome", outcome))
+	c.span.SetAttributes(attribute.String("go2tla.outcome", outcome))
 	c.span.End()
 }

@@ -2,9 +2,9 @@
 
 [`semaphore.go`](semaphore.go) is a counting semaphore in plain Go: a buffered channel, `make(chan struct{}, size)`, with one place for each holder. `acquire` sends into it, and waits while it is full. `release` receives from it, which frees a place. A `worker` takes the semaphore, records its work in a shared count under a lock while it holds it, and gives it back.
 
-[`semaphore_test.go`](semaphore_test.go) checks it with a `modelcheck.Scenario`. Three workers share a semaphore of two places, so the third waits for a place, and the checker tries every order of their steps. A worker left waiting for good would be a deadlock, which fails the check. The rule is a Go function in the test, with no TLA+ file:
+[`semaphore_test.go`](semaphore_test.go) checks it with a `go2tla.Scenario`. Three workers share a semaphore of two places, so the third waits for a place, and the checker tries every order of their steps. A worker left waiting for good would be a deadlock, which fails the check. The rule is a Go function in the test, with no TLA+ file:
 
-- **`AtMostTwo`** (`atMostTwo`): no three workers hold the semaphore at once. It ranges over every worker the program made, with `modelcheck.All[*worker]()`.
+- **`AtMostTwo`** (`atMostTwo`): no three workers hold the semaphore at once. It ranges over every worker the program made, with `go2tla.All[*worker]()`.
 
 Its control, `TestOffByOneLetsAThirdIn`, gives the semaphore a channel of three places, and fails on `AtMostTwo`: a third worker gets in.
 

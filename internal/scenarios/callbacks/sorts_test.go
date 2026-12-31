@@ -8,7 +8,7 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func sorting(run func(*queue)) modelcheck.Scenario[*queue] {
+func sorting(run func(*queue)) go2tla.Scenario[*queue] {
 	return scenariotest.One(unsorted, run, "Sorted", func(q *queue) bool { return !q.done || q.ok })
 }
 

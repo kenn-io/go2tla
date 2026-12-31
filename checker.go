@@ -1,4 +1,4 @@
-package modelcheck
+package go2tla
 
 import (
 	"bytes"
@@ -91,7 +91,7 @@ func stateProperties(ctx context.Context, bin, root string, properties []string)
 		if err := os.WriteFile(probe, []byte("INIT GoProbeInit\nNEXT GoNext\nINVARIANT "+name+"\n"), 0o600); err != nil {
 			return nil, err
 		}
-		_, run := telemetry.Start(ctx, "modelcheck.everystate", attribute.String("modelcheck.run", "probe"), attribute.String("modelcheck.property", name))
+		_, run := telemetry.Start(ctx, "go2tla.everystate", attribute.String("go2tla.run", "probe"), attribute.String("go2tla.property", name))
 		out := invokeChecker(ctx, bin, "-json", "-simulate", "num=1", "-depth", "1", "-config", probe, module)
 		run.End()
 		if err := ctx.Err(); err != nil {
@@ -157,7 +157,7 @@ func runSearch(ctx context.Context, root, cfg string, properties []string, contr
 	if len(plain) > 0 {
 		return report, &statePredicates{config: strings.TrimSuffix(contract, ".tla") + ".cfg", names: plain}
 	}
-	_, run := telemetry.Start(ctx, "modelcheck.everystate", attribute.String("modelcheck.run", "search"))
+	_, run := telemetry.Start(ctx, "go2tla.everystate", attribute.String("go2tla.run", "search"))
 	started := time.Now()
 	out := invokeChecker(ctx, bin, "-json", "-config", cfg, root)
 	wall := time.Since(started)
@@ -166,7 +166,7 @@ func runSearch(ctx context.Context, root, cfg string, properties []string, contr
 	if err := out.runError(ctx); err != nil {
 		return report, err
 	}
-	_, parsing := telemetry.Start(ctx, "modelcheck.parse_verdict", attribute.Int("modelcheck.output_bytes", len(out.stdout)))
+	_, parsing := telemetry.Start(ctx, "go2tla.parse_verdict", attribute.Int("go2tla.output_bytes", len(out.stdout)))
 	err = out.decode(ctx, &report)
 	parsing.End()
 	if err != nil {
@@ -184,8 +184,8 @@ func runSearch(ctx context.Context, root, cfg string, properties []string, contr
 		Scenario: telemetry.Scenario(ctx, contract), Status: report.Status,
 		Generated: report.Generated, Distinct: report.Distinct, Depth: report.Depth, Queue: queue, Wall: wall,
 	})
-	run.SetAttributes(attribute.String("modelcheck.status", report.Status), attribute.Int("modelcheck.generated", report.Generated),
-		attribute.Int("modelcheck.distinct", report.Distinct), attribute.Int("modelcheck.depth", report.Depth), attribute.Int("modelcheck.queue", queue))
+	run.SetAttributes(attribute.String("go2tla.status", report.Status), attribute.Int("go2tla.generated", report.Generated),
+		attribute.Int("go2tla.distinct", report.Distinct), attribute.Int("go2tla.depth", report.Depth), attribute.Int("go2tla.queue", queue))
 	return report, nil
 }
 

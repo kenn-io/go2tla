@@ -7,11 +7,11 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func marked(b *box) bool  { return !modelcheck.Done("a") || b.first == "done" && b.second == "done" }
-func half(b *box) bool    { return !modelcheck.Done("a") || b.second == "" }
-func bumped(b *box) bool  { return !modelcheck.Done("a") || b.a == 2 && b.b == 5 }
-func same(b *box) bool    { return !modelcheck.Done("a") || b.a == 1 }
-func aliased(b *box) bool { return !modelcheck.Done("a") || b.a == 9 }
+func marked(b *box) bool  { return !go2tla.Done("a") || b.first == "done" && b.second == "done" }
+func half(b *box) bool    { return !go2tla.Done("a") || b.second == "" }
+func bumped(b *box) bool  { return !go2tla.Done("a") || b.a == 2 && b.b == 5 }
+func same(b *box) bool    { return !go2tla.Done("a") || b.a == 1 }
+func aliased(b *box) bool { return !go2tla.Done("a") || b.a == 9 }
 
 // A store into an element changes the array the slice shares, as in Go.
 func TestAStoreIntoAnElementReadsAsGo(t *testing.T) {

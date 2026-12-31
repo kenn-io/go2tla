@@ -17,14 +17,14 @@ func TestAWaitGoesOnWhereTheChannelCloses(t *testing.T) {
 	if !b.seen {
 		t.Fatal("Go does not go on")
 	}
-	scenariotest.Verify(t, fresh, (*box).wait, "SeenWhenDone", func(b *box) bool { return !modelcheck.Done("a") || b.seen })
+	scenariotest.Verify(t, fresh, (*box).wait, "SeenWhenDone", func(b *box) bool { return !go2tla.Done("a") || b.seen })
 	scenariotest.Breaks(t, fresh, (*box).wait, "NeverSeen", func(b *box) bool { return !b.seen })
 }
 
 // A select that does not wait meets both: the channel closed, and not yet.
 func TestAPollMeetsBothOutcomes(t *testing.T) {
-	scenariotest.Breaks(t, fresh, (*box).poll, "AlwaysSeen", func(b *box) bool { return !modelcheck.Done("a") || b.seen })
-	scenariotest.Breaks(t, fresh, (*box).poll, "AlwaysMissed", func(b *box) bool { return !modelcheck.Done("a") || b.missed })
+	scenariotest.Breaks(t, fresh, (*box).poll, "AlwaysSeen", func(b *box) bool { return !go2tla.Done("a") || b.seen })
+	scenariotest.Breaks(t, fresh, (*box).poll, "AlwaysMissed", func(b *box) bool { return !go2tla.Done("a") || b.missed })
 }
 
 // Two calls on the same receiver give the same channel: once one call's
@@ -35,18 +35,18 @@ func TestTwoCallsGiveTheSameChannel(t *testing.T) {
 	if !b.seen {
 		t.Fatal("Go misses the closed channel")
 	}
-	scenariotest.Verify(t, fresh, (*box).waitThenPoll, "SeenAfterWait", func(b *box) bool { return !modelcheck.Done("a") || b.seen })
+	scenariotest.Verify(t, fresh, (*box).waitThenPoll, "SeenAfterWait", func(b *box) bool { return !go2tla.Done("a") || b.seen })
 }
 
 // A caller that only asks for the channel is not changed by its closing.
 func TestAChannelNoOneWaitsOnChangesNothing(t *testing.T) {
-	scenariotest.Verify(t, fresh, (*box).only, "Done", func(b *box) bool { return !modelcheck.Done("a") || b.done })
-	scenariotest.Breaks(t, fresh, (*box).only, "NotDone", func(b *box) bool { return !modelcheck.Done("a") || !b.done })
+	scenariotest.Verify(t, fresh, (*box).only, "Done", func(b *box) bool { return !go2tla.Done("a") || b.done })
+	scenariotest.Breaks(t, fresh, (*box).only, "NotDone", func(b *box) bool { return !go2tla.Done("a") || !b.done })
 }
 
 // Done on a nil interface stops the program, as Go's does.
 func TestDoneOnANilInterfaceStops(t *testing.T) {
-	scenariotest.PanicContaining(t, scenariotest.One(freshNil, (*box).only, "Any", func(b *box) bool { return !modelcheck.Done("a") || b.done }), "",
+	scenariotest.PanicContaining(t, scenariotest.One(freshNil, (*box).only, "Any", func(b *box) bool { return !go2tla.Done("a") || b.done }), "",
 		"nil pointer dereference")
 }
 
@@ -68,8 +68,8 @@ func TestOnlyAReceiveOnlyDoneIsMadeUp(t *testing.T) {
 // A type of the package named done is an ordinary object, which no step
 // closes.
 func TestATypeNamedDoneIsNoChannel(t *testing.T) {
-	scenariotest.Verify(t, fresh, (*box).count, "Counted", func(b *box) bool { return !modelcheck.Done("a") || b.seen })
-	scenariotest.Breaks(t, fresh, (*box).count, "NotCounted", func(b *box) bool { return !modelcheck.Done("a") || !b.seen })
+	scenariotest.Verify(t, fresh, (*box).count, "Counted", func(b *box) bool { return !go2tla.Done("a") || b.seen })
+	scenariotest.Breaks(t, fresh, (*box).count, "NotCounted", func(b *box) bool { return !go2tla.Done("a") || !b.seen })
 }
 
 // Done(id) gives one channel for each journey: two journeys close apart,
@@ -116,7 +116,7 @@ func TestAWatcherThatHoldsAChannelOfTheScenarioStops(t *testing.T) {
 	if !s.seen {
 		t.Fatal("Go misses the closed channel")
 	}
-	check := scenariotest.One(freshShared, (*shared).closeAndPoll, "Seen", func(s *shared) bool { return !modelcheck.Done("a") || s.seen })
+	check := scenariotest.One(freshShared, (*shared).closeAndPoll, "Seen", func(s *shared) bool { return !go2tla.Done("a") || s.seen })
 	scenariotest.UnfinishedBecause(t, check, "", "may give a channel of the scenario's")
 }
 
@@ -134,7 +134,7 @@ type waits struct {
 // readings of the clock may be any of them, so the check ends there.
 func TestADurationTheCheckDoesNotKnowIsNoKey(t *testing.T) {
 	fresh := func() *waits { return &waits{t: lib.Timeouts{}} }
-	seen := func(w *waits) bool { return !modelcheck.Done("a") || w.seen }
+	seen := func(w *waits) bool { return !go2tla.Done("a") || w.seen }
 	elapsed := func(w *waits) {
 		start := time.Now()
 		<-w.t.Done(time.Since(start))

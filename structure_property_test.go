@@ -1,6 +1,6 @@
 //go:build (linux && !android && (amd64 || arm64)) || (darwin && !ios && arm64) || (windows && (amd64 || arm64))
 
-package modelcheck
+package go2tla
 
 import (
 	"errors"
@@ -712,7 +712,7 @@ func TestModelFiles(t *testing.T) {
 		WriteTestFile(ht, filepath.Join(dir, sibling), body, 0600)
 		var files modelFiles
 		defer files.remove()
-		err := files.create("modelcheck-", path, companion)
+		err := files.create("go2tla-", path, companion)
 		if sibling == name || sibling == "GoFlow.tla" || sibling == "GoProbe.tla" {
 			if err == nil || !strings.Contains(err.Error(), sibling+" is reserved") {
 				ht.Fatalf("expected conflict for %s: %v", sibling, err)

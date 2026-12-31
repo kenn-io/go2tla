@@ -8,7 +8,7 @@ import (
 )
 
 func unasked(f *failing) bool { return f.n == 0 }
-func undone(f *failing) bool  { return !modelcheck.Done("a") || !f.done }
+func undone(f *failing) bool  { return !go2tla.Done("a") || !f.done }
 
 // The model keeps no cause, so it would skip what the code does with one.
 func TestAskingForACauseTheCodeGaveStops(t *testing.T) {

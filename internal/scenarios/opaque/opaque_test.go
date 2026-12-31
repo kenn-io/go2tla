@@ -9,14 +9,14 @@ import (
 
 type actors = map[string]func(*registry)
 
-func check(a actors, name string, rule func(*registry) bool) modelcheck.Scenario[*registry] {
-	return modelcheck.Scenario[*registry]{Setup: fresh, Actors: a, Rules: map[string]func(*registry) bool{name: rule}}
+func check(a actors, name string, rule func(*registry) bool) go2tla.Scenario[*registry] {
+	return go2tla.Scenario[*registry]{Setup: fresh, Actors: a, Rules: map[string]func(*registry) bool{name: rule}}
 }
 
-func oneWins(r *registry) bool { return !modelcheck.Done("a") || !modelcheck.Done("b") || r.won == 1 }
-func bothWin(r *registry) bool { return !modelcheck.Done("a") || !modelcheck.Done("b") || r.won == 2 }
+func oneWins(r *registry) bool { return !go2tla.Done("a") || !go2tla.Done("b") || r.won == 1 }
+func bothWin(r *registry) bool { return !go2tla.Done("a") || !go2tla.Done("b") || r.won == 2 }
 func toldTaken(r *registry) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || r.text == "taken"
+	return !go2tla.Done("a") || !go2tla.Done("b") || r.text == "taken"
 }
 
 // A value held whole keys a map: two callers that claim one ID, written
@@ -32,8 +32,8 @@ func TestAnOpaqueValueKeysAMap(t *testing.T) {
 	check(apart, "OneWins", oneWins).ExpectViolation(t, "", "OneWins")
 }
 
-func compared(r *registry) bool { return !modelcheck.Done("a") || r.same && r.n == 417 }
-func wrong(r *registry) bool    { return !modelcheck.Done("a") || r.n == 427 }
+func compared(r *registry) bool { return !go2tla.Done("a") || r.same && r.n == 417 }
+func wrong(r *registry) bool    { return !go2tla.Done("a") || r.n == 427 }
 
 // Values held whole compare as Go compares them, package variables read as
 // their first value, and len, min and max give Go's numbers.
@@ -59,8 +59,8 @@ func TestWhatIsRefused(t *testing.T) {
 	}
 }
 
-func readA(r *registry) bool { return !modelcheck.Done("a") || r.text == "a" }
-func readB(r *registry) bool { return !modelcheck.Done("a") || r.text == "b" }
+func readA(r *registry) bool { return !go2tla.Done("a") || r.text == "a" }
+func readB(r *registry) bool { return !go2tla.Done("a") || r.text == "b" }
 
 // A struct of another package with a field the model reads is held field
 // by field, and that field is read.
@@ -69,7 +69,7 @@ func TestAFieldOfAnotherPackagesStruct(t *testing.T) {
 	check(actors{"a": (*registry).field}, "B", readB).ExpectViolation(t, "", "B")
 }
 
-func sawTwice(r *registry) bool { return !modelcheck.Done("a") || !modelcheck.Done("b") || r.won == 2 }
+func sawTwice(r *registry) bool { return !go2tla.Done("a") || !go2tla.Done("b") || r.won == 2 }
 
 // A struct of values held keys a map: one pair written two ways is one key,
 // and the second count sees the first. Two pairs are two keys.
@@ -78,8 +78,8 @@ func TestAStructKeysAMap(t *testing.T) {
 	check(actors{"a": (*registry).countA, "b": (*registry).countB}, "Twice", sawTwice).ExpectViolation(t, "", "Twice")
 }
 
-func aliased(r *registry) bool    { return !modelcheck.Done("a") || r.same }
-func notAliased(r *registry) bool { return !modelcheck.Done("a") || !r.same }
+func aliased(r *registry) bool    { return !go2tla.Done("a") || r.same }
+func notAliased(r *registry) bool { return !go2tla.Done("a") || !r.same }
 
 // A sentinel error of the standard library is itself, and its aliases are
 // it: os.ErrNotExist is fs.ErrNotExist, and io.EOF is not
@@ -97,8 +97,8 @@ func TestStandardSentinels(t *testing.T) {
 // A pointer to a value of another package that the model does not look
 // into is held as an identity: a nil one is nil.
 func TestAPointerToAValueHeldWholeIsAnIdentity(t *testing.T) {
-	check(actors{"a": (*registry).pointToAddr}, "Same", func(r *registry) bool { return !modelcheck.Done("a") || r.same }).Verify(t, "")
-	check(actors{"a": (*registry).pointToAddr}, "Other", func(r *registry) bool { return !modelcheck.Done("a") || !r.same }).ExpectViolation(t, "", "Other")
+	check(actors{"a": (*registry).pointToAddr}, "Same", func(r *registry) bool { return !go2tla.Done("a") || r.same }).Verify(t, "")
+	check(actors{"a": (*registry).pointToAddr}, "Other", func(r *registry) bool { return !go2tla.Done("a") || !r.same }).ExpectViolation(t, "", "Other")
 }
 
 // Text outside ASCII, as a message with an accent, is read.
@@ -108,8 +108,8 @@ func TestTextOutsideASCII(t *testing.T) {
 	if r.text != "é 1" {
 		t.Fatalf("Go gives %q", r.text)
 	}
-	check(actors{"a": (*registry).accentedFormat}, "Accented", func(r *registry) bool { return !modelcheck.Done("a") || r.text == "é 1" }).Verify(t, "")
-	check(actors{"a": (*registry).accentedFormat}, "Plain", func(r *registry) bool { return !modelcheck.Done("a") || r.text == "e 1" }).ExpectViolation(t, "", "Plain")
+	check(actors{"a": (*registry).accentedFormat}, "Accented", func(r *registry) bool { return !go2tla.Done("a") || r.text == "é 1" }).Verify(t, "")
+	check(actors{"a": (*registry).accentedFormat}, "Plain", func(r *registry) bool { return !go2tla.Done("a") || r.text == "e 1" }).ExpectViolation(t, "", "Plain")
 }
 
 // A package variable declared with one result of a call of the package,
@@ -121,8 +121,8 @@ func TestAVariableDeclaredWithACallHoldsItsResult(t *testing.T) {
 	if r.n != 1 {
 		t.Fatalf("Go gives %d", r.n)
 	}
-	scenariotest.Verify(t, fresh, (*registry).readPaired, "Paired", func(r *registry) bool { return !modelcheck.Done("a") || r.n == 1 })
-	scenariotest.Breaks(t, fresh, (*registry).readPaired, "Paired", func(r *registry) bool { return !modelcheck.Done("a") || r.n == 2 })
+	scenariotest.Verify(t, fresh, (*registry).readPaired, "Paired", func(r *registry) bool { return !go2tla.Done("a") || r.n == 1 })
+	scenariotest.Breaks(t, fresh, (*registry).readPaired, "Paired", func(r *registry) bool { return !go2tla.Done("a") || r.n == 2 })
 }
 
 // A package variable an init function sets holds what init left: config.n
@@ -134,7 +134,7 @@ func TestAVariableInitSetsHoldsWhatInitLeft(t *testing.T) {
 	if r.n != 7 || c.n != 4 {
 		t.Fatalf("Go gives %d and %d", r.n, c.n)
 	}
-	scenariotest.Verify(t, fresh, (*registry).readConfig, "Seven", func(r *registry) bool { return !modelcheck.Done("a") || r.n == 7 })
-	scenariotest.Verify(t, fresh, (*registry).readChosen, "Four", func(r *registry) bool { return !modelcheck.Done("a") || r.n == 4 })
-	scenariotest.Breaks(t, fresh, (*registry).readChosen, "Declared", func(r *registry) bool { return !modelcheck.Done("a") || r.n == 3 })
+	scenariotest.Verify(t, fresh, (*registry).readConfig, "Seven", func(r *registry) bool { return !go2tla.Done("a") || r.n == 7 })
+	scenariotest.Verify(t, fresh, (*registry).readChosen, "Four", func(r *registry) bool { return !go2tla.Done("a") || r.n == 4 })
+	scenariotest.Breaks(t, fresh, (*registry).readChosen, "Declared", func(r *registry) bool { return !go2tla.Done("a") || r.n == 3 })
 }

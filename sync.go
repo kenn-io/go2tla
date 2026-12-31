@@ -1,4 +1,4 @@
-package modelcheck
+package go2tla
 
 import (
 	"cmp"
@@ -140,7 +140,7 @@ func (b *builtins) finish(programs []program) (*syncModel, error) {
 	keys := slices.Sorted(maps.Keys(b.entries))
 	for _, key := range keys {
 		if e := b.entries[key]; !e.used {
-			return nil, fmt.Errorf("Sync entry %q matches nothing: no selected function calls a %s method on %s; `modelcheck inspect` lists the sync types a function uses", key, e.Kind, key)
+			return nil, fmt.Errorf("Sync entry %q matches nothing: no selected function calls a %s method on %s; `go2tla inspect` lists the sync types a function uses", key, e.Kind, key)
 		}
 	}
 	for _, key := range keys {

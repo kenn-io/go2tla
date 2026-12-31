@@ -22,8 +22,8 @@ type message struct {
 
 func written() *message { return &message{payload: []byte("0123456789abcdef")} }
 
-func sameIn(m *message) bool    { return !modelcheck.Done("a") || m.same }
-func changedIn(m *message) bool { return !modelcheck.Done("a") || !m.same }
+func sameIn(m *message) bool    { return !go2tla.Done("a") || m.same }
+func changedIn(m *message) bool { return !go2tla.Done("a") || !m.same }
 
 // Calls of the libraries people use most only read the bytes they are given.
 func TestCommonCallsThatReadBytes(t *testing.T) {

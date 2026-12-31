@@ -8,8 +8,8 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func isOK(b *box) bool  { return !modelcheck.Done("a") || b.ok }
-func notOK(b *box) bool { return !modelcheck.Done("a") || !b.ok }
+func isOK(b *box) bool  { return !go2tla.Done("a") || b.ok }
+func notOK(b *box) bool { return !go2tla.Done("a") || !b.ok }
 
 // Another package's errors are each one identity: == and errors.Is compare
 // them as Go does.
@@ -20,8 +20,8 @@ func TestAnotherPackagesErrorsCompareAsGo(t *testing.T) {
 		t.Fatal("Go gives false, and the fixture is written for true")
 	}
 	scenariotest.Verify(t, fresh, (*box).compare, "OK", isOK)
-	scenariotest.Verify(t, fresh, (*box).compare, "Text", func(b *box) bool { return !modelcheck.Done("a") || b.text == "gone" })
-	scenariotest.Breaks(t, fresh, (*box).compare, "Other", func(b *box) bool { return !modelcheck.Done("a") || b.text == "taken" })
+	scenariotest.Verify(t, fresh, (*box).compare, "Text", func(b *box) bool { return !go2tla.Done("a") || b.text == "gone" })
+	scenariotest.Breaks(t, fresh, (*box).compare, "Other", func(b *box) bool { return !go2tla.Done("a") || b.text == "taken" })
 	scenariotest.Breaks(t, fresh, (*box).compare, "NotOK", notOK)
 }
 
@@ -41,9 +41,9 @@ func TestAnotherPackagesDeclaredErrorsReadAsGo(t *testing.T) {
 		t.Fatalf("Go gives %v, %q", b.ok, b.text)
 	}
 	scenariotest.Verify(t, fresh, (*box).declared, "OK", isOK)
-	scenariotest.Verify(t, fresh, (*box).declared, "Text", func(b *box) bool { return !modelcheck.Done("a") || b.text == "wrapped: gone" })
+	scenariotest.Verify(t, fresh, (*box).declared, "Text", func(b *box) bool { return !go2tla.Done("a") || b.text == "wrapped: gone" })
 	scenariotest.Breaks(t, fresh, (*box).declared, "NotOK", notOK)
-	scenariotest.Breaks(t, fresh, (*box).declared, "Inner", func(b *box) bool { return !modelcheck.Done("a") || b.text == "gone" })
+	scenariotest.Breaks(t, fresh, (*box).declared, "Inner", func(b *box) bool { return !go2tla.Done("a") || b.text == "gone" })
 }
 
 // An error of another package whose value the check cannot read from its
@@ -89,7 +89,7 @@ func TestOwnDeclaredErrorsReadAsGo(t *testing.T) {
 		t.Fatalf("Go gives %v, %q", b.ok, b.text)
 	}
 	scenariotest.Verify(t, fresh, (*box).own, "OK", isOK)
-	scenariotest.Verify(t, fresh, (*box).own, "Text", func(b *box) bool { return !modelcheck.Done("a") || b.text == "wrapped: base" })
+	scenariotest.Verify(t, fresh, (*box).own, "Text", func(b *box) bool { return !go2tla.Done("a") || b.text == "wrapped: base" })
 	scenariotest.Breaks(t, fresh, (*box).own, "NotOK", notOK)
 }
 
@@ -126,8 +126,8 @@ func TestAStandardLibraryErrorReadsItsText(t *testing.T) {
 	if b.text != "gzip: invalid header" {
 		t.Fatalf("Go gives %q", b.text)
 	}
-	scenariotest.Verify(t, fresh, (*box).library, "Text", func(b *box) bool { return !modelcheck.Done("a") || b.text == "gzip: invalid header" })
-	scenariotest.Breaks(t, fresh, (*box).library, "Other", func(b *box) bool { return !modelcheck.Done("a") || b.text == "" })
+	scenariotest.Verify(t, fresh, (*box).library, "Text", func(b *box) bool { return !go2tla.Done("a") || b.text == "gzip: invalid header" })
+	scenariotest.Breaks(t, fresh, (*box).library, "Other", func(b *box) bool { return !go2tla.Done("a") || b.text == "" })
 }
 
 // A standard library sentinel another package names again is that
@@ -156,6 +156,6 @@ func TestAnotherPackagesAccentedErrorReadsItsText(t *testing.T) {
 	if b.text != "déjà pris" {
 		t.Fatalf("Go gives %q", b.text)
 	}
-	scenariotest.Verify(t, fresh, (*box).accented, "Text", func(b *box) bool { return !modelcheck.Done("a") || b.text == "déjà pris" })
-	scenariotest.Breaks(t, fresh, (*box).accented, "Plain", func(b *box) bool { return !modelcheck.Done("a") || b.text == "deja pris" })
+	scenariotest.Verify(t, fresh, (*box).accented, "Text", func(b *box) bool { return !go2tla.Done("a") || b.text == "déjà pris" })
+	scenariotest.Breaks(t, fresh, (*box).accented, "Plain", func(b *box) bool { return !go2tla.Done("a") || b.text == "deja pris" })
 }

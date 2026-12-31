@@ -1,4 +1,4 @@
-package modelcheck_test
+package go2tla_test
 
 import (
 	"errors"
@@ -13,12 +13,12 @@ const channels = "testdata/channels/channels.go"
 
 // deadlock requires that some run of the model stops with an actor still
 // waiting, and returns it.
-func deadlock(t *testing.T, model modelcheck.Model, contract string) *modelcheck.Violation {
+func deadlock(t *testing.T, model go2tla.Model, contract string) *go2tla.Violation {
 	t.Helper()
-	var failure *modelcheck.Violation
-	err := modelcheck.Check(t.Context(), model, contract)
-	if errors.Is(err, modelcheck.ErrNoChecker) {
-		modelcheck.Verify(t, model, contract) // skips, or fails where a check is required
+	var failure *go2tla.Violation
+	err := go2tla.Check(t.Context(), model, contract)
+	if errors.Is(err, go2tla.ErrNoChecker) {
+		go2tla.Verify(t, model, contract) // skips, or fails where a check is required
 	}
 	if !errors.As(err, &failure) || failure.Status != "deadlock" || failure.Name != "" {
 		t.Fatalf("want a caller left waiting, got %v", err)
@@ -28,14 +28,14 @@ func deadlock(t *testing.T, model modelcheck.Model, contract string) *modelcheck
 
 // rejected requires Generate to refuse the model with a message that has
 // every part of want.
-func rejected(t *testing.T, model modelcheck.Model, want ...string) {
+func rejected(t *testing.T, model go2tla.Model, want ...string) {
 	t.Helper()
 	rejectedBy(t, model, "Contract", want...)
 }
 
-func rejectedBy(t *testing.T, model modelcheck.Model, module string, want ...string) {
+func rejectedBy(t *testing.T, model go2tla.Model, module string, want ...string) {
 	t.Helper()
-	_, err := modelcheck.Generate(model, module)
+	_, err := go2tla.Generate(model, module)
 	if err == nil {
 		t.Fatalf("accepted a model that should be refused for %q", want)
 	}
@@ -59,17 +59,17 @@ Drop(self) == lost' = (lost \/ ~pending) /\ UNCHANGED pending
 NoLostWake == ~lost
 `
 	path := contract(t, "Wake", wake, "NoLostWake")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: channels, Function: "queue.kick", Actors: []string{"First", "Second"},
 		Calls: map[string][]string{"q.dropped": {"Drop"}},
 		Sends: map[string][]string{"q.wake": {"Wake"}},
 	}
-	modelcheck.Verify(t, model, path)
+	go2tla.Verify(t, model, path)
 
 	// Control: with the send unbound the model no longer knows when the
 	// channel has room, so a caller may take the default while it does.
 	delete(model.Sends, "q.wake")
-	failure := modelcheck.ExpectViolation(t, model, path, "NoLostWake")
+	failure := go2tla.ExpectViolation(t, model, path, "NoLostWake")
 	wantLastStep(t, failure, "the dropped kick", "q.dropped / Drop")
 }
 
@@ -90,9 +90,9 @@ Never(self) == FALSE /\ UNCHANGED vars
 NobodyEntersEarly == ~early
 `
 	path := contract(t, "Gate", gate, "NobodyEntersEarly")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		Actors: []string{"Waiter", "Opener"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"Waiter": {File: channels, Function: "gate.wait"},
 			"Opener": {File: channels, Function: "gate.open"},
 		},
@@ -100,12 +100,12 @@ NobodyEntersEarly == ~early
 		Closes:   map[string][]string{"g.opened": {"Open"}},
 		Receives: map[string][]string{"g.opened": {"Pass"}},
 	}
-	modelcheck.Verify(t, model, path)
+	go2tla.Verify(t, model, path)
 
 	// Control: an unbound case can always be taken, so the waiter may go in
 	// before the gate is prepared.
 	delete(model.Receives, "g.opened")
-	failure := modelcheck.ExpectViolation(t, model, path, "NobodyEntersEarly")
+	failure := go2tla.ExpectViolation(t, model, path, "NobodyEntersEarly")
 	if !strings.Contains(failure.Error(), "case <-g.opened") {
 		t.Fatalf("want the counterexample to name the case taken, got %v", failure)
 	}
@@ -114,12 +114,12 @@ NobodyEntersEarly == ~early
 	// on ctx.Done() is unbound.
 	// The name is not an identifier, which changes how the checker prints
 	// where each caller is.
-	alone := modelcheck.Model{
+	alone := go2tla.Model{
 		File: channels, Function: "gate.wait", Actors: []string{"the waiter"},
 		Calls:    map[string][]string{"g.enter": {"Enter"}},
 		Receives: map[string][]string{"g.opened": {"Pass"}},
 	}
-	modelcheck.Verify(t, alone, path)
+	go2tla.Verify(t, alone, path)
 
 	// With a context that is never cancelled no case can be taken, and the
 	// select has no default: the waiter waits for ever.
@@ -133,15 +133,15 @@ NobodyEntersEarly == ~early
 
 	// A limit: the checker reports a wait only when no caller at all can take
 	// a step. Beside a server that never stops, the same stuck waiter passes.
-	busy := modelcheck.Model{
+	busy := go2tla.Model{
 		Actors: []string{"the waiter", "Server"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"the waiter": {File: channels, Function: "gate.wait"},
 			"Server":     {File: channels, Function: "server.loop"},
 		},
 		Receives: map[string][]string{"g.opened": {"Pass"}, "ctx.Done()": {"Never"}, "s.quit": {"Never"}},
 	}
-	modelcheck.Verify(t, busy, path)
+	go2tla.Verify(t, busy, path)
 }
 
 // A send and a receive outside a select wait the way a lock does: the step
@@ -158,18 +158,18 @@ End(self) == working' = working \ {self} /\ UNCHANGED tokens
 OneAtATime == \A a, b \in working : a = b
 `
 	path := contract(t, "Slots", slots, "OneAtATime")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: channels, Function: "limiter.run", Actors: []string{"First", "Second"},
 		Calls:    map[string][]string{"l.work": {"Begin", "End"}},
 		Sends:    map[string][]string{"l.slots": {"Put"}},
 		Receives: map[string][]string{"l.slots": {"Take"}},
 	}
-	modelcheck.Verify(t, model, path)
+	go2tla.Verify(t, model, path)
 
 	// Control: unbound, neither operation waits.
 	delete(model.Sends, "l.slots")
 	delete(model.Receives, "l.slots")
-	modelcheck.ExpectViolation(t, model, path, "OneAtATime")
+	go2tla.ExpectViolation(t, model, path, "OneAtATime")
 }
 
 // A range loop over a bound channel receives once per turn, so a turn waits
@@ -190,10 +190,10 @@ FinishesAfterTheOneJob == ~early
 HandlesOnlyWhatWasSent == handled <= sent
 `
 	path := contract(t, "Jobs", jobs, "FinishesAfterTheOneJob", "HandlesOnlyWhatWasSent")
-	model := func() modelcheck.Model {
-		return modelcheck.Model{
+	model := func() go2tla.Model {
+		return go2tla.Model{
 			Actors: []string{"Consumer", "Producer"},
-			Processes: map[string]modelcheck.Process{
+			Processes: map[string]go2tla.Process{
 				"Consumer": {File: channels, Function: "consumer.drain"},
 				"Producer": {File: channels, Function: "consumer.produce"},
 			},
@@ -205,12 +205,12 @@ HandlesOnlyWhatWasSent == handled <= sent
 			Conditions: map[string]string{"range c.jobs": `queued = 1 \/ ~closed`},
 		}
 	}
-	modelcheck.Verify(t, model(), path)
+	go2tla.Verify(t, model(), path)
 
 	// Control: with the receive unbound a turn does not wait for a value.
 	turns := model()
 	delete(turns.Receives, "range c.jobs")
-	failure := modelcheck.ExpectViolation(t, turns, path, "HandlesOnlyWhatWasSent")
+	failure := go2tla.ExpectViolation(t, turns, path, "HandlesOnlyWhatWasSent")
 	wantLastStep(t, failure, "a job handled before any was sent", "c.handle / Handle")
 
 	// A consumer with no producer waits for a job for ever. Left unbound,
@@ -224,12 +224,12 @@ HandlesOnlyWhatWasSent == handled <= sent
 		t.Fatalf("want the consumer waiting for a job, got %v", stuck)
 	}
 	delete(lone.Conditions, "range c.jobs")
-	modelcheck.Verify(t, lone, contract(t, "Jobs", jobs, "HandlesOnlyWhatWasSent"))
+	go2tla.Verify(t, lone, contract(t, "Jobs", jobs, "HandlesOnlyWhatWasSent"))
 
 	// Control: with the condition unbound the loop may end at any time.
 	ends := model()
 	delete(ends.Conditions, "range c.jobs")
-	modelcheck.ExpectViolation(t, ends, path, "FinishesAfterTheOneJob")
+	go2tla.ExpectViolation(t, ends, path, "FinishesAfterTheOneJob")
 }
 
 // A go statement starts an actor that was idle until then. Each run starts
@@ -249,11 +249,11 @@ OneReadAtATime == reading <= 1
 ReadsOnlyWhileMarked == reading > 0 => refreshing
 `
 	path := contract(t, "Refresh", refresh, "OneReadAtATime", "ReadsOnlyWhileMarked")
-	model := func() modelcheck.Model {
-		return modelcheck.Model{
+	model := func() go2tla.Model {
+		return go2tla.Model{
 			File: channels, Function: "reader.current",
 			Actors: []string{"First", "Second", "Refresh1", "Refresh2"},
-			Processes: map[string]modelcheck.Process{
+			Processes: map[string]go2tla.Process{
 				"Refresh1": {File: channels, Function: "reader.refresh"},
 				"Refresh2": {File: channels, Function: "reader.refresh"},
 			},
@@ -266,13 +266,13 @@ ReadsOnlyWhileMarked == reading > 0 => refreshing
 			Conditions: map[string]string{"r.refreshing": "refreshing"},
 		}
 	}
-	modelcheck.Verify(t, model(), path)
+	go2tla.Verify(t, model(), path)
 
 	// Control: without the lock both callers see no refresh and start one.
 	unlocked := model()
 	delete(unlocked.Calls, "r.mu.Lock")
 	delete(unlocked.Calls, "r.mu.Unlock")
-	failure := modelcheck.ExpectViolation(t, unlocked, path, "OneReadAtATime")
+	failure := go2tla.ExpectViolation(t, unlocked, path, "OneReadAtATime")
 	if text := failure.Error(); !strings.Contains(text, "go r.refresh (starts Refresh1, then Refresh2)") || !strings.Contains(text, "Refresh2  ") {
 		t.Fatalf("want both refreshes started and running in the counterexample, got %v", failure)
 	}
@@ -283,7 +283,7 @@ ReadsOnlyWhileMarked == reading > 0 => refreshing
 	short.Actors = []string{"First", "Second", "Refresh1"}
 	short.Go["r.refresh"] = []string{"Refresh1"}
 	delete(short.Processes, "Refresh2")
-	failure = modelcheck.ExpectViolation(t, short, path, "EveryGoStatementStartsANamedActor")
+	failure = go2tla.ExpectViolation(t, short, path, "EveryGoStatementStartsANamedActor")
 	wantLastStep(t, failure, "the second go statement", "Second", "go r.refresh")
 
 	// Without Go the go statement would start nothing, and the refresh it
@@ -292,34 +292,34 @@ ReadsOnlyWhileMarked == reading > 0 => refreshing
 	// start any number of refreshes, at any time.
 	eager := model()
 	eager.Go = nil
-	if err := modelcheck.Check(t.Context(), eager, path); !errors.Is(err, modelcheck.ErrUnboundGo) || !strings.Contains(err.Error(), `it may start r.refresh, which may run code of this package`) {
+	if err := go2tla.Check(t.Context(), eager, path); !errors.Is(err, go2tla.ErrUnboundGo) || !strings.Contains(err.Error(), `it may start r.refresh, which may run code of this package`) {
 		t.Fatalf("want the unbound go statement refused, got %v", err)
 	}
 
-	for name, change := range map[string]func(*modelcheck.Model){
-		`starts unknown actor "Refresh3"`: func(m *modelcheck.Model) { m.Go["r.refresh"] = []string{"Refresh3"} },
-		`actor "Refresh1" is started twice`: func(m *modelcheck.Model) {
+	for name, change := range map[string]func(*go2tla.Model){
+		`starts unknown actor "Refresh3"`: func(m *go2tla.Model) { m.Go["r.refresh"] = []string{"Refresh3"} },
+		`actor "Refresh1" is started twice`: func(m *go2tla.Model) {
 			m.Go["r.refresh"] = []string{"Refresh1", "Refresh2", "Refresh1"}
 		},
 		// A mistyped key leaves the go statement unbound, and the refresh it
 		// starts makes a bound call, so the error names the key to use.
-		`it may start r.refresh, which may run code of this package; name the actors it starts in Model.Go["r.refresh"]`: func(m *modelcheck.Model) {
+		`it may start r.refresh, which may run code of this package; name the actors it starts in Model.Go["r.refresh"]`: func(m *go2tla.Model) {
 			m.Go = map[string][]string{"r.reload": {"Refresh1", "Refresh2"}}
 		},
-		`go statement "r.reload" (Model.Go) not found`: func(m *modelcheck.Model) {
+		`go statement "r.reload" (Model.Go) not found`: func(m *go2tla.Model) {
 			m.Actors = append(m.Actors, "Reload")
 			m.Go["r.reload"] = []string{"Reload"}
-			m.Processes["Reload"] = modelcheck.Process{File: channels, Function: "reader.refresh"}
+			m.Processes["Reload"] = go2tla.Process{File: channels, Function: "reader.refresh"}
 		},
-		`actor "Second" is started by go r.refresh; give it the function it runs in Processes`: func(m *modelcheck.Model) {
+		`actor "Second" is started by go r.refresh; give it the function it runs in Processes`: func(m *go2tla.Model) {
 			m.Go["r.refresh"] = []string{"Refresh1", "Refresh2", "Second"}
 		},
 		// The call is not one of the caller's steps: it runs in the goroutine.
-		`bound call r.refresh is started by a go statement`: func(m *modelcheck.Model) {
+		`bound call r.refresh is started by a go statement`: func(m *go2tla.Model) {
 			m.Go, m.Calls["r.refresh"] = nil, []string{"Begin"}
 		},
 		// Bound in both, the binding in Calls has no call of its own to match.
-		`modeled call "r.refresh" is only the callee of a go statement`: func(m *modelcheck.Model) {
+		`modeled call "r.refresh" is only the callee of a go statement`: func(m *go2tla.Model) {
 			m.Calls["r.refresh"] = []string{"Begin"}
 		},
 	} {
@@ -345,10 +345,10 @@ ReportsAfterTheAttemptEnded == ~early
 SignalsOnceTheAttemptEnded == signalled => ended
 `
 	path := contract(t, "Attempt", attempt, "ReportsAfterTheAttemptEnded", "SignalsOnceTheAttemptEnded")
-	model := func() modelcheck.Model {
-		return modelcheck.Model{
+	model := func() go2tla.Model {
+		return go2tla.Model{
 			Actors: []string{"Starter", "Canceller", "Attempt"},
-			Processes: map[string]modelcheck.Process{
+			Processes: map[string]go2tla.Process{
 				"Starter":   {File: channels, Function: "manager.begin"},
 				"Canceller": {File: channels, Function: "manager.cancel"},
 			},
@@ -358,13 +358,13 @@ SignalsOnceTheAttemptEnded == signalled => ended
 			Receives: map[string][]string{"m.done": {"Await"}},
 		}
 	}
-	modelcheck.Verify(t, model(), path)
+	go2tla.Verify(t, model(), path)
 
 	// Control: with the receive unbound the canceller does not wait for the
 	// attempt to end.
 	hasty := model()
 	delete(hasty.Receives, "m.done")
-	modelcheck.ExpectViolation(t, hasty, path, "ReportsAfterTheAttemptEnded")
+	go2tla.ExpectViolation(t, hasty, path, "ReportsAfterTheAttemptEnded")
 
 	// Nothing waits for an attempt that never signals.
 	silent := model()
@@ -382,7 +382,7 @@ SignalsOnceTheAttemptEnded == signalled => ended
 	rejected(t, unstarted, "channels.go:118:2", "function literal that contains the bound call m.run", `Model.Go["func"]`)
 
 	misplaced := model()
-	misplaced.Processes["Attempt"] = modelcheck.Process{File: channels, Function: "manager.cancel"}
+	misplaced.Processes["Attempt"] = go2tla.Process{File: channels, Function: "manager.cancel"}
 	rejected(t, misplaced, `actor "Attempt" runs the function literal`)
 }
 
@@ -398,10 +398,10 @@ EachWorkerDoesItsOwnSide == left \subseteq {"LeftWorker"} /\ right \subseteq {"R
 // which literal an actor runs.
 func TestGoroutineLiteralsOfTwoFunctionsAreNamedByFunction(t *testing.T) {
 	path := contract(t, "Sides", sides, "EachWorkerDoesItsOwnSide")
-	model := func(left, right string) modelcheck.Model {
-		return modelcheck.Model{
+	model := func(left, right string) go2tla.Model {
+		return go2tla.Model{
 			Actors: []string{"Left", "Right", "LeftWorker", "RightWorker"},
-			Processes: map[string]modelcheck.Process{
+			Processes: map[string]go2tla.Process{
 				"Left":  {File: channels, Function: "pair.startLeft"},
 				"Right": {File: channels, Function: "pair.startRight"},
 			},
@@ -409,15 +409,15 @@ func TestGoroutineLiteralsOfTwoFunctionsAreNamedByFunction(t *testing.T) {
 			Calls: map[string][]string{"p.workLeft": {"WorkLeft"}, "p.workRight": {"WorkRight"}},
 		}
 	}
-	modelcheck.Verify(t, model("pair.startLeft func", "pair.startRight func"), path)
+	go2tla.Verify(t, model("pair.startLeft func", "pair.startRight func"), path)
 
 	// Control: with the keys crossed, each worker runs the other literal.
-	failure := modelcheck.ExpectViolation(t, model("pair.startRight func", "pair.startLeft func"), path, "EachWorkerDoesItsOwnSide")
+	failure := go2tla.ExpectViolation(t, model("pair.startRight func", "pair.startLeft func"), path, "EachWorkerDoesItsOwnSide")
 	wantLastStep(t, failure, "a worker doing the other side's work", "Worker  ", "p.work")
 
 	// The short key names the literal of whichever function has no key of
 	// its own.
-	modelcheck.Verify(t, model("func", "pair.startRight func"), path)
+	go2tla.Verify(t, model("func", "pair.startRight func"), path)
 
 	// Alone it names both literals, and one actor cannot run two bodies.
 	short := model("func", "pair.startRight func")
@@ -438,12 +438,12 @@ EachRunsItsOwnBody == outer \subseteq {"Outer"} /\ inner \subseteq {"Inner"}
 InnerStartsAfterOuterRan == ~early
 `
 	path := contract(t, "Order", order, "EachRunsItsOwnBody", "InnerStartsAfterOuterRan")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: channels, Function: "nest.spawn", Actors: []string{"Spawner", "Outer", "Inner"},
 		Go:    map[string][]string{"func": {"Outer"}, "func#2": {"Inner"}},
 		Calls: map[string][]string{"n.outer": {"Outer"}, "n.inner": {"Inner"}},
 	}
-	modelcheck.Verify(t, model, path)
+	go2tla.Verify(t, model, path)
 
 	// The inner goroutine holds bound code, so it cannot be left out.
 	model.Go = map[string][]string{"func": {"Outer"}}
@@ -478,8 +478,8 @@ Collect(self) == early' = ~worked /\ UNCHANGED <<pending, worked>>
 CollectsAfterTheWork == ~early
 `
 	path := contract(t, "Group", group, "CollectsAfterTheWork")
-	model := func() modelcheck.Model {
-		return modelcheck.Model{
+	model := func() go2tla.Model {
+		return go2tla.Model{
 			File: channels, Function: "group.fanOut", Actors: []string{"Caller", "Worker"},
 			Go: map[string][]string{"func": {"Worker"}},
 			Calls: map[string][]string{
@@ -488,12 +488,12 @@ CollectsAfterTheWork == ~early
 			},
 		}
 	}
-	modelcheck.Verify(t, model(), path)
+	go2tla.Verify(t, model(), path)
 
 	// Control: with Wait unbound the caller collects before the work is done.
 	hasty := model()
 	delete(hasty.Calls, "g.wg.Wait")
-	modelcheck.ExpectViolation(t, hasty, path, "CollectsAfterTheWork")
+	go2tla.ExpectViolation(t, hasty, path, "CollectsAfterTheWork")
 
 	// A worker that never calls Done leaves the caller waiting.
 	silent := model()
@@ -512,13 +512,13 @@ func TestOperationsThatNeverRunAreNotOfferedAndSaySo(t *testing.T) {
 	if len(outline.Channels) != 0 || len(outline.Goroutines) != 0 || len(outline.Calls) != 1 || outline.Calls[0].Key != "s.shutdown" {
 		t.Fatalf("want only the call before the return listed, got %+v", outline)
 	}
-	for want, wrong := range map[string]modelcheck.Model{
+	for want, wrong := range map[string]go2tla.Model{
 		`send on "out" (Model.Sends) is only in code that never runs`:                {Sends: map[string][]string{"out": {"Put"}}},
 		`receive from "s.requests" (Model.Receives) is only in code that never runs`: {Receives: map[string][]string{"s.requests": {"Take"}}},
 		`close of "s.quit" (Model.Closes) is only in code that never runs`:           {Closes: map[string][]string{"s.quit": {"Quit"}}},
 		`go statement "s.loop" (Model.Go) is only in code that never runs`: {
 			Actors:    []string{"First", "Looper"},
-			Processes: map[string]modelcheck.Process{"Looper": {File: channels, Function: "gate.open"}},
+			Processes: map[string]go2tla.Process{"Looper": {File: channels, Function: "gate.open"}},
 			Go:        map[string][]string{"s.loop": {"Looper"}},
 		},
 	} {
@@ -540,10 +540,10 @@ Pre(self) == prepared' = TRUE /\ UNCHANGED early
 Tick(self) == early' = (early \/ ~prepared) /\ UNCHANGED prepared
 `
 	path := contract(t, "Order", order+"TicksOnlyOncePrepared == ~early\n", "TicksOnlyOncePrepared")
-	model := func(keys map[string][]string) modelcheck.Model {
-		return modelcheck.Model{
+	model := func(keys map[string][]string) go2tla.Model {
+		return go2tla.Model{
 			Actors: []string{"Front", "Sched", "FrontLoop", "SchedLoop"},
-			Processes: map[string]modelcheck.Process{
+			Processes: map[string]go2tla.Process{
 				"Front":     {File: channels, Function: "front.start"},
 				"Sched":     {File: channels, Function: "sched.start"},
 				"FrontLoop": {File: channels, Function: "front.run"},
@@ -560,13 +560,13 @@ Tick(self) == early' = (early \/ ~prepared) /\ UNCHANGED prepared
 
 	// The scheduler does not wait for the front, so it can tick first.
 	named := model(map[string][]string{"front.start s.run": {"FrontLoop"}, "sched.start s.run": {"SchedLoop"}})
-	failure := modelcheck.ExpectViolation(t, named, path, "TicksOnlyOncePrepared")
+	failure := go2tla.ExpectViolation(t, named, path, "TicksOnlyOncePrepared")
 	wantLastStep(t, failure, "the scheduler's own loop ticking early", "SchedLoop", "s.tick / Tick")
 
 	// Two functions of one name in two files cannot be told apart by a key.
-	twins := modelcheck.Model{
+	twins := go2tla.Model{
 		Actors: []string{"A", "B", "WorkerA", "WorkerB"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"A": {File: "testdata/twins/a/worker.go", Function: "worker.start"},
 			"B": {File: "testdata/twins/b/worker.go", Function: "worker.start"},
 		},
@@ -583,9 +583,9 @@ Tick(self) == early' = (early \/ ~prepared) /\ UNCHANGED prepared
 // An actor that only a never-started actor could start never runs. A model
 // made only of such actors would check nothing and pass.
 func TestActorThatNothingCanStartIsRejected(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		Actors: []string{"R1", "R2"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"R1": {File: channels, Function: "reader.current"},
 			"R2": {File: channels, Function: "reader.refresh"},
 		},
@@ -602,7 +602,7 @@ func TestGoroutineLiteralIsHeldToTheSupportedSyntax(t *testing.T) {
 	if len(outline.Unsupported) != 1 || outline.Unsupported[0].Kind != "type switch" {
 		t.Fatalf("want the type switch in the goroutine reported, got %+v", outline.Unsupported)
 	}
-	rejected(t, modelcheck.Model{File: file, Function: "spawn", Actors: []string{"First"}}, "forever.go:12:3: type switch is not supported")
+	rejected(t, go2tla.Model{File: file, Function: "spawn", Actors: []string{"First"}}, "forever.go:12:3: type switch is not supported")
 
 	// A literal started through the variable that holds it has a body no
 	// key can give to an actor. Left alone it would be dropped.
@@ -619,7 +619,7 @@ func TestGoroutineLiteralIsHeldToTheSupportedSyntax(t *testing.T) {
 		{"otherFile", "stop", "Stop", "elsewhere", ""},
 		{"packaged", "stop", "Stop", "global", ""},
 	} {
-		rejected(t, modelcheck.Model{
+		rejected(t, go2tla.Model{
 			File: file, Function: test.function, Actors: []string{"First"},
 			Calls: map[string][]string{test.key: {test.action}},
 		}, test.position+"go statement that starts the function literal held in "+test.holder+" is not supported")
@@ -627,7 +627,7 @@ func TestGoroutineLiteralIsHeldToTheSupportedSyntax(t *testing.T) {
 
 	// A variable is told apart by its declaration: a local of the same name
 	// that holds a literal does not make a package function's goroutine one.
-	if shadowed, err := modelcheck.Inspect(file, "shadowed"); err != nil || len(shadowed.Unsupported) != 0 {
+	if shadowed, err := go2tla.Inspect(file, "shadowed"); err != nil || len(shadowed.Unsupported) != 0 {
 		t.Fatalf("want go stop() on the package function accepted, got %+v, %v", shadowed.Unsupported, err)
 	}
 }
@@ -635,7 +635,7 @@ func TestGoroutineLiteralIsHeldToTheSupportedSyntax(t *testing.T) {
 // A goroutine's function literal cannot be left out of Model.Go while any
 // kind of binding matches code inside it.
 func TestEveryKindOfBindingInsideAGoroutineLiteralIsSeen(t *testing.T) {
-	for want, model := range map[string]modelcheck.Model{
+	for want, model := range map[string]go2tla.Model{
 		"contains the bound send on r.out":         {Sends: map[string][]string{"r.out": {"Put"}}},
 		"contains the bound receive from r.in":     {Receives: map[string][]string{"r.in": {"Take"}}},
 		"contains the bound receive range r.in":    {Receives: map[string][]string{"range r.in": {"Take"}}},
@@ -643,7 +643,7 @@ func TestEveryKindOfBindingInsideAGoroutineLiteralIsSeen(t *testing.T) {
 		"contains the bound assignment r.last = v": {Assigns: map[string][]string{"r.last = v": {"Store"}}},
 		"contains the bound go statement r.pump": {
 			Actors:    []string{"First", "Again"},
-			Processes: map[string]modelcheck.Process{"Again": {File: channels, Function: "relay.pump"}},
+			Processes: map[string]go2tla.Process{"Again": {File: channels, Function: "relay.pump"}},
 			Go:        map[string][]string{"r.pump": {"Again"}},
 		},
 	} {
@@ -660,7 +660,7 @@ func TestEveryKindOfBindingInsideAGoroutineLiteralIsSeen(t *testing.T) {
 func TestDeadCodeInAGoroutineLiteralDoesNotForceAnActor(t *testing.T) {
 	for _, function := range []string{"quiet", "quietNested"} {
 		// In quietNested the dead code is in a goroutine the literal starts.
-		model := modelcheck.Model{
+		model := go2tla.Model{
 			File: "testdata/channels/forever.go", Function: function, Actors: []string{"First"},
 			Calls: map[string][]string{"done": {"Done"}},
 		}
@@ -670,7 +670,7 @@ func TestDeadCodeInAGoroutineLiteralDoesNotForceAnActor(t *testing.T) {
 	}
 
 	// The same for a range loop the literal cannot reach.
-	ranged := modelcheck.Model{
+	ranged := go2tla.Model{
 		File: "testdata/channels/forever.go", Function: "quietRange", Actors: []string{"First"},
 		Receives: map[string][]string{"range ch": {"Take"}},
 	}
@@ -683,12 +683,12 @@ func TestDeadCodeInAGoroutineLiteralDoesNotForceAnActor(t *testing.T) {
 // literal that the model starts, not only those of the selected functions.
 func TestStoppedSearchListsALoopInAStartedGoroutine(t *testing.T) {
 	path := contract(t, "Counting", counting, "NeverNegative")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: channels, Function: "ticker.spin", Actors: []string{"Starter", "Worker"},
 		Go:    map[string][]string{"func": {"Worker"}},
 		Calls: map[string][]string{"t.tick": {"Count"}},
 	}
-	err := check(t, t.Context(), model, path, modelcheck.MaxStates(20))
+	err := check(t, t.Context(), model, path, go2tla.MaxStates(20))
 	stopped := mustBeUnfinished(t, err)
 	if len(stopped.Loops) != 1 || stopped.Loops[0].Function != "ticker.spin" || strings.Contains(err.Error(), "have no loop") {
 		t.Fatalf("want the worker's loop listed, got %v", err)
@@ -696,14 +696,14 @@ func TestStoppedSearchListsALoopInAStartedGoroutine(t *testing.T) {
 
 	// Left out of Model.Go, the literal runs nothing and the model is finite.
 	model.Actors, model.Go, model.Calls = []string{"Starter"}, nil, nil
-	modelcheck.Verify(t, model, path, modelcheck.MaxStates(20))
+	go2tla.Verify(t, model, path, go2tla.MaxStates(20))
 }
 
 // One Go key matched from one file spelled two ways is one function.
 func TestGoKeyMatchesOneFunctionHoweverItsFileIsSpelled(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		Actors: []string{"First", "Second", "Attempt1", "Attempt2"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"First":  {File: channels, Function: "manager.begin"},
 			"Second": {File: "./" + channels, Function: "manager.begin"},
 		},
@@ -715,7 +715,7 @@ func TestGoKeyMatchesOneFunctionHoweverItsFileIsSpelled(t *testing.T) {
 // A binding with nothing to run, or with no name, is an error. A Go key with
 // no actors is not: it says the go statement starts nothing modeled.
 func TestEmptyChannelAndGoBindingsAreRejected(t *testing.T) {
-	for want, wrong := range map[string]modelcheck.Model{
+	for want, wrong := range map[string]go2tla.Model{
 		"bound send on l.slots needs at least one action":      {Function: "limiter.run", Sends: map[string][]string{"l.slots": {}}},
 		"bound receive from l.slots needs at least one action": {Function: "limiter.run", Receives: map[string][]string{"l.slots": {}}},
 		"bound receive range c.jobs needs at least one action": {Function: "consumer.drain", Receives: map[string][]string{"range c.jobs": {}}},
@@ -737,7 +737,7 @@ func TestChannelKeyThatNamesTwoVariablesIsRejected(t *testing.T) {
 	if len(outline.Channels) != 1 || outline.Channels[0].Key != "done" || outline.Channels[0].Variables != 2 {
 		t.Fatalf("want done listed as naming 2 variables, got %+v", outline.Channels)
 	}
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: channels, Function: "gate.twice", Actors: []string{"First"},
 		Receives: map[string][]string{"done": {"Pass"}},
 	}
@@ -748,7 +748,7 @@ func TestChannelKeyThatNamesTwoVariablesIsRejected(t *testing.T) {
 // or in the function literal of a goroutine. A key that matches both would
 // treat them as one, so it is refused wherever a key is bound.
 func TestKeyThatNamesTwoVariablesIsRefusedEverywhere(t *testing.T) {
-	for want, wrong := range map[string]modelcheck.Model{
+	for want, wrong := range map[string]go2tla.Model{
 		`channel key "jobs" names 2 variables`: {Function: "shadows.ranges", Receives: map[string][]string{"range jobs": {"Take"}}},
 		`channel key "done" names 2 variables`: {
 			Function: "shadows.literal", Actors: []string{"First", "Closer"}, Go: map[string][]string{"func": {"Closer"}},
@@ -764,7 +764,7 @@ func TestKeyThatNamesTwoVariablesIsRefusedEverywhere(t *testing.T) {
 		`channel key "done" names 2 variables in this function, used here`: {Function: "shadows.selects", Receives: map[string][]string{"done": {"Pass"}}},
 		`go key "w.Run" names 2 variables`: {
 			Function: "shadows.callees", Actors: []string{"First", "Runner"}, Go: map[string][]string{"w.Run": {"Runner"}},
-			Processes: map[string]modelcheck.Process{"Runner": {File: channels, Function: "runner.Run"}},
+			Processes: map[string]go2tla.Process{"Runner": {File: channels, Function: "runner.Run"}},
 		},
 	} {
 		wrong.File = channels
@@ -793,7 +793,7 @@ func TestKeyThatNamesTwoVariablesIsRefusedEverywhere(t *testing.T) {
 	if got := literal.Channels[0]; got.Op != "receive" || got.Variables != 1 {
 		t.Errorf("want the one receive from done offered, got %+v", literal.Channels)
 	}
-	alone := modelcheck.Model{File: channels, Function: "shadows.literal", Actors: []string{"First"}, Receives: map[string][]string{"done": {"Await"}}}
+	alone := go2tla.Model{File: channels, Function: "shadows.literal", Actors: []string{"First"}, Receives: map[string][]string{"done": {"Await"}}}
 	mustGenerate(t, alone, "Contract")
 }
 
@@ -810,19 +810,19 @@ Set(self) == ok' = (self = "Closer") /\ UNCHANGED pending
 ClosedOnlyOnceSet == pending => ok
 `
 	path := contract(t, "Wait", wait, "ClosedOnlyOnceSet")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: channels, Function: "shadows.captured", Actors: []string{"First", "Closer"},
 		Go:       map[string][]string{"func": {"Closer"}},
 		Closes:   map[string][]string{"done": {"Close"}},
 		Receives: map[string][]string{"done": {"Await"}},
 		Assigns:  map[string][]string{"ok": {"Set"}},
 	}
-	modelcheck.Verify(t, model, path)
+	go2tla.Verify(t, model, path)
 
 	// Without the goroutine's assignment, the close exposes the old value.
 	withoutWrite := model
 	withoutWrite.Assigns = nil
-	modelcheck.ExpectViolation(t, withoutWrite, path, "ClosedOnlyOnceSet")
+	go2tla.ExpectViolation(t, withoutWrite, path, "ClosedOnlyOnceSet")
 
 	// Control: with the close left out the caller waits for ever, so the
 	// receive in the function does wait on the literal's close.
@@ -837,11 +837,11 @@ ClosedOnlyOnceSet == pending => ok
 // left side starts with, and a left side that starts with a call names none.
 // The channel work must not change that for a model that generated before.
 func TestAssignmentKeyThatStartsWithACallStillGenerates(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "testdata/unlocked/unlocked.go", Function: "twice", Actors: []string{"First"},
 		Assigns: map[string][]string{"get().v": {"Set"}},
 	}
-	generated, err := modelcheck.Generate(model, "Contract")
+	generated, err := go2tla.Generate(model, "Contract")
 	if err != nil || strings.Count(generated, "Set(self)") != 2 {
 		t.Fatalf("want both assignments bound, got %v", err)
 	}
@@ -854,7 +854,7 @@ func TestNestedUseInAGoroutineLiteralMarksTheKeyEverywhere(t *testing.T) {
 	if len(outline.Channels) != 1 || !outline.Channels[0].Nested || !outline.Goroutines[0].Body.Channels[0].Nested {
 		t.Fatalf("want s.requests marked nested in the function and in its goroutine, got %+v", outline)
 	}
-	rejected(t, modelcheck.Model{
+	rejected(t, go2tla.Model{
 		File: channels, Function: "server.reuse", Actors: []string{"First", "Child"},
 		Go:       map[string][]string{"func": {"Child"}},
 		Receives: map[string][]string{"s.requests": {"Take"}},
@@ -865,13 +865,13 @@ func TestNestedUseInAGoroutineLiteralMarksTheKeyEverywhere(t *testing.T) {
 // by function while the call is bound.
 func TestQualifiedGoKeyBesideABoundCallOfTheSameName(t *testing.T) {
 	for _, key := range []string{"hit", "both hit"} {
-		model := modelcheck.Model{
+		model := go2tla.Model{
 			Actors:    []string{"First", "Child"},
-			Processes: map[string]modelcheck.Process{"First": {File: channels, Function: "both"}, "Child": {File: channels, Function: "hit"}},
+			Processes: map[string]go2tla.Process{"First": {File: channels, Function: "both"}, "Child": {File: channels, Function: "hit"}},
 			Go:        map[string][]string{key: {"Child"}},
 			Calls:     map[string][]string{"hit": {"Hit"}},
 		}
-		generated, err := modelcheck.Generate(model, "Contract")
+		generated, err := go2tla.Generate(model, "Contract")
 		if err != nil || strings.Count(generated, "Hit(self)") != 1 || !strings.Contains(generated, "go hit (starts Child)") {
 			t.Errorf("Go[%q]: want the call bound once and the goroutine started, got %v", key, err)
 		}
@@ -881,13 +881,13 @@ func TestQualifiedGoKeyBesideABoundCallOfTheSameName(t *testing.T) {
 // An error for a key that matched nothing says what the author most likely
 // meant, also when the code is in a goroutine's function literal.
 func TestUnmatchedKeysPointToTheRightOne(t *testing.T) {
-	drain := modelcheck.Model{
+	drain := go2tla.Model{
 		File: channels, Function: "consumer.drain", Actors: []string{"First"},
 		Receives: map[string][]string{"c.jobs": {"Take"}},
 	}
 	rejected(t, drain, `receive from "c.jobs" (Model.Receives) matches no receive`, `a range loop is bound by its own key, "range c.jobs"`)
 
-	begin := modelcheck.Model{
+	begin := go2tla.Model{
 		File: channels, Function: "manager.begin", Actors: []string{"First", "Attempt"},
 		Go:    map[string][]string{"func": {"Attempt"}},
 		Calls: map[string][]string{"manager.run": {"Run"}},
@@ -934,10 +934,10 @@ HandlesEachRequestOnce == handled <= 1
 ShutsDownOnlyWhenToldTo == ~eager
 `
 	path := contract(t, "Serve", serve, "HandlesWhatItReceived", "HandlesEachRequestOnce", "ShutsDownOnlyWhenToldTo")
-	model := func() modelcheck.Model {
-		return modelcheck.Model{
+	model := func() go2tla.Model {
+		return go2tla.Model{
 			Actors: []string{"Server", "Client"},
-			Processes: map[string]modelcheck.Process{
+			Processes: map[string]go2tla.Process{
 				"Server": {File: channels, Function: "server.loop"},
 				"Client": {File: channels, Function: "server.submit"},
 			},
@@ -948,16 +948,16 @@ ShutsDownOnlyWhenToldTo == ~eager
 			Assigns:  map[string][]string{"request": {"Hold"}},
 		}
 	}
-	modelcheck.Verify(t, model(), path)
+	go2tla.Verify(t, model(), path)
 
 	// Control: an unbound case can be taken on every turn of the loop.
 	spins := model()
 	delete(spins.Receives, "s.requests")
-	modelcheck.ExpectViolation(t, spins, path, "HandlesEachRequestOnce")
+	go2tla.ExpectViolation(t, spins, path, "HandlesEachRequestOnce")
 
 	hasty := model()
 	delete(hasty.Receives, "s.quit")
-	failure := modelcheck.ExpectViolation(t, hasty, path, "ShutsDownOnlyWhenToldTo")
+	failure := go2tla.ExpectViolation(t, hasty, path, "ShutsDownOnlyWhenToldTo")
 	if !strings.Contains(failure.Error(), "case <-s.quit") {
 		t.Fatalf("want the counterexample to take the quit case, got %v", failure)
 	}
@@ -967,7 +967,7 @@ ShutsDownOnlyWhenToldTo == ~eager
 // evaluates. Its action runs after the calls of the statement and before the
 // assignment that stores the value.
 func TestReceiveIsBoundWhereverItIsTheWholeValue(t *testing.T) {
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: channels, Function: "forms.each", Actors: []string{"First"},
 		Receives: map[string][]string{"f.in": {"Take"}, "f.flag": {"Flag"}},
 		Sends:    map[string][]string{"out": {"Put"}},
@@ -996,7 +996,7 @@ func TestReceiveIsBoundWhereverItIsTheWholeValue(t *testing.T) {
 
 	// Several actions: the first decides when the operation can happen, in
 	// a select too, and the rest follow as steps of their own.
-	kick := modelcheck.Model{
+	kick := go2tla.Model{
 		File: channels, Function: "queue.kick", Actors: []string{"First"},
 		Sends: map[string][]string{"q.wake": {"Wake", "Settle"}},
 	}
@@ -1007,33 +1007,33 @@ func TestReceiveIsBoundWhereverItIsTheWholeValue(t *testing.T) {
 	}
 
 	// A range loop with two variables is not over a channel.
-	slice := modelcheck.Model{
+	slice := go2tla.Model{
 		File: "testdata/loops/loops.go", Function: "pool.closeAll", Actors: []string{"First"},
 		Receives: map[string][]string{"range conns": {"Take"}},
 	}
 	rejected(t, slice, `Model.Receives["range conns"] matches only a loop with two variables`)
 
 	// Beside a loop with one variable under the same key, it is left alone.
-	both := modelcheck.Model{
+	both := go2tla.Model{
 		File: channels, Function: "batch.twice", Actors: []string{"First"},
 		Receives: map[string][]string{"range jobs": {"Take"}},
 	}
-	generated, err := modelcheck.Generate(both, "Contract")
+	generated, err := go2tla.Generate(both, "Contract")
 	if err != nil || strings.Count(generated, "Take(self)") != 1 {
 		t.Fatalf("want the loop with one variable bound and the other left alone, got %v:\n%s", err, generated)
 	}
 
 	// A range loop receives only under its own key. A channel bound by its
 	// name leaves a loop over a slice of that name alone.
-	spelled := modelcheck.Model{
+	spelled := go2tla.Model{
 		Actors: []string{"Taker", "Runner"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"Taker":  {File: channels, Function: "take"},
 			"Runner": {File: channels, Function: "batch.run"},
 		},
 		Receives: map[string][]string{"jobs": {"Take"}},
 	}
-	generated, err = modelcheck.Generate(spelled, "Contract")
+	generated, err = go2tla.Generate(spelled, "Contract")
 	if err != nil || strings.Count(generated, "Take(self)") != 1 || !strings.Contains(generated, "<-jobs / Take") {
 		t.Fatalf("want the receive bound and the slice loop left alone, got %v:\n%s", err, generated)
 	}
@@ -1042,34 +1042,34 @@ func TestReceiveIsBoundWhereverItIsTheWholeValue(t *testing.T) {
 // Each function literal a function starts has a key of its own.
 func TestSecondGoroutineLiteralHasItsOwnKey(t *testing.T) {
 	path := contract(t, "Sides", sides, "EachWorkerDoesItsOwnSide")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: channels, Function: "pair.both", Actors: []string{"Starter", "LeftWorker", "RightWorker"},
 		Go:    map[string][]string{"func": {"LeftWorker"}, "func#2": {"RightWorker"}},
 		Calls: map[string][]string{"p.workLeft": {"WorkLeft"}, "p.workRight": {"WorkRight"}},
 	}
-	modelcheck.Verify(t, model, path)
+	go2tla.Verify(t, model, path)
 
 	model.Go = map[string][]string{"func": {"RightWorker"}, "func#2": {"LeftWorker"}}
-	modelcheck.ExpectViolation(t, model, path, "EachWorkerDoesItsOwnSide")
+	go2tla.ExpectViolation(t, model, path, "EachWorkerDoesItsOwnSide")
 }
 
 // A binding the generator cannot place in the order of steps is an error,
 // as is one that matches no code.
 func TestChannelBindingsThatCannotBePlacedAreRejected(t *testing.T) {
-	relay := modelcheck.Model{
+	relay := go2tla.Model{
 		File: channels, Function: "server.relay", Actors: []string{"First"},
 		Receives: map[string][]string{"s.requests": {"Take"}},
 	}
 	rejected(t, relay, "channels.go:160:2", "bound receive from s.requests must be a whole statement")
 	// Unbound, the nested receive changes nothing and the send can be bound.
 	relay.Receives, relay.Sends = nil, map[string][]string{"out": {"Put"}}
-	if generated, err := modelcheck.Generate(relay, "Contract"); err != nil || !strings.Contains(generated, "Put(self)") {
+	if generated, err := go2tla.Generate(relay, "Contract"); err != nil || !strings.Contains(generated, "Put(self)") {
 		t.Fatalf("want the send bound with the receive left out, got %v", err)
 	}
 
 	// A call in a case is evaluated to choose a case. Bound, it would be
 	// dropped without a word.
-	offer := modelcheck.Model{
+	offer := go2tla.Model{
 		File: channels, Function: "server.offer", Actors: []string{"First"},
 		Calls: map[string][]string{"s.next": {"Take"}},
 	}
@@ -1077,17 +1077,17 @@ func TestChannelBindingsThatCannotBePlacedAreRejected(t *testing.T) {
 
 	// So is a receive that is the value a case sends. The case's own receive
 	// is bound where the case is taken.
-	forward := modelcheck.Model{
+	forward := go2tla.Model{
 		File: channels, Function: "server.forward", Actors: []string{"First"},
 		Receives: map[string][]string{"s.requests": {"Take"}, "s.quit": {"SeeQuit"}},
 	}
 	rejected(t, forward, "channels.go:200:7", "bound receive from s.requests must be a whole statement")
 	delete(forward.Receives, "s.requests")
-	if generated, err := modelcheck.Generate(forward, "Contract"); err != nil || !strings.Contains(generated, "SeeQuit(self)") {
+	if generated, err := go2tla.Generate(forward, "Contract"); err != nil || !strings.Contains(generated, "SeeQuit(self)") {
 		t.Fatalf("want the quit case bound with the nested receive left out, got %v", err)
 	}
 
-	for want, wrong := range map[string]modelcheck.Model{
+	for want, wrong := range map[string]go2tla.Model{
 		"bound call ctx.Done must be a whole statement":         {Calls: map[string][]string{"ctx.Done": {"Cancel"}}},
 		`send on "g.opened" (Model.Sends) not found`:            {Sends: map[string][]string{"g.opened": {"Put"}}},
 		`close of "g.opened" (Model.Closes) not found`:          {Closes: map[string][]string{"g.opened": {"Open"}}},
@@ -1100,22 +1100,22 @@ func TestChannelBindingsThatCannotBePlacedAreRejected(t *testing.T) {
 		rejected(t, wrong, want)
 	}
 
-	open := modelcheck.Model{
+	open := go2tla.Model{
 		File: channels, Function: "gate.open", Actors: []string{"First"},
 		Calls:  map[string][]string{"close": {"Open"}},
 		Closes: map[string][]string{"g.opened": {"Open"}},
 	}
 	rejected(t, open, `close(g.opened) is bound by both Model.Calls["close"] and Model.Closes["g.opened"]`)
 	// Either binding alone closes the channel.
-	for _, m := range []modelcheck.Model{
+	for _, m := range []go2tla.Model{
 		{File: channels, Function: "gate.open", Actors: []string{"First"}, Calls: open.Calls},
 		{File: channels, Function: "gate.open", Actors: []string{"First"}, Closes: open.Closes},
 	} {
-		if generated, err := modelcheck.Generate(m, "Contract"); err != nil || !strings.Contains(generated, "Open(self)") {
+		if generated, err := go2tla.Generate(m, "Contract"); err != nil || !strings.Contains(generated, "Open(self)") {
 			t.Fatalf("want close bound, got %v", err)
 		}
 	}
 
-	empty := modelcheck.Model{File: "testdata/channels/forever.go", Function: "park", Actors: []string{"First"}}
+	empty := go2tla.Model{File: "testdata/channels/forever.go", Function: "park", Actors: []string{"First"}}
 	rejected(t, empty, "forever.go:6:2: select with no cases is not supported: it never returns")
 }

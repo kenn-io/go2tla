@@ -7,8 +7,8 @@ import (
 	"go.kenn.io/go2tla"
 )
 
-func check(run func(*box), rule func(*box) bool) modelcheck.Scenario[*box] {
-	return modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"a": run}, Rules: map[string]func(*box) bool{"Rule": rule}}
+func check(run func(*box), rule func(*box) bool) go2tla.Scenario[*box] {
+	return go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"a": run}, Rules: map[string]func(*box) bool{"Rule": rule}}
 }
 
 func two(s *box) bool   { return !s.done || s.n == 2 }

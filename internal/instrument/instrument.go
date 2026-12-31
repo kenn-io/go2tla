@@ -1,5 +1,5 @@
 // Package instrument rewrites Go source so that it reports to package probe
-// what it does, for modelcheck.Conform.
+// what it does, for go2tla.Conform.
 //
 // It splices text into the file at byte offsets and never prints the syntax
 // tree. So every line keeps its number, and nothing changes but the probes.

@@ -56,12 +56,12 @@ func TestCodeTheCheckCannotReadIsRefused(t *testing.T) {
 		}
 		// Two callers run the function, so its code is read twice. What is
 		// refused must be the same as for one.
-		check := modelcheck.SourceScenario{File: file, Setup: "fresh", Actors: map[string]string{"A": fn.Name.Name, "B": fn.Name.Name}}
+		check := go2tla.SourceScenario{File: file, Setup: "fresh", Actors: map[string]string{"A": fn.Name.Name, "B": fn.Name.Name}}
 		switch {
 		case fn.Name.Name == "fresh":
 			continue
 		case fn.Type.Params.NumFields() == 0 && fn.Type.Results.NumFields() == 1:
-			check = modelcheck.SourceScenario{File: file, Setup: fn.Name.Name, Actors: map[string]string{"A": "nothing"}}
+			check = go2tla.SourceScenario{File: file, Setup: fn.Name.Name, Actors: map[string]string{"A": "nothing"}}
 		case fn.Type.Params.NumFields() != 1 || fn.Type.Results.NumFields() != 0 || fn.Type.TypeParams != nil:
 			// A helper the callers call.
 			continue
@@ -111,7 +111,7 @@ func TestCodeTheCheckCannotReadIsRefused(t *testing.T) {
 
 // docs/reference.md shows what a refusal says. It shows this one, as it is.
 func TestTheReferenceShowsARefusalAsItIs(t *testing.T) {
-	_, err := modelcheck.SourceScenario{File: "shown.go", Setup: "fresh", Actors: map[string]string{"A": "threeAtOnce"}}.Generate("Rule")
+	_, err := go2tla.SourceScenario{File: "shown.go", Setup: "fresh", Actors: map[string]string{"A": "threeAtOnce"}}.Generate("Rule")
 	if err == nil {
 		t.Fatal("threeAtOnce is read, and the fixture is written to be refused")
 	}
@@ -129,8 +129,8 @@ func TestTheReferenceShowsARefusalAsItIs(t *testing.T) {
 func TestFunctionsThatReachEachOtherAreRefused(t *testing.T) {
 	const want = "mutual.go:14:2: ping is already running"
 	for name, check := range map[string]interface{ Generate(string) (string, error) }{
-		"a declared caller":  modelcheck.SourceScenario{File: "mutual.go", Setup: "fresh", Actors: map[string]string{"A": "mutual"}},
-		"a function literal": modelcheck.Scenario[*thing]{Setup: fresh, Actors: map[string]func(*thing){"A": func(th *thing) { ping(th, 1) }}},
+		"a declared caller":  go2tla.SourceScenario{File: "mutual.go", Setup: "fresh", Actors: map[string]string{"A": "mutual"}},
+		"a function literal": go2tla.Scenario[*thing]{Setup: fresh, Actors: map[string]func(*thing){"A": func(th *thing) { ping(th, 1) }}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			scenariotest.Refused(t, check, want)
@@ -144,7 +144,7 @@ func TestACallerThatReadsAVariableOfItsTestIsRefused(t *testing.T) {
 	n := 3
 	// The literal is three lines below this call.
 	_, _, line, _ := runtime.Caller(0)
-	_, err := modelcheck.Scenario[*thing]{
+	_, err := go2tla.Scenario[*thing]{
 		Setup:  fresh,
 		Actors: map[string]func(*thing){"A": func(th *thing) { th.n = n }},
 	}.Generate("Rule")
@@ -164,17 +164,17 @@ func TestAScenarioThatCannotBeReadIsAnError(t *testing.T) {
 		check interface{ Generate(string) (string, error) }
 		want  string
 	}{
-		{"no Setup", modelcheck.Scenario[*thing]{Actors: map[string]func(*thing){"A": nothing}}, "a scenario needs Setup"},
-		{"no actors", modelcheck.Scenario[*thing]{Setup: fresh}, "a scenario needs at least one actor"},
-		{"an actor with no name", modelcheck.Scenario[*thing]{Setup: fresh, Actors: map[string]func(*thing){"": nothing}}, "an actor needs a name"},
-		{"an actor with no function", modelcheck.Scenario[*thing]{Setup: fresh, Actors: map[string]func(*thing){"A": nil}}, `actor "A": a nil function has no code to read`},
-		{"a function the file does not have", modelcheck.SourceScenario{File: "refused.go", Setup: "fresh", Actors: map[string]string{"A": "missing"}}, `actor "A": refused.go: no function missing in package refused`},
-		{"a Setup that takes a value", modelcheck.SourceScenario{File: "refused.go", Setup: "nothing", Actors: map[string]string{"A": "nothing"}}, "Setup takes nothing and returns one value"},
-		{"a caller that takes another type", modelcheck.SourceScenario{File: "refused.go", Setup: "fresh", Actors: map[string]string{"A": "double"}}, `the function of actor "A" takes one value, what Setup returns, a *thing`},
-		{"a generic function named as a caller", modelcheck.SourceScenario{File: "refused.go", Setup: "fresh", Actors: map[string]string{"A": "genericCaller"}}, "genericCaller is a generic function"},
-		{"functions of two packages", modelcheck.Scenario[*sync.Mutex]{Setup: freshMutex, Actors: map[string]func(*sync.Mutex){"A": (*sync.Mutex).Lock}}, "the functions read together are of one package"},
-		{"an external test package", modelcheck.SourceScenario{File: "testdata/external/external_test.go", Setup: "setup", Actors: map[string]string{"A": "caller"}}, "an external test package; write it in package external"},
-		{"a reserved contract name", modelcheck.Scenario[*thing]{Setup: fresh, Actors: map[string]func(*thing){"A": nothing}}, ""},
+		{"no Setup", go2tla.Scenario[*thing]{Actors: map[string]func(*thing){"A": nothing}}, "a scenario needs Setup"},
+		{"no actors", go2tla.Scenario[*thing]{Setup: fresh}, "a scenario needs at least one actor"},
+		{"an actor with no name", go2tla.Scenario[*thing]{Setup: fresh, Actors: map[string]func(*thing){"": nothing}}, "an actor needs a name"},
+		{"an actor with no function", go2tla.Scenario[*thing]{Setup: fresh, Actors: map[string]func(*thing){"A": nil}}, `actor "A": a nil function has no code to read`},
+		{"a function the file does not have", go2tla.SourceScenario{File: "refused.go", Setup: "fresh", Actors: map[string]string{"A": "missing"}}, `actor "A": refused.go: no function missing in package refused`},
+		{"a Setup that takes a value", go2tla.SourceScenario{File: "refused.go", Setup: "nothing", Actors: map[string]string{"A": "nothing"}}, "Setup takes nothing and returns one value"},
+		{"a caller that takes another type", go2tla.SourceScenario{File: "refused.go", Setup: "fresh", Actors: map[string]string{"A": "double"}}, `the function of actor "A" takes one value, what Setup returns, a *thing`},
+		{"a generic function named as a caller", go2tla.SourceScenario{File: "refused.go", Setup: "fresh", Actors: map[string]string{"A": "genericCaller"}}, "genericCaller is a generic function"},
+		{"functions of two packages", go2tla.Scenario[*sync.Mutex]{Setup: freshMutex, Actors: map[string]func(*sync.Mutex){"A": (*sync.Mutex).Lock}}, "the functions read together are of one package"},
+		{"an external test package", go2tla.SourceScenario{File: "testdata/external/external_test.go", Setup: "setup", Actors: map[string]string{"A": "caller"}}, "an external test package; write it in package external"},
+		{"a reserved contract name", go2tla.Scenario[*thing]{Setup: fresh, Actors: map[string]func(*thing){"A": nothing}}, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			module := "Rule"

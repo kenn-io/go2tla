@@ -38,9 +38,9 @@ func checkUntrackedResult(t *testing.T, run func(*tally)) {
 	if g.n != 2 || !g.done {
 		t.Fatalf("Go gives n=%d, done=%t", g.n, g.done)
 	}
-	scenariotest.Verify(t, fresh, run, "Done", func(g *tally) bool { return !modelcheck.Done("a") || g.done })
-	scenariotest.Breaks(t, fresh, run, "NotDone", func(g *tally) bool { return !modelcheck.Done("a") || !g.done })
-	scenariotest.Breaks(t, fresh, run, "Two", func(g *tally) bool { return !modelcheck.Done("a") || g.n == 2 })
+	scenariotest.Verify(t, fresh, run, "Done", func(g *tally) bool { return !go2tla.Done("a") || g.done })
+	scenariotest.Breaks(t, fresh, run, "NotDone", func(g *tally) bool { return !go2tla.Done("a") || !g.done })
+	scenariotest.Breaks(t, fresh, run, "Two", func(g *tally) bool { return !go2tla.Done("a") || g.n == 2 })
 }
 
 // A function that does more than log its own parameters through a logger
@@ -91,8 +91,8 @@ func TestALibraryThatKeepsAClockReads(t *testing.T) {
 		t.Fatal("Go makes no manager")
 	}
 	for _, run := range []func(*tally){(*tally).withClock, (*tally).withNow, (*tally).withReal} {
-		scenariotest.Verify(t, fresh, run, "Done", func(g *tally) bool { return !modelcheck.Done("a") || g.done })
-		scenariotest.Breaks(t, fresh, run, "NotDone", func(g *tally) bool { return !modelcheck.Done("a") || !g.done })
+		scenariotest.Verify(t, fresh, run, "Done", func(g *tally) bool { return !go2tla.Done("a") || g.done })
+		scenariotest.Breaks(t, fresh, run, "NotDone", func(g *tally) bool { return !go2tla.Done("a") || !g.done })
 	}
 	// A method value of an interface, which the check reads nowhere, a
 	// library with no default for nil, given a clock or nil, and one whose
@@ -138,5 +138,5 @@ func TestALibraryThatKeepsAClockReads(t *testing.T) {
 func TestAValueMethodThroughANilPointerStops(t *testing.T) {
 	scenariotest.PanicContaining(t, scenariotest.One(fresh, (*tally).visitNil, "Any", always), "",
 		"invalid memory address or nil pointer dereference")
-	scenariotest.Verify(t, fresh, (*tally).visitCell, "Ran", func(g *tally) bool { return !modelcheck.Done("a") || g.n == 1 })
+	scenariotest.Verify(t, fresh, (*tally).visitCell, "Ran", func(g *tally) bool { return !go2tla.Done("a") || g.n == 1 })
 }

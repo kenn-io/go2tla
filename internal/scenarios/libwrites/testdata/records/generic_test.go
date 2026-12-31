@@ -21,7 +21,7 @@ func fresh() *numbers {
 	return &numbers{slice: make([]dep.Number[int], 1), each: map[int]dep.Number[int]{1: {}}, rows: dep.Numbers{Rows: make([]dep.Number[int], 1)}, total: &dep.Total{}}
 }
 
-func kept(b *numbers) bool { return !modelcheck.Done("a") || b.same }
+func kept(b *numbers) bool { return !go2tla.Done("a") || b.same }
 
 // The check holds a generic record field by field, so it refuses the calls
 // that could change one as it does for any other record.

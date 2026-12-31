@@ -13,8 +13,8 @@ func newElection() *election { return &election{} }
 // noSplitBrain is the rule that two candidates never both believe they
 // lead the same term.
 func noSplitBrain(e *election) bool {
-	for _, a := range modelcheck.All[*candidate]() {
-		for _, b := range modelcheck.All[*candidate]() {
+	for _, a := range go2tla.All[*candidate]() {
+		for _, b := range go2tla.All[*candidate]() {
 			if a != b && a.leading && b.leading && a.term == b.term {
 				return false
 			}
@@ -27,10 +27,10 @@ func noSplitBrain(e *election) bool {
 // of them leads. Without it, an election nobody wins would pass
 // noSplitBrain.
 func someoneLeads(e *election) bool {
-	if !(modelcheck.Done("a") && modelcheck.Done("b") && modelcheck.Done("c")) {
+	if !(go2tla.Done("a") && go2tla.Done("b") && go2tla.Done("c")) {
 		return true
 	}
-	for _, c := range modelcheck.All[*candidate]() {
+	for _, c := range go2tla.All[*candidate]() {
 		if c.leading {
 			return true
 		}
@@ -47,7 +47,7 @@ var rules = map[string]func(*election) bool{
 // Three candidates campaign on one election, each in its own goroutine. The
 // checker tries every order of their steps.
 func TestNoSplitBrain(t *testing.T) {
-	modelcheck.Scenario[*election]{
+	go2tla.Scenario[*election]{
 		Setup: newElection,
 		Actors: map[string]func(*election){
 			"a": func(e *election) { newCandidate("a", e).campaign() },
@@ -84,7 +84,7 @@ func (c *candidate) campaignWithoutRecheck() {
 // Control: without the re-check, two candidates that read the record before
 // either claims it both win the same term.
 func TestSplitBrainWithoutRecheck(t *testing.T) {
-	failure := modelcheck.Scenario[*election]{
+	failure := go2tla.Scenario[*election]{
 		Setup: newElection,
 		Actors: map[string]func(*election){
 			"a": func(e *election) { newCandidate("a", e).campaignWithoutRecheck() },
@@ -114,7 +114,7 @@ func (c *candidate) campaignWrongTerm() {
 // Control for SomeoneLeads: an election nobody wins has no split brain, and
 // the second rule is what keeps such an election from passing.
 func TestNobodyLeadsFailsSomeoneLeads(t *testing.T) {
-	failure := modelcheck.Scenario[*election]{
+	failure := go2tla.Scenario[*election]{
 		Setup: newElection,
 		Actors: map[string]func(*election){
 			"a": func(e *election) { newCandidate("a", e).campaignWrongTerm() },
@@ -128,7 +128,7 @@ func TestNobodyLeadsFailsSomeoneLeads(t *testing.T) {
 
 // logSteps logs a counterexample one step to a line, without the variables
 // each step changed, and then the objects of the final state.
-func logSteps(t *testing.T, failure *modelcheck.Violation) {
+func logSteps(t *testing.T, failure *go2tla.Violation) {
 	t.Helper()
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s violated after %d steps", failure.Status, failure.Name, len(failure.Steps)-1)

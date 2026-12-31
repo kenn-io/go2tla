@@ -9,15 +9,15 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func two(s *store) bool     { return !modelcheck.Done("a") || !modelcheck.Done("b") || s.n == 2 }
-func one1(s *store) bool    { return !modelcheck.Done("a") || s.n == 1 }
-func twice(s *store) bool   { return !modelcheck.Done("a") || s.n == 2 }
-func none(s *store) bool    { return !modelcheck.Done("a") || s.n == 0 }
-func five(s *store) bool    { return !modelcheck.Done("a") || s.at == 5 }
-func six(s *store) bool     { return !modelcheck.Done("a") || s.at == 6 }
-func isOK(s *store) bool    { return !modelcheck.Done("a") || s.ok }
+func two(s *store) bool     { return !go2tla.Done("a") || !go2tla.Done("b") || s.n == 2 }
+func one1(s *store) bool    { return !go2tla.Done("a") || s.n == 1 }
+func twice(s *store) bool   { return !go2tla.Done("a") || s.n == 2 }
+func none(s *store) bool    { return !go2tla.Done("a") || s.n == 0 }
+func five(s *store) bool    { return !go2tla.Done("a") || s.at == 5 }
+func six(s *store) bool     { return !go2tla.Done("a") || s.at == 6 }
+func isOK(s *store) bool    { return !go2tla.Done("a") || s.ok }
 func always(s *store) bool  { return true }
-func neither(s *store) bool { return !modelcheck.Done("a") || !modelcheck.Done("b") || s.n == 1 }
+func neither(s *store) bool { return !go2tla.Done("a") || !go2tla.Done("b") || s.n == 1 }
 
 // A value the package's code sets to no function is nil: code that checks
 // it first takes the other branch, and a call through it stops the program,
@@ -80,10 +80,10 @@ func TestAFieldTheConstructorSetRuns(t *testing.T) {
 // A stub stands in for a function of the package held in a value, as it
 // does for a direct call.
 func TestAStubStandsInThroughAValue(t *testing.T) {
-	stubbed := scenariotest.One(withClock, (*store).step, "Seven", func(s *store) bool { return !modelcheck.Done("a") || s.n == 7 })
+	stubbed := scenariotest.One(withClock, (*store).step, "Seven", func(s *store) bool { return !go2tla.Done("a") || s.n == 7 })
 	stubbed.Stubs = map[string]any{"store.bump": func(s *store) { s.n = 7 }}
 	stubbed.Verify(t, "")
-	scenariotest.Breaks(t, withClock, (*store).step, "Seven", func(s *store) bool { return !modelcheck.Done("a") || s.n == 7 })
+	scenariotest.Breaks(t, withClock, (*store).step, "Seven", func(s *store) bool { return !go2tla.Done("a") || s.n == 7 })
 }
 
 // A method value on a nil pointer runs a method that reads none; a literal
@@ -113,7 +113,7 @@ func TestWhatAFuncValueStopsOrRefuses(t *testing.T) {
 // A chain of func fields, each calling the next, reads in time: each call
 // runs the one function its field is set to.
 func TestAChainOfFuncFieldsReadsInTime(t *testing.T) {
-	run := func(name string, rule func(*chain) bool) modelcheck.Scenario[*chain] {
+	run := func(name string, rule func(*chain) bool) go2tla.Scenario[*chain] {
 		return scenariotest.One(newChain, (*chain).run, name, rule)
 	}
 	start := time.Now()
@@ -123,8 +123,8 @@ func TestAChainOfFuncFieldsReadsInTime(t *testing.T) {
 	if took := time.Since(start); took > 10*time.Second {
 		t.Errorf("reading the chain took %s", took)
 	}
-	run("One", func(c *chain) bool { return !modelcheck.Done("a") || c.n == 1 }).Verify(t, "")
-	run("Zero", func(c *chain) bool { return !modelcheck.Done("a") || c.n == 0 }).ExpectViolation(t, "", "Zero")
+	run("One", func(c *chain) bool { return !go2tla.Done("a") || c.n == 1 }).Verify(t, "")
+	run("Zero", func(c *chain) bool { return !go2tla.Done("a") || c.n == 0 }).ExpectViolation(t, "", "Zero")
 }
 
 // A func value the check cannot follow to where it was set is refused,
@@ -171,7 +171,7 @@ func TestAReleaseAnInterfaceGivesRuns(t *testing.T) {
 // the release the stub returns runs there. A call through an interface runs
 // the method's own body, so its own release runs there.
 func TestAStubOfAMethodAndAnInterfaceCall(t *testing.T) {
-	stubbed := func(run func(*store), name string, rule func(*store) bool) modelcheck.Scenario[*store] {
+	stubbed := func(run func(*store), name string, rule func(*store) bool) go2tla.Scenario[*store] {
 		s := scenariotest.Pair(fresh, run, name, rule)
 		s.Stubs = map[string]any{"guard.acquire": func(g *guard) (func(), error) {
 			return func() {

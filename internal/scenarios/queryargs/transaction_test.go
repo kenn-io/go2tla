@@ -10,7 +10,7 @@ import (
 var transactions = struct{ active map[*sql.Tx]bool }{active: make(map[*sql.Tx]bool)}
 
 func TestTransactionHandle(t *testing.T) {
-	s := modelcheck.Scenario[*store]{
+	s := go2tla.Scenario[*store]{
 		Setup: func() *store { return &store{db: &sql.DB{}} },
 		Actors: map[string]func(*store){"a": func(s *store) {
 			tx, err := s.db.Begin()
