@@ -241,6 +241,19 @@ func (l limit) above(n int) bool { return n > int(l) }
 // held gives it to a method value, which holds the number it is compared with.
 func (b *box) held() { b.setHit(slices.ContainsFunc([]int{number(b.in)}, limit(100).above)) }
 
+// holding keeps the method value before it gives it to the library.
+func (b *box) holding() {
+	over := limit(100).above
+	b.setHit(slices.ContainsFunc([]int{number(b.in)}, over))
+}
+
+func (l limit) reached() bool { return l >= 100 }
+
+// expressed gives a method whose receiver is the element.
+func (b *box) expressed() {
+	b.setHit(slices.ContainsFunc([]limit{limit(number(b.in))}, limit.reached))
+}
+
 func (b *box) raisedBy() {
 	n := number(b.in)
 	n += 3

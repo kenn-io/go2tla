@@ -787,6 +787,8 @@ func (f *flow) read(root, node ast.Node) {
 			f.literal(x)
 		case *ast.CallExpr:
 			f.call(x)
+		case *ast.SelectorExpr:
+			f.method(x)
 		case *ast.IndexExpr:
 			// m[k] compares k with the keys of m.
 			if isMap(f.info.TypeOf(x.X)) {
@@ -1020,24 +1022,39 @@ func (f *flow) call(call *ast.CallExpr) {
 		// The function of ContainsFunc and its like gets the elements. The
 		// lowering runs it in a call it writes for the purpose (see runFor).
 		for _, node := range f.facts.runs[callID{call.Args[1].Pos(), call.Rparen}] {
+			// The receiver of a method is the first, as limit.reached has it. One
+			// of a method value gets the elements too, which costs states only.
 			lists := parameterLists(node)
-			for i, id := range process.NamedFields(lists[len(lists)-1]) {
+			for i, id := range process.NamedFields(lists...) {
 				if v, ok := f.info.Defs[id].(*types.Var); ok {
-					given := f.from(call.Args[0])
-					if path == "maps" && i == 0 {
-						given = f.keysOf(call.Args[0])
-					}
-					f.give(v, given, v.Type())
-				}
-			}
-			// A method value holds what it was made on.
-			if value, ok := ast.Unparen(call.Args[1]).(*ast.SelectorExpr); ok && len(lists) == 2 {
-				for _, id := range process.NamedFields(lists[0]) {
-					if v, ok := f.info.Defs[id].(*types.Var); ok {
-						f.assign(v, value.X)
+					f.give(v, f.from(call.Args[0]), v.Type())
+					if path == "maps" && i <= len(lists)-1 {
+						f.give(v, f.keysOf(call.Args[0]), v.Type())
 					}
 				}
 			}
+		}
+	}
+}
+
+// method gives the receiver of x.m the value of x, also where the code keeps the
+// method as a value and calls it later.
+func (f *flow) method(x *ast.SelectorExpr) {
+	sel := f.info.Selections[x]
+	if sel == nil || sel.Kind() != types.MethodVal {
+		return
+	}
+	fn, _ := sel.Obj().(*types.Func)
+	if fn == nil {
+		return
+	}
+	decl := f.l.home.decls[fn.Origin()]
+	if decl == nil || !f.facts.bodies[decl] {
+		return
+	}
+	for _, id := range process.NamedFields(decl.Recv) {
+		if v, ok := f.info.Defs[id].(*types.Var); ok {
+			f.assign(v, x.X)
 		}
 	}
 }

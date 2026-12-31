@@ -65,6 +65,8 @@ func TestABranchOnALibraryResultIsTaken(t *testing.T) {
 		"boxed":     {(*box).boxed, "404"},
 		"keyed":     {(*box).keyed, "100"},
 		"held":      {(*box).held, "101"},
+		"holding":   {(*box).holding, "101"},
+		"expressed": {(*box).expressed, "100"},
 		"raised by": {(*box).raisedBy, "6"},
 		"added to":  {(*box).addedTo, "5"},
 		"errno":     {(*box).errno, "/no/such/file"},
