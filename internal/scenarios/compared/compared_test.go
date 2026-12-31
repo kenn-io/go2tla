@@ -155,6 +155,12 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 		"a character of a text": {(*box).searched, "aX", "r == 'X' at compared.go"},
 		"a value of a map":      {(*box).valued, `{"a": 1099511627777}`, "n > 1 << 40 at compared.go"},
 		"a length of encoded":   {(*box).encoded, "ab", "len(string(raw)) == 4 at compared.go"},
+		"an appended byte":      {(*box).appended, "hello", "== \"hellox\" at compared.go"},
+		"a byte changed":        {(*box).overwritten, "wello", "at compared.go"},
+		"a shared byte":         {(*box).shared, "A", "at compared.go"},
+		"two formatted texts":   {(*box).prefixed, "b2", "at compared.go"},
+		"an index of a text":    {(*box).indexed, "twelve chars", "i > 10 at compared.go"},
+		"a part split off":      {(*box).split, "X", "p == \"X\" at compared.go"},
 		"a length kept first":   {(*box).measuredLater, "abc", "compares what the code computes from"},
 		"its length as text":    {(*box).measured, "abc", "compares what the code computes from"},
 		"elements of one array": {(*box).elements, "48", "sum[1] != sum[2] at compared.go"},
@@ -187,7 +193,7 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 // A comparison the tried values settle does not end the check, and nor does one
 // that has one answer in Go, or one of a value no call made up.
 func TestACheckGoesOnWhereTheValuesSettleIt(t *testing.T) {
-	for name, run := range map[string]func(*box){"a remainder": (*box).even, "an empty text": (*box).blank, "two made-up values": (*box).paired, "a value and its copy": (*box).copied, "a loop": (*box).turned} {
+	for name, run := range map[string]func(*box){"a remainder": (*box).even, "an empty text": (*box).blank, "two made-up values": (*box).paired, "a value and its copy": (*box).copied, "a text whose copy changes": (*box).untouched, "a loop": (*box).turned} {
 		t.Run(name, func(t *testing.T) {
 			scenariotest.Breaks(t, fresh, run, "NoHit", noHit)
 			scenariotest.Breaks(t, fresh, run, "Hit", func(b *box) bool { return !go2tla.Done("a") || b.hit })

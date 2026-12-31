@@ -857,7 +857,7 @@ func (p *parcel) weigh() {
 n * 10 > 25 at parcel.go:14:12 goes one way for every value the check tries there, -10, 0, 10, made from what a call outside the package gives (strconv.Atoi), and another may go the other way: add a stub for that call, or for the function it is in, to the scenario's Stubs, and return the value that matters. Nothing was proven.
 ```
 
-This happens where your code computes with the result first, as `n*10 > 25`, `len(s) > 40` or `n%8 == 5`, where it compares it with a number it computes, as `n > used` after `used += 2`, and where only an integer past 32 bits would do, as `n > 1<<40`. A comparison the values settle goes on: `n%2 == 0` and `len(s) == 0` do. So does one of two made-up values, since each takes all of its own.
+This happens where your code computes with the result first, as `n*10 > 25`, `len(s) > 40` or `n%8 == 5`, where it compares a text made from the result, as a part of it, its bytes or what `fmt` prints of it, where it compares it with a number it computes, as `n > used` after `used += 2`, and where only an integer past 32 bits would do, as `n > 1<<40`. A comparison the values settle goes on: `n%2 == 0` and `len(s) == 0` do. So does one of two made-up values, since each takes all of its own.
 
 Give the call a stub that returns the value that matters, or one stub for the function it is in. To check both sides of the comparison, run the scenario once with each.
 

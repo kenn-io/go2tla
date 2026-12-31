@@ -88,8 +88,9 @@ type flowFacts struct {
 type ownValues struct {
 	t      types.Type
 	values []string
-	// array is set for the elements of an array, which have one place.
-	array bool
+	// array is set for the elements of an array, which have one place, and
+	// sometimes for a text that Go's own may stand in place of.
+	array, sometimes bool
 }
 
 func newFlowFacts(rules []GoRule) flowFacts {
@@ -141,14 +142,15 @@ func (l *lowerer) makesUpIn(call *ast.CallExpr, argument int, t types.Type) {
 // printedAt is the place of a text fmt prints for arg, which the policy makes up.
 func printedAt(arg ast.Expr) madeUp { return madeUp{call: callID{arg.Pos(), arg.End()}} }
 
-// makesUpText records such a text.
-func (l *lowerer) makesUpText(arg ast.Expr, what string) {
+// makesUpText records such a text, which the policy makes up only sometimes where
+// it depends on what an interface holds.
+func (l *lowerer) makesUpText(arg ast.Expr, what string, sometimes bool) {
 	if l.receivers == nil || l.receivers.facts.own == nil {
 		return
 	}
 	t := types.Typ[types.String]
 	l.makesUp(printedAt(arg), what, t)
-	l.receivers.facts.own[printedAt(arg)] = ownValues{t: t, values: l.anyValues(t)}
+	l.receivers.facts.own[printedAt(arg)] = ownValues{t: t, values: l.anyValues(t), sometimes: sometimes}
 }
 
 // demand is what the code compares one made-up value with.
@@ -190,9 +192,6 @@ type flowRef struct {
 	// value. A way takes one such step, since each more would ask for another
 	// value: a branch that only a second one leads to may be left out.
 	inPlace bool
-	// cut is set for a part of a text, its length or its bytes, which may lack
-	// what the policy's own text holds.
-	cut bool
 }
 
 type resultOf struct {
@@ -220,25 +219,13 @@ type flowStep struct {
 	n    int
 }
 
-// Three steps have no constant. A text and its bytes are one here, so what a step
-// gives depends on whether it began as a text or as the elements of a slice.
-const (
-	// lengthOf is len of a text or of its bytes.
-	lengthOf = token.ILLEGAL
-	// pieceOf is a slice or an element of a []byte: a part of a text, or an
-	// element as it was.
-	pieceOf = token.EOF
-	// textOf is string(b): the text again, or one the elements make.
-	textOf = token.COMMENT
-)
+// lengthOf is len of a text, a step with no constant.
+const lengthOf = token.ILLEGAL
 
 // maxFlowSteps bounds the steps, which a loop would add to without end.
 const maxFlowSteps = 4
 
 func (f *flow) step(s flowStep) *flowStep {
-	if s.before != nil && s.before.op == s.op && (s.op == pieceOf || s.op == textOf) {
-		return s.before // A part of a part is one.
-	}
 	s.n = 1
 	if s.before != nil {
 		s.n = s.before.n + 1
@@ -281,13 +268,8 @@ func (s *flowStep) apply(v flowConst) (flowConst, bool) {
 	if !ok {
 		return v, false
 	}
-	switch s.op {
-	case lengthOf:
+	if s.op == lengthOf {
 		return flowConst{number: int64(len(v.text))}, v.isText
-	case pieceOf:
-		return v, !v.isText
-	case textOf:
-		return v, v.isText
 	}
 	if v.isText != s.by.isText {
 		return v, false
@@ -322,23 +304,12 @@ func (s *flowStep) apply(v flowConst) (flowConst, bool) {
 	return flowConst{number: n}, exact
 }
 
-// has reports steps with one of the operations.
-func (s *flowStep) has(ops ...token.Token) bool {
-	return s != nil && (slices.Contains(ops, s.op) || s.before.has(ops...))
-}
-
-// changes reports steps that make another number or text of the one they are given.
-func (s *flowStep) changes() bool {
-	return s != nil && (s.op != pieceOf && s.op != textOf || s.before.changes())
-}
-
 // added gives the constant k where the steps are sums that come to x + k.
 func (s *flowStep) added() (int64, bool) {
 	total := int64(0)
 	for ; s != nil; s = s.before {
 		by := s.by.number
 		switch {
-		case s.op == textOf, s.op == pieceOf:
 		case s.by.isText || by > math.MaxInt32 || by < math.MinInt32:
 			return 0, false
 		case s.op == token.ADD:
@@ -355,15 +326,12 @@ func (s *flowStep) added() (int64, bool) {
 // then gives the way through r and next, which is nearer the origin.
 func (f *flow) then(r, next flowRef) flowRef {
 	next.inPlace = next.inPlace || r.inPlace
-	next.cut = next.cut || r.cut
 	next.computed = r.computed || next.computed
 	if !next.computed {
 		next.steps = f.after(next.steps, r.steps)
 		next.computed = next.steps != nil && next.steps.n > maxFlowSteps
 	}
 	if next.computed {
-		// A length or a part does not show the text.
-		next.cut = next.cut || next.steps.has(lengthOf, pieceOf) || r.steps.has(lengthOf, pieceOf)
 		next.steps = nil
 	}
 	return next
@@ -507,14 +475,14 @@ type flowOrigins struct {
 // flowMade is a made-up value, and what the code did to it since.
 type flowMade struct {
 	madeUp
-	steps         *flowStep
-	computed, cut bool
+	steps    *flowStep
+	computed bool
 }
 
 // equal compares them as sets: they are found in no order.
 func (x flowOrigins) equal(y flowOrigins) bool {
 	same := func(a, b flowMade) bool {
-		return a.madeUp == b.madeUp && a.computed == b.computed && a.cut == b.cut && a.steps.equal(b.steps)
+		return a.madeUp == b.madeUp && a.computed == b.computed && a.steps.equal(b.steps)
 	}
 	within := func(x, y flowOrigins) bool {
 		return !slices.ContainsFunc(x.consts, func(c flowConst) bool { return !slices.Contains(y.consts, c) }) &&
@@ -598,14 +566,11 @@ func (f *flow) origins(refs []flowRef) flowOrigins {
 			continue
 		case madeUp:
 			from.key = from.key || r.key
-			own, ok := f.facts.own[from]
-			if !ok || !isString(own.t) && r.steps.has(lengthOf) && !r.steps.has(textOf) {
-				// Not a number or a text, as an iterator, or the length of a
-				// slice whose elements the policy makes up.
-				out.other = true
+			if _, ok := f.facts.own[from]; !ok {
+				out.other = true // Not a number or a text, as an iterator.
 				continue
 			}
-			out.made = append(out.made, flowMade{from, r.steps, r.computed, r.cut || r.steps.has(lengthOf, pieceOf)})
+			out.made = append(out.made, flowMade{from, r.steps, r.computed})
 			continue
 		case *types.Var:
 			// A field nothing gives a value holds zero.
@@ -712,17 +677,7 @@ func (f *flow) root(e ast.Expr) any {
 func computed(refs []flowRef) []flowRef {
 	out := slices.Clone(refs)
 	for i := range out {
-		out[i].cut = out[i].cut || out[i].steps.has(lengthOf, pieceOf)
 		out[i].steps, out[i].computed = nil, true
-	}
-	return out
-}
-
-// partOf gives a byte or a slice of the texts refs give.
-func partOf(refs []flowRef) []flowRef {
-	out := computed(refs)
-	for i := range out {
-		out[i].cut = true
 	}
 	return out
 }
@@ -740,16 +695,12 @@ func (f *flow) from(e ast.Expr) []flowRef {
 		}
 	case *ast.IndexExpr:
 		if isString(f.info.TypeOf(x.X)) {
-			return partOf(f.from(x.X))
-		} else if isBytes(f.info.TypeOf(x.X)) {
-			return f.changed(f.from(x.X), flowStep{op: pieceOf})
+			return computed(f.from(x.X))
 		}
 		return f.from(x.X)
 	case *ast.SliceExpr:
 		if isString(f.info.TypeOf(x.X)) {
-			return partOf(f.from(x.X))
-		} else if isBytes(f.info.TypeOf(x.X)) {
-			return f.changed(f.from(x.X), flowStep{op: pieceOf})
+			return computed(f.from(x.X))
 		}
 		return f.from(x.X)
 	case *ast.StarExpr:
@@ -873,12 +824,7 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 		}
 		refs := f.from(call.Args[0])
 		if from, to := f.info.TypeOf(call.Args[0]), f.info.TypeOf(call); from != nil && to != nil && isString(from) != isString(to) {
-			if isString(to) && isBytes(from) {
-				return f.changed(refs, flowStep{op: textOf})
-			} else if isBytes(to) {
-				return refs
-			}
-			return partOf(refs)
+			return computed(refs) // The code may change the bytes between.
 		}
 		return refs
 	}
@@ -898,8 +844,12 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 	case "append", "min", "max":
 		return f.operands(call.Args)
 	case "len":
-		if t := f.info.TypeOf(call.Args[0]); isString(t) || isBytes(t) {
-			return f.changed(f.from(call.Args[0]), flowStep{op: lengthOf})
+		arg := ast.Unparen(call.Args[0])
+		if bytes, ok := arg.(*ast.CallExpr); ok && f.info.Types[bytes.Fun].IsType() && isBytes(f.info.TypeOf(bytes)) {
+			arg = bytes.Args[0] // len([]byte(s)) is len(s).
+		}
+		if isString(f.info.TypeOf(arg)) {
+			return f.changed(f.from(arg), flowStep{op: lengthOf})
 		}
 		return nil
 	case "new":
@@ -1199,7 +1149,8 @@ func (f *flow) ranged(x *ast.RangeStmt) {
 		f.edge(second, f.from(x.X))
 	case *types.Basic:
 		if isString(over) {
-			f.edge(second, partOf(f.from(x.X)))
+			f.edge(first, computed(f.from(x.X)))
+			f.edge(second, computed(f.from(x.X)))
 		} else {
 			// range n counts to n, and the loop turns as a for statement's does.
 			f.edge(first, []flowRef{{from: unseen{}}})

@@ -448,6 +448,57 @@ func (b *box) circled() {
 	b.setHit(raw[0] == 7)
 }
 
+// appended, overwritten and shared change the bytes of a text.
+func (b *box) appended() {
+	b.setHit(string(append([]byte(strings.TrimSpace(b.in)), 'x')) == "hellox")
+}
+
+func (b *box) overwritten() {
+	raw := []byte(strings.TrimSpace(b.in))
+	if len(raw) > 0 {
+		raw[0]++
+	}
+	b.setHit(string(raw) == "xello")
+}
+
+func (b *box) shared() {
+	raw := []byte(strings.TrimSpace(b.in))
+	if len(raw) > 0 {
+		first := raw[:1]
+		first[0]++
+	}
+	b.setHit(string(raw) == "B")
+}
+
+func (b *box) prefixed() {
+	b.setHit(fmt.Sprintf("a%s", strings.TrimSpace(b.in)) == fmt.Sprintf("ab%s", strings.TrimSpace(b.other)))
+}
+
+func (b *box) indexed() {
+	for i := range strings.TrimSpace(b.in) {
+		if i > 10 {
+			b.setHit(true)
+		}
+	}
+}
+
+func (b *box) split() {
+	for p := range strings.SplitSeq(strings.TrimSpace(b.in), "") {
+		if p == "X" {
+			b.setHit(true)
+		}
+	}
+}
+
+// untouched changes a copy of the bytes, which leaves the text as it was.
+func (b *box) untouched() {
+	s := strings.TrimSpace(b.in)
+	raw := []byte(s)
+	raw = append(raw, 'x')
+	raw[0]++
+	b.setHit(len(s) > 0)
+}
+
 // elements compares two of one made-up array.
 func (b *box) elements() {
 	sum := sha256.Sum256([]byte(b.in))

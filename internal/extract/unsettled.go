@@ -137,19 +137,12 @@ func (l *lowerer) unsettled(node ast.Node, t types.Type, a, b string) (cond, why
 					add(made, values, "("+l.among(t, a, values)+" /\\ "+l.among(t, b, against)+")")
 				}
 			}
-			// Two texts made of the policy's own differ, and are equal where it
-			// gave neither.
-			whole := func(m flowMade) bool { return isString(seen.facts.own[m.madeUp].t) && !m.cut }
-			if !known && isString(t) && whole(made) && slices.ContainsFunc(y.made, whole) {
-				continue
-			}
 			if known && len(y.consts) == 0 && !y.other {
 				continue
 			}
 			when := "TRUE"
-			if own := seen.facts.own[made.madeUp].t; !known && isString(t) && isString(own) && !made.cut {
-				// Another text a variable holds may owe nothing to the call. One
-				// made of the policy's own holds that.
+			if seen.facts.own[made.madeUp].sometimes {
+				// The policy's own text shows that it made this one up.
 				when = `(\E goAt \in 1..(Len(` + a + `) - 5) : SubSeq(` + a + `, goAt, goAt + 5) = "{text}")`
 			} else if known {
 				if when = l.settles(made, values, t, op, y, a, b); when == "" {
@@ -199,7 +192,7 @@ func (l *lowerer) settles(made flowMade, values []flowConst, t types.Type, op to
 	own := l.seen().facts.own[made.madeUp].t
 	var open []flowConst
 	for _, c := range y.consts {
-		if !splits(values, op, c) && (made.steps.changes() || !oneAnswer(own, op, c)) {
+		if !splits(values, op, c) && (made.steps != nil || !oneAnswer(own, op, c)) {
 			open = append(open, c)
 		}
 	}

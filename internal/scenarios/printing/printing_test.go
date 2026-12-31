@@ -75,17 +75,16 @@ func TestABranchReadsTheStringMethod(t *testing.T) {
 func isOK(b *box) bool { return !go2tla.Done("a") || b.ok }
 
 // The text of a value whose String is of another package, or of an array
-// of bytes, is made up as the outside call policy makes up a string, so a
-// branch on it goes either way. Go's own answer is one of them.
-func TestAMadeUpTextGoesEitherWay(t *testing.T) {
+// of bytes, is made up as the outside call policy makes up a string, so the
+// check ends at a branch on it.
+func TestAMadeUpTextEndsTheCheck(t *testing.T) {
 	b := fresh()
 	b.madeUp()
 	if b.ok {
 		t.Fatal("Go prints the UUID and the hash as one text")
 	}
 	notOK := func(b *box) bool { return !go2tla.Done("a") || !b.ok }
-	scenariotest.Breaks(t, fresh, (*box).madeUp, "OK", isOK)
-	scenariotest.Breaks(t, fresh, (*box).madeUp, "NotOK", notOK)
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).madeUp, "NotOK", notOK), "the text fmt prints for id, the text fmt prints for sum")
 	b = fresh()
 	b.pointers()
 	if !b.ok {
