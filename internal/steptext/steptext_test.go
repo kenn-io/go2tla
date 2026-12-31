@@ -88,6 +88,16 @@ func (p *program) named(name string) types.Type {
 	return p.pkg.Scope().Lookup(name).Type()
 }
 
+// given draws which variables are parameters, and which of those still hold
+// what the call passed.
+func (p *program) given(ht *hegel.T) {
+	for i := range p.slots {
+		slot := &p.slots[i]
+		slot.Given = slot.Var != "" && hegel.Draw(ht, hegel.Booleans())
+		slot.Passed = slot.Given && !slot.Shared && hegel.Draw(ht, hegel.Booleans())
+	}
+}
+
 const (
 	deskID   = "desk@p.go:1#1"
 	firstJob = "job@p.go:2#A.1"
@@ -297,6 +307,11 @@ func TestAStepHidesNoChange(t *testing.T) {
 			w.unmade()
 		}
 		before, after := d.text(w), d.text(next)
+		p.given(ht)
+		if hegel.Draw(ht, hegel.Booleans()) {
+			// The step enters the call, whose variables were zero before.
+			before["goPC"] = "[A |-> 1]"
+		}
 		r := New(p, []map[string]string{before, after}, times)
 		if hidden, _ := r.hidden(before, after, func(a, b map[string]string) string { return joined(r.Changes(a, b)) }); len(hidden) > 0 {
 			ht.Fatalf("the text does not depend on %q:\n%s", hidden[0], joined(r.Changes(before, after)))
@@ -327,10 +342,7 @@ func TestACallsLineStatesNoLaterValue(t *testing.T) {
 	differs := 0
 	hegel.Test(t, func(ht *hegel.T) {
 		d := draw{ht}
-		for i := range p.slots {
-			p.slots[i].Given = p.slots[i].Var != ""
-			p.slots[i].Passed = p.slots[i].Given && !p.slots[i].Shared && hegel.Draw(ht, hegel.Booleans())
-		}
+		p.given(ht)
 		first, second := d.world(), d.world()
 		// The second state differs in all but the values the call passed.
 		for _, slot := range p.slots {

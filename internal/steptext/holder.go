@@ -88,8 +88,14 @@ func (r *Reader) references(in state) map[string][]reference {
 			continue
 		}
 		for _, slot := range r.calls(actor, in.pc(actor)) {
-			if v, ok := find(locals, slot); ok && slot.Var != "" && !slot.Shared {
+			v, ok := find(locals, slot)
+			switch {
+			case !ok || slot.Shared:
+			case slot.Var != "":
 				walk(actor+"'s "+slot.Var, true, v)
+			case slot.Part != "":
+				// A deferred call keeps it.
+				walk("", true, v)
 			}
 		}
 	}

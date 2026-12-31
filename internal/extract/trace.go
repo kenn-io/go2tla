@@ -26,9 +26,9 @@ type Slot struct {
 	Func  string
 	// Given is set for a receiver and a parameter. Passed is set for one whose
 	// slot still holds what the call passed: the function assigns it nowhere,
-	// it does not live in an object of its own, and it is not another name for
-	// a place, whose slot holds nothing.
-	Given, Passed bool
+	// and it does not live in an object of its own. Place is set for one that
+	// is another name for a place, as in helper(&d.n), whose slot is empty.
+	Given, Passed, Place bool
 	// Shared is set for a variable that lives in an object of its own. The
 	// slot then holds that object and not the value.
 	Shared bool
@@ -84,8 +84,8 @@ func (p *Program) frameSlots(r *routine, f *frame, nested bool, labels map[*type
 		}
 		if v := vars[k.key]; v != nil {
 			s.Var, s.Name, s.Given, s.Shared = labels[v], v.Name(), isParameter(f.node, v.Pos()), p.shared[v]
-			_, alias := f.aliases[v]
-			s.Passed = s.Given && !s.Shared && !alias && !r.assigns(f, k.key)
+			_, s.Place = f.aliases[v]
+			s.Passed = s.Given && !s.Shared && !s.Place && !r.assigns(f, k.key)
 		}
 		for _, d := range f.deferrals {
 			for e, key := range d.copies {

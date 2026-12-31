@@ -611,10 +611,16 @@ func (s *step) locals() {
 				break
 			}
 			old := s.earlier(slot, live[slot.Frame], was)
-			if !live[slot.Frame] && slot.Given && slot.Var != "" {
+			_, certain := s.passed(slot, now)
+			switch {
+			case !live[slot.Frame] && slot.Given && slot.Var != "":
+				// The line of the call has the value, or the name alone. Then
+				// what the parameter holds now has a line of its own.
+				if !certain && !slot.Place {
+					s.say("%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after()))
+				}
 				continue
-			}
-			if slot.Part != "" && s.arms(slot, slots, live[slot.Frame], was, is) {
+			case slot.Part != "" && certain && s.arms(slot, slots, live[slot.Frame], was, is):
 				continue
 			}
 			s.local(actor, slot, old, now, func() string { return s.kept(slot, slots, is) })
@@ -640,20 +646,17 @@ func text(n *node) string {
 	return n.text
 }
 
-// passed names what a call was given, with the value where that is certain.
-// The state is the one after the step, so the elements of a slice may be later
-// ones, and the name then stands alone.
-func (s *step) passed(name, sep string, certain bool, slot extract.Slot, v *node) string {
-	if !certain {
-		return name
+// passed gives the value a call was given, where that is certain. The state is
+// the one after the step, so a parameter the function assigns may hold a later
+// value, and a slice may have later elements.
+func (s *step) passed(slot extract.Slot, v *node) (string, bool) {
+	if slot.Given && !slot.Passed {
+		return "", false
 	}
 	w := s.after()
 	w.shown, w.contents = map[cellOf]bool{}, new(bool)
 	value := s.slotValue(slot, v, w)
-	if *w.contents {
-		return name
-	}
-	return name + sep + value
+	return value, !*w.contents
 }
 
 // enter says which call a caller is now in, with what it was given.
@@ -670,7 +673,11 @@ func (s *step) enter(actor string, locals *node, slots []extract.Slot) {
 		if !ok {
 			continue
 		}
-		given = append(given, s.passed(slot.Name, ": ", slot.Passed, slot, v))
+		name := slot.Name
+		if value, ok := s.passed(slot, v); ok {
+			name += ": " + value
+		}
+		given = append(given, name)
 	}
 	s.say("%s enters %s(%s)", actor, slots[0].Func, strings.Join(given, ", "))
 }
@@ -695,7 +702,11 @@ func (s *step) kept(armed extract.Slot, slots []extract.Slot, locals *node) stri
 			continue
 		}
 		if v, ok := find(locals, slot); ok {
-			parts = append(parts, s.passed(slot.Part, " = ", true, slot, v))
+			part := slot.Part
+			if value, ok := s.passed(slot, v); ok {
+				part += " = " + value
+			}
+			parts = append(parts, part)
 		}
 	}
 	if len(parts) == 0 {
