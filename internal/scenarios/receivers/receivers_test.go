@@ -32,10 +32,10 @@ func TestTwoCallersShareTheFieldTheyCallOn(t *testing.T) {
 		Actors: map[string]func(*box){"a": (*box).fieldControl, "b": (*box).fieldControl},
 		Rules:  map[string]func(*box) bool{"Two": func(b *box) bool { return !go2tla.Done("a") || !go2tla.Done("b") || b.gate.held == 2 }},
 	}
-	both.Verify(t, "")
+	both.Verify(t)
 	two := both.Rules
 	both.Rules = map[string]func(*box) bool{"One": func(b *box) bool { return !go2tla.Done("a") || !go2tla.Done("b") || b.gate.held == 1 }}
-	both.ExpectViolation(t, "", "One")
+	both.ExpectViolation(t, "One")
 
 	// Control: without the lock, the two callers can both read 0 across
 	// acquire's synchronization point, and one update is lost.
@@ -43,7 +43,7 @@ func TestTwoCallersShareTheFieldTheyCallOn(t *testing.T) {
 		Setup:  fresh,
 		Actors: map[string]func(*box){"a": (*box).fieldUnlocked, "b": (*box).fieldUnlocked},
 		Rules:  two,
-	}.ExpectViolation(t, "", "Two")
+	}.ExpectViolation(t, "Two")
 }
 
 // A method that keeps its receiver needs a pointer the check does not

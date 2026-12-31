@@ -20,8 +20,8 @@ func AsGo[T any](t *testing.T, setup func() T, rows map[string]func(T), ends fun
 				return Contract(t, name, "EXTENDS GoData, Integers\nBox == goHeap[goRoot]\n"+
 					name+" == GoDone(\"A\") => "+predicate+"\n", "INVARIANT "+name)
 			}
-			check.Verify(t, rule("AsGo", "("+want+")"))
-			check.ExpectViolation(t, rule("NotGo", "~("+want+")"), "NotGo")
+			WithContract(check, rule("AsGo", "("+want+")")).Verify(t)
+			WithContract(check, rule("NotGo", "~("+want+")")).ExpectViolation(t, "NotGo")
 		})
 	}
 }

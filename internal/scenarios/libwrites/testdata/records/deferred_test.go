@@ -78,14 +78,14 @@ func TestADeferredStubWritesThePlaceItWasGiven(t *testing.T) {
 				s := scenario(follow, moving, run, samePlace)
 				s.Stubs = stubs
 				if name == "receiver in a field" {
-					if err := s.Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "takes its address") {
+					if err := s.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "takes its address") {
 						t.Fatalf("want a refusal of the address, got %v", err)
 					}
 					continue
 				}
-				s.Verify(t, "")
+				s.Verify(t)
 				s.Rules = map[string]func(*moved) bool{"Same": otherPlace}
-				s.ExpectViolation(t, "", "Same")
+				s.ExpectViolation(t, "Same")
 			}
 		})
 	}

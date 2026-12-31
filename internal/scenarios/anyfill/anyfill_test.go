@@ -45,13 +45,13 @@ func TestAnAnyTheCheckCannotTellIsRefused(t *testing.T) {
 // through the value ends the check where it runs the function, as for any
 // function a call through a value cannot read.
 func TestAnAnyOfAFunctionValueEndsTheCheck(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*store).loadThroughValue, "Any", func(s *store) bool { return true }), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*store).loadThroughValue, "Any", func(s *store) bool { return true }),
 		"the check cannot tell what the any holds")
 }
 
 // Where the any holds another type than every call the check found gives
 // it, as through an interface the check does not count, the check ends.
 func TestAnAnyOfAnotherTypeEndsTheCheck(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*store).loadDispatched, "Any", func(s *store) bool { return true }), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*store).loadDispatched, "Any", func(s *store) bool { return true }),
 		"holds a type other than *anyfill.config")
 }

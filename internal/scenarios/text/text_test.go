@@ -69,9 +69,9 @@ func TestTextOnlyTheCodeMakesReadsAsGo(t *testing.T) {
 				t.Fatalf("Go gives %d and %d, and the fixture is written for %d and another", b.n, c.n, test.want)
 			}
 			check := scenariotest.One(plain, test.run, "Gives", test.rule)
-			check.Verify(t, "")
+			check.Verify(t)
 			check.Actors = map[string]func(*box){"a": test.control}
-			check.ExpectViolation(t, "", "Gives")
+			check.ExpectViolation(t, "Gives")
 		})
 	}
 }
@@ -79,7 +79,7 @@ func TestTextOnlyTheCodeMakesReadsAsGo(t *testing.T) {
 // Bytes that are not UTF-8 have no text in the model, so string(b) of them
 // ends the check.
 func TestTextOfBytesThatAreNotUTF8EndsTheCheck(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).notUTF8, "Any", anything), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).notUTF8, "Any", anything),
 		"string(b.data) makes text of bytes that are not UTF-8")
 }
 
@@ -87,17 +87,17 @@ func TestTextOfBytesThatAreNotUTF8EndsTheCheck(t *testing.T) {
 // stops Go: an index past the bytes of a string.
 func TestALoggedIndexPastTheBytesStops(t *testing.T) {
 	check := scenariotest.One(plain, (*box).logged, "Any", anything)
-	scenariotest.PanicWithPrefix(t, check, "", "panic: runtime error: index out of range [2] with length 2")
+	scenariotest.PanicWithPrefix(t, check, "panic: runtime error: index out of range [2] with length 2")
 	check.Actors = map[string]func(*box){"a": (*box).loggedControl}
 	check.Rules = map[string]func(*box) bool{"Logged": func(b *box) bool { return !go2tla.Done("a") || b.n == 1 }}
-	check.Verify(t, "")
+	check.Verify(t)
 }
 
 // Bytes of a character no constant holds, as U+FFFD, have no text in the
 // model, so the check ends rather than count them as one character.
 func TestBytesOfACharacterNoConstantHoldsEndTheCheck(t *testing.T) {
 	check := scenariotest.One(plain, (*box).replacement, "Any", anything)
-	scenariotest.UnfinishedBecause(t, check, "",
+	scenariotest.UnfinishedBecause(t, check,
 		"string(raw) makes text of bytes that are not UTF-8, or not a character the model knows")
 }
 
@@ -122,16 +122,16 @@ func TestEachMethodAnInterfaceRunsGetsTheBytes(t *testing.T) {
 		{sizedPadded, sizedExactly, padded},
 	} {
 		check := scenariotest.One(test.setup, (*box).sized, "Gives", test.rule)
-		check.Verify(t, "")
+		check.Verify(t)
 		check.Setup = test.control
-		check.ExpectViolation(t, "", "Gives")
+		check.ExpectViolation(t, "Gives")
 	}
 }
 
 // A slice of a string that cuts a character of several bytes makes text
 // the model does not hold, so the check ends.
 func TestASliceThatCutsACharacterEndsTheCheck(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).cut, "Any", anything), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).cut, "Any", anything),
 		"b.name[:at] cuts a character of several bytes")
 }
 
@@ -154,7 +154,7 @@ func TestAnIndexOrASlicePastAStringStops(t *testing.T) {
 		if inGo != "runtime error: "+test.want {
 			t.Fatalf("Go stops with %q", inGo)
 		}
-		scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, test.run, "Any", anything), "", "panic: runtime error: "+test.want)
+		scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, test.run, "Any", anything), "panic: runtime error: "+test.want)
 	}
 }
 

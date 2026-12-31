@@ -90,7 +90,7 @@ func TestAnErrorOfALibraryThatIsAskedForItsText(t *testing.T) {
 				t.Fatal("Go changed the error")
 			}
 			for _, follow := range modes {
-				if err := scenario(follow, asking, tc.writes, sameAsked).Check(t.Context(), ""); err == nil {
+				if err := scenario(follow, asking, tc.writes, sameAsked).Check(t.Context()); err == nil {
 					t.Errorf("following %v: the check proved what Go does not do", follow)
 				} else {
 					t.Logf("following %v: %.400s", follow, err)

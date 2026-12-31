@@ -58,11 +58,11 @@ func TestAnotherPackagesUnreadErrorIsItself(t *testing.T) {
 	}
 	scenariotest.Verify(t, fresh, (*box).made, "OK", isOK)
 	scenariotest.Breaks(t, fresh, (*box).made, "NotOK", notOK)
-	stopped := scenariotest.Unfinished(t, scenariotest.One(fresh, (*box).madeEqual, "Any", func(b *box) bool { return true }), "")
+	stopped := scenariotest.Unfinished(t, scenariotest.One(fresh, (*box).madeEqual, "Any", func(b *box) bool { return true }))
 	if !strings.Contains(stopped.Reason, "compares an error a call outside the package returned") {
 		t.Errorf("want the == named, got: %s", stopped.Reason)
 	}
-	stopped = scenariotest.Unfinished(t, scenariotest.One(fresh, (*box).madeAssert, "Any", func(b *box) bool { return true }), "")
+	stopped = scenariotest.Unfinished(t, scenariotest.One(fresh, (*box).madeAssert, "Any", func(b *box) bool { return true }))
 	if !strings.Contains(stopped.Reason, "type assertion") {
 		t.Errorf("want the assertion named, got: %s", stopped.Reason)
 	}
@@ -158,4 +158,26 @@ func TestAnotherPackagesAccentedErrorReadsItsText(t *testing.T) {
 	}
 	scenariotest.Verify(t, fresh, (*box).accented, "Text", func(b *box) bool { return !go2tla.Done("a") || b.text == "déjà pris" })
 	scenariotest.Breaks(t, fresh, (*box).accented, "Plain", func(b *box) bool { return !go2tla.Done("a") || b.text == "deja pris" })
+}
+
+// A counterexample shows another package's errors by their text and by what
+// they wrap, as it does the scenario's own.
+func TestACounterexampleShowsAnotherPackagesErrors(t *testing.T) {
+	never := func(b *box) bool { return !go2tla.Done("a") }
+	for name, test := range map[string]struct {
+		run  func(*box)
+		want []string
+	}{
+		"plain":   {(*box).compare, []string{`other.ErrGone "gone"`}},
+		"wrapped": {(*box).declared, []string{`other.ErrWrapped "wrapped: gone" wrapping `, `other.ErrGone "gone"`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			final := strings.Join(scenariotest.One(fresh, test.run, "Never", never).ExpectViolation(t, "Never").Final, "\n")
+			for _, want := range test.want {
+				if !strings.Contains(final, want) {
+					t.Errorf("the final state has no %q:\n%s", want, final)
+				}
+			}
+		})
+	}
 }

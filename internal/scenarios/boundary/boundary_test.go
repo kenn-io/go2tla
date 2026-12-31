@@ -85,18 +85,18 @@ func TestBoundaryClients(t *testing.T) {
 	scenariotest.Refused(t, s, "ambiguous stub")
 	const path = "go.kenn.io/go2tla/internal/scenarios/boundary/testdata/"
 	s.Stubs = map[string]any{path + "left.Read": one, path + "right.Read": func() int { return 2 }}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Stubs[path+"right.Read"] = one
-	s.ExpectViolation(t, "", "Clients")
+	s.ExpectViolation(t, "Clients")
 	// With only left bound, the sampled right can agree or disagree.
 	delete(s.Stubs, path+"right.Read")
-	s.ExpectViolation(t, "", "Clients")
+	s.ExpectViolation(t, "Clients")
 	s.Rules["Clients"] = opposite
-	s.ExpectViolation(t, "", "Clients")
+	s.ExpectViolation(t, "Clients")
 	s.FollowLibrarySource = true
-	s.ExpectViolation(t, "", "Clients")
+	s.ExpectViolation(t, "Clients")
 	s.Rules["Clients"] = observed
-	s.Verify(t, "")
+	s.Verify(t)
 }
 
 func TestBoundaryMutator(t *testing.T) {
@@ -109,9 +109,9 @@ func TestBoundaryMutator(t *testing.T) {
 	s := scenariotest.One(fresh, run, "Ordered", observed)
 	scenariotest.Refused(t, s, "passes it to swap")
 	s.Stubs = map[string]any{"library.Order": func(xs []int) { xs[0] = 1 }}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Stubs["library.Order"] = func(xs []int) {}
-	s.ExpectViolation(t, "", "Ordered")
+	s.ExpectViolation(t, "Ordered")
 }
 
 func importedWrite(b *box) { library.Interrupt(b.n); b.n[0] = 2; b.ok = b.n[0] == 1 }
@@ -140,9 +140,9 @@ func TestBoundaryPartialWrite(t *testing.T) {
 	}
 	// Returning normally lets the second write erase the first.
 	s.Stubs = map[string]any{"library.Interrupt": func(p []int) { p[0] = 1 }}
-	s.ExpectViolation(t, "", "FirstWrite")
+	s.ExpectViolation(t, "FirstWrite")
 	s.Actors["a"] = func(b *box) { library.Interrupt(b.n); b.ok = b.n[0] == 1 }
-	s.Verify(t, "")
+	s.Verify(t)
 }
 
 func TestCallerTimeout(t *testing.T) {
@@ -175,13 +175,13 @@ func TestBoundaryHiddenCall(t *testing.T) {
 	s := scenariotest.One(fresh, run, "Hidden", opposite)
 	s.FollowLibrarySource = true
 	s.Stubs = map[string]any{"library.Two": func() int { return 2 }}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules["Hidden"] = observed
-	s.ExpectViolation(t, "", "Hidden")
+	s.ExpectViolation(t, "Hidden")
 	s.Stubs["library.Outer"] = func() int { return library.Two() }
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules["Hidden"] = opposite
-	s.ExpectViolation(t, "", "Hidden")
+	s.ExpectViolation(t, "Hidden")
 }
 
 func TestBoundaryAllocationOrder(t *testing.T) {
@@ -197,9 +197,9 @@ func TestBoundaryAllocationOrder(t *testing.T) {
 		return (!go2tla.Done("a") || b.ok) && (!go2tla.Done("b") || b.reverse)
 	})
 	s.Actors["b"] = c
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Actors["b"] = func(b *box) { y := right.New(); b.reverse = separate(y, y) }
-	s.ExpectViolation(t, "", "Separate")
+	s.ExpectViolation(t, "Separate")
 }
 
 func separate(x, y *int) bool {
@@ -224,11 +224,11 @@ func TestCanonicalStub(t *testing.T) {
 	one := func(string, string) int { return 1 }
 	two := func(string, string) int { return 2 }
 	s.Stubs = map[string]any{"strings.Count": two, key: one}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Stubs[key] = two
-	s.ExpectViolation(t, "", "Counts")
+	s.ExpectViolation(t, "Counts")
 	s.Stubs[key], s.Stubs["strings.Count"] = one, one
-	s.ExpectViolation(t, "", "Counts")
+	s.ExpectViolation(t, "Counts")
 }
 
 func TestSharedCanonicalStub(t *testing.T) {
@@ -242,9 +242,9 @@ func TestSharedCanonicalStub(t *testing.T) {
 	const key = "go.kenn.io/go2tla/internal/scenarios/boundary/testdata/strings.Index"
 	scenariotest.Refused(t, s, `ambiguous stub "strings.Index" may stand for `+key+" or strings.Index")
 	s.Stubs[key] = two
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Stubs[key] = func(string, string) int { return 1 }
-	s.ExpectViolation(t, "", "Index")
+	s.ExpectViolation(t, "Index")
 }
 
 func uuidLeaf(b *box) {
@@ -259,17 +259,17 @@ func TestUUIDLeaf(t *testing.T) {
 		t.Fatal("Go did not return the zero UUID")
 	}
 	s := scenariotest.One(fresh, uuidLeaf, "NilID", observed)
-	s.ExpectViolation(t, "", "NilID")
+	s.ExpectViolation(t, "NilID")
 	s.Rules["NilID"] = opposite
-	s.ExpectViolation(t, "", "NilID")
+	s.ExpectViolation(t, "NilID")
 	s.Rules["NilID"] = observed
 	s.FollowLibrarySource = true
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules["NilID"] = opposite
-	s.ExpectViolation(t, "", "NilID")
+	s.ExpectViolation(t, "NilID")
 	s.Rules["NilID"] = observed
 	s.Stubs = map[string]any{"uuid.Nil": func() uuid.UUID { return uuid.UUID{1} }}
-	s.ExpectViolation(t, "", "NilID")
+	s.ExpectViolation(t, "NilID")
 }
 
 func TestStoredUUIDLeaf(t *testing.T) {
@@ -281,9 +281,9 @@ func TestStoredUUIDLeaf(t *testing.T) {
 	}
 	s := scenariotest.One(fresh, run, "Stored", observed)
 	s.FollowLibrarySource = true
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules["Stored"] = opposite
-	s.ExpectViolation(t, "", "Stored")
+	s.ExpectViolation(t, "Stored")
 }
 
 func TestLeafMixing(t *testing.T) {
@@ -305,16 +305,16 @@ func TestLeafMixing(t *testing.T) {
 			}
 			s := scenariotest.One(fresh, run, name, opposite)
 			s.FollowLibrarySource = true
-			if err := s.Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "cannot combine") {
+			if err := s.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "cannot combine") {
 				t.Fatalf("want mixing refusal, got %v", err)
 			}
 			s.Stubs = map[string]any{
 				"library.Other": func() int { return 2 },
 				"library.Large": func(n int) bool { return n > 5 },
 			}
-			s.Verify(t, "")
+			s.Verify(t)
 			s.Rules[name] = observed
-			s.ExpectViolation(t, "", name)
+			s.ExpectViolation(t, name)
 		})
 	}
 }
@@ -336,9 +336,9 @@ func TestRawUUID(t *testing.T) {
 	}
 	s.Rules = nil
 	for _, expr := range []string{`goHeap[goRoot]["ok"]`, `~goHeap[goRoot]["ok"]`} {
-		path := scenariotest.Contract(t, "Raw", "EXTENDS GoData\nNilID == GoDone(\"a\") => "+expr+"\n", "INVARIANT NilID")
-		s.ExpectViolation(t, path, "NilID")
-		source.ExpectViolation(t, path, "NilID")
+		source.Contract = scenariotest.Contract(t, "Raw", "EXTENDS GoData\nNilID == GoDone(\"a\") => "+expr+"\n", "INVARIANT NilID")
+		scenariotest.WithContract(s, source.Contract).ExpectViolation(t, "NilID")
+		source.ExpectViolation(t, "NilID")
 	}
 	// Model uses the action the contract binds to the call.
 	m := go2tla.Model{File: file, Function: "uuidLeaf", Actors: []string{"a"}, Calls: map[string][]string{"uuid.Nil": {"GetID"}}}
@@ -365,9 +365,9 @@ func TestOverrideStoredUUID(t *testing.T) {
 	}
 	s := scenariotest.One(fresh, run, "Override", observed)
 	s.FollowLibrarySource = true
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules["Override"] = opposite
-	s.ExpectViolation(t, "", "Override")
+	s.ExpectViolation(t, "Override")
 }
 
 func TestClockOutsideLeafShape(t *testing.T) {
@@ -379,13 +379,13 @@ func TestClockOutsideLeafShape(t *testing.T) {
 	}
 	s := scenariotest.One(fresh, run, "Clock", observed)
 	s.FollowLibrarySource = true
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules["Clock"] = opposite
-	s.ExpectViolation(t, "", "Clock")
+	s.ExpectViolation(t, "Clock")
 
 	// The nonzero clock token is still an approximation.
 	s.Actors["a"] = func(b *box) { b.ok = library.Two() == 2 && !time.Now().IsZero() }
-	if err := s.Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "cannot combine") {
+	if err := s.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "cannot combine") {
 		t.Fatalf("want mixed clock refusal, got %v", err)
 	}
 }
@@ -403,7 +403,7 @@ func TestImportedOrigins(t *testing.T) {
 			}
 			s := scenariotest.One(fresh, run, "Nil", opposite)
 			s.FollowLibrarySource = true
-			if err := s.Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "cannot combine") {
+			if err := s.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "cannot combine") {
 				t.Errorf("want mixing refusal, got %v", err)
 			}
 		})
@@ -416,9 +416,9 @@ func TestImportedOrigins(t *testing.T) {
 	}
 	s := scenariotest.One(fresh, run, "Known", observed)
 	s.FollowLibrarySource = true
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules["Known"] = opposite
-	s.ExpectViolation(t, "", "Known")
+	s.ExpectViolation(t, "Known")
 }
 
 // Both arguments are a client.Item. Only the import path tells them apart.
@@ -438,9 +438,9 @@ func TestInstanceOwners(t *testing.T) {
 	scenariotest.Refused(t, s, "names more than one instance")
 	const path = "go.kenn.io/go2tla/internal/scenarios/boundary/testdata/"
 	s.Stubs = map[string]any{"library.Same[" + path + "left.Item]": yes, "library.Same[" + path + "right.Item]": no}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Stubs["library.Same["+path+"right.Item]"] = func(right.Item, right.Item) bool { return true }
-	s.ExpectViolation(t, "", "Owners")
+	s.ExpectViolation(t, "Owners")
 }
 
 func TestReceiverOwners(t *testing.T) {
@@ -459,21 +459,21 @@ func TestReceiverOwners(t *testing.T) {
 		"library.Slot[" + path + "left.Item].Get":  one,
 		"library.Slot[" + path + "right.Item].Get": func(*library.Slot[right.Item]) right.Item { return right.Item{} },
 	}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Stubs["library.Slot["+path+"right.Item].Get"] = func(*library.Slot[right.Item]) right.Item { return right.Item{N: 1} }
-	s.ExpectViolation(t, "", "Slots")
+	s.ExpectViolation(t, "Slots")
 	// Both the package that declares the method and the argument can be
 	// spelled out, and several arguments are apart as Go prints them.
 	s.Stubs = map[string]any{
 		path + "library.Slot[" + path + "left.Item].Get":  one,
 		path + "library.Slot[" + path + "right.Item].Get": func(*library.Slot[right.Item]) right.Item { return right.Item{} },
 	}
-	s.Verify(t, "")
+	s.Verify(t)
 	pair := scenariotest.One(fresh, func(b *box) { b.ok = library.Join(left.Item{N: 1}, 2).Key() == left.Item{N: 1} }, "Pairs", observed)
 	pair.Stubs = map[string]any{"library.Pair[" + path + "left.Item, int].Key": func(*library.Pair[left.Item, int]) left.Item { return left.Item{N: 1} }}
-	pair.Verify(t, "")
+	pair.Verify(t)
 	pair.Stubs = map[string]any{"library.Pair[" + path + "left.Item, int].Key": func(*library.Pair[left.Item, int]) left.Item { return left.Item{} }}
-	pair.ExpectViolation(t, "", "Pairs")
+	pair.ExpectViolation(t, "Pairs")
 	s.Stubs = map[string]any{"library.Slot[client.Item].Get": one}
 	scenariotest.Refused(t, s, "names more than one instance")
 }
@@ -505,9 +505,9 @@ func TestReceiverOwnersInGenericCode(t *testing.T) {
 			s.Stubs = map[string]any{"library.Slot[client.Item].Get": rightTwo}
 			scenariotest.Refused(t, s, `"`+slot+`left.Item].Get" and "`+slot+`right.Item].Get"`)
 			s.Stubs = map[string]any{slot + "left.Item].Get": leftOne, slot + "right.Item].Get": rightTwo}
-			s.Verify(t, "")
+			s.Verify(t)
 			s.Stubs[slot+"right.Item].Get"] = rightOne
-			s.ExpectViolation(t, "", "Slots")
+			s.ExpectViolation(t, "Slots")
 			// The other instance's stub does not stand in for this one.
 			delete(s.Stubs, slot+"right.Item].Get")
 			scenariotest.Refused(t, s, "no stub matches "+slot+"right.Item].Get")

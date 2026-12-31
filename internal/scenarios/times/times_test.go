@@ -86,14 +86,14 @@ func agrees(t *testing.T, run func(*box)) {
 		t.Fatal("Go does not set ok")
 	}
 	check := scenariotest.One(fresh, run, "Agrees", observed)
-	check.Verify(t, "")
+	check.Verify(t)
 	check.Rules["Agrees"] = opposite
-	check.ExpectViolation(t, "", "Agrees")
+	check.ExpectViolation(t, "Agrees")
 
 	check.FollowLibrarySource = true
 	check.Actors["b"] = func(b *box) { b.other = uuid.Nil() == uuid.UUID{} }
 	check.Rules["Agrees"] = observed
-	check.Verify(t, "")
+	check.Verify(t)
 }
 
 func TestTimesAgreeWithGo(t *testing.T) {
@@ -186,7 +186,7 @@ func TestATimeTheModelCannotHoldEndsTheCheck(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			scenariotest.Run(t, fresh, tc.run)
 			for _, rule := range []func(*box) bool{observed, opposite} {
-				scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, tc.run, "Any", rule), "", tc.want)
+				scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, tc.run, "Any", rule), tc.want)
 			}
 		})
 	}
@@ -411,8 +411,8 @@ func TestTwoCallersShareAClock(t *testing.T) {
 			s.expired = true
 		}
 	}
-	pair(see, see, "NeverBack", func(s *shared) bool { return !s.back }).Verify(t, "")
-	pair(see, see, "NeverBoth", func(s *shared) bool { return !s.expired || !s.live }).ExpectViolation(t, "", "NeverBoth")
+	pair(see, see, "NeverBack", func(s *shared) bool { return !s.back }).Verify(t)
+	pair(see, see, "NeverBoth", func(s *shared) bool { return !s.expired || !s.live }).ExpectViolation(t, "NeverBoth")
 
 	// The control reads the wall clock, which may be set back.
 	wall := func(s *shared) {
@@ -424,7 +424,7 @@ func TestTwoCallersShareAClock(t *testing.T) {
 			s.expired = true
 		}
 	}
-	pair(wall, wall, "NeverBack", func(s *shared) bool { return !s.back }).ExpectViolation(t, "", "NeverBack")
+	pair(wall, wall, "NeverBack", func(s *shared) bool { return !s.back }).ExpectViolation(t, "NeverBack")
 }
 
 // A reading taken before a lock is not ordered by it: the caller that takes
@@ -457,7 +457,7 @@ func TestAReadingBeforeTheLockIsNotOrderedByIt(t *testing.T) {
 	}
 	// The first caller unlocks, the second locks and reads the clock, and
 	// only then does the first read it.
-	pair(first, second, "InLockOrder", func(s *shared) bool { return !s.back }).ExpectViolation(t, "", "InLockOrder")
+	pair(first, second, "InLockOrder", func(s *shared) bool { return !s.back }).ExpectViolation(t, "InLockOrder")
 }
 
 func (s *shared) keep(at time.Time) {
@@ -493,7 +493,7 @@ func TestStartingAGoroutineOrdersNoOtherCaller(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			pair(first, second, "InStartOrder", inOrder).ExpectViolation(t, "", "InStartOrder")
+			pair(first, second, "InStartOrder", inOrder).ExpectViolation(t, "InStartOrder")
 		})
 	}
 
@@ -515,7 +515,7 @@ func TestStartingAGoroutineOrdersNoOtherCaller(t *testing.T) {
 			s.back = time.Now().Before(s.first)
 		}
 	}
-	pair(starts, follows, "InStartOrder", inOrder).Verify(t, "")
+	pair(starts, follows, "InStartOrder", inOrder).Verify(t)
 	// The control reads the clock before the lock.
 	early := func(s *shared) {
 		now := time.Now()
@@ -525,7 +525,7 @@ func TestStartingAGoroutineOrdersNoOtherCaller(t *testing.T) {
 			s.back = now.Before(s.first)
 		}
 	}
-	pair(starts, early, "InStartOrder", inOrder).ExpectViolation(t, "", "InStartOrder")
+	pair(starts, early, "InStartOrder", inOrder).ExpectViolation(t, "InStartOrder")
 }
 
 // What a caller read before a go statement comes before all the goroutine
@@ -542,8 +542,8 @@ func TestAGoroutineReadsTheClockAfterItsCaller(t *testing.T) {
 		<-done
 	}
 	idle := func(s *shared) {}
-	pair(run, idle, "NoEarlier", func(s *shared) bool { return !s.back }).Verify(t, "")
-	pair(run, idle, "Quick", func(s *shared) bool { return !s.expired }).ExpectViolation(t, "", "Quick")
+	pair(run, idle, "NoEarlier", func(s *shared) bool { return !s.back }).Verify(t)
+	pair(run, idle, "Quick", func(s *shared) bool { return !s.expired }).ExpectViolation(t, "Quick")
 
 	// Setup goes on beside a goroutine it starts, so what it reads after the
 	// go statement may come after or before.
@@ -579,20 +579,20 @@ func TestAGoroutineReadsTheClockAfterItsCaller(t *testing.T) {
 		}
 		return check
 	}
-	start(true).Verify(t, "")
-	start(false).ExpectViolation(t, "", "NoEarlier")
+	start(true).Verify(t)
+	start(false).ExpectViolation(t, "NoEarlier")
 
 	timer := func(s *shared) {
 		start := time.Now()
 		time.AfterFunc(time.Minute, func() { s.back = time.Now().Before(start) })
 	}
-	pair(timer, idle, "NoEarlier", func(s *shared) bool { return !s.back }).Verify(t, "")
+	pair(timer, idle, "NoEarlier", func(s *shared) bool { return !s.back }).Verify(t)
 	// The control reads the wall clock.
 	set := func(s *shared) {
 		start := time.Now().UTC()
 		time.AfterFunc(time.Minute, func() { s.back = time.Now().UTC().Before(start) })
 	}
-	pair(set, idle, "NoEarlier", func(s *shared) bool { return !s.back }).ExpectViolation(t, "", "NoEarlier")
+	pair(set, idle, "NoEarlier", func(s *shared) bool { return !s.back }).ExpectViolation(t, "NoEarlier")
 }
 
 // limiter admits one request in each window.
@@ -633,17 +633,17 @@ func limited(setup func() *limiter) go2tla.Scenario[*limiter] {
 // between two requests, and both are admitted.
 func TestAScenarioSuppliesItsClock(t *testing.T) {
 	machine := func() *limiter { return &limiter{now: time.Now, started: time.Now()} }
-	limited(machine).ExpectViolation(t, "", "OneAdmitted")
+	limited(machine).ExpectViolation(t, "OneAdmitted")
 
 	stopped := limited(func() *limiter {
 		return &limiter{now: func() time.Time { return time.Unix(1_000, 0) }, started: time.Unix(990, 0)}
 	})
-	stopped.Verify(t, "")
+	stopped.Verify(t)
 
 	// A stub stands in for time.Now wherever the code reads it.
 	stubbed := limited(machine)
 	stubbed.Stubs = map[string]any{"time.Now": func() time.Time { return time.Unix(1_000, 0) }}
-	stubbed.Verify(t, "")
+	stubbed.Verify(t)
 
 	// The control forgets the last request.
 	stubbed.Actors["second"] = func(l *limiter) {
@@ -652,7 +652,7 @@ func TestAScenarioSuppliesItsClock(t *testing.T) {
 		l.mu.Unlock()
 		l.second = l.allow()
 	}
-	stubbed.ExpectViolation(t, "", "OneAdmitted")
+	stubbed.ExpectViolation(t, "OneAdmitted")
 }
 
 // clock is one the scenario moves on, as a test's fake clock is.
@@ -690,9 +690,9 @@ func TestAScenarioMovesItsClock(t *testing.T) {
 		},
 		Rules: map[string]func(*clock) bool{"Fresh": func(c *clock) bool { return !c.stale }},
 	}
-	check.Verify(t, "")
+	check.Verify(t)
 	check.Actors["Use"] = func(c *clock) { c.use(5 * time.Minute) }
-	check.ExpectViolation(t, "", "Fresh")
+	check.ExpectViolation(t, "Fresh")
 }
 
 // time.Since and time.Until read the clock a stub for time.Now gives, or
@@ -704,16 +704,16 @@ func TestSinceReadsTheStubbedClock(t *testing.T) {
 	}
 	check := scenariotest.One(fresh, run, "Agrees", observed)
 	check.Stubs = map[string]any{"time.Now": func() time.Time { return time.Unix(1_000, 0) }}
-	check.Verify(t, "")
+	check.Verify(t)
 	check.Rules["Agrees"] = opposite
-	check.ExpectViolation(t, "", "Agrees")
+	check.ExpectViolation(t, "Agrees")
 	check.FollowLibrarySource = true
 	check.Actors["b"] = func(b *box) { b.other = uuid.Nil() == uuid.UUID{} }
 	check.Rules["Agrees"] = observed
-	check.Verify(t, "")
+	check.Verify(t)
 	// The machine's clock is a guess, which no followed value may meet.
 	check.Stubs = nil
-	if err := check.Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "cannot combine a followed value") {
+	if err := check.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "cannot combine a followed value") {
 		t.Errorf("want the check refused, got %v", err)
 	}
 }
@@ -749,7 +749,7 @@ func TestAnUnknownLengthEndsTheCheck(t *testing.T) {
 				reason = "reads an integer of a time.Duration at"
 			}
 			for _, rule := range []func(*box) bool{observed, opposite} {
-				scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Any", rule), "", reason)
+				scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Any", rule), reason)
 			}
 		})
 	}
@@ -760,16 +760,16 @@ func TestAnUnknownLengthEndsTheCheck(t *testing.T) {
 		b.ok = limits[time.Second] == 1
 	}
 	for _, rule := range []func(*box) bool{observed, opposite} {
-		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, decoded, "Any", rule), "", "json.Unmarshal may give a map whose keys hold a time.Duration")
+		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, decoded, "Any", rule), "json.Unmarshal may give a map whose keys hold a time.Duration")
 	}
 	keyed := func() *box { b := fresh(); b.limits = map[time.Duration]int{0: 1, time.Second: 2}; return b }
 	looks := func(b *box) { start := time.Now(); b.d = time.Since(start) / time.Second }
 	misses := func(b *box) bool { return !go2tla.Done("a") || b.limits[b.d] == 0 }
-	scenariotest.UnfinishedBecause(t, scenariotest.One(keyed, looks, "Misses", misses), "", "a rule reads")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(keyed, looks, "Misses", misses), "a rule reads")
 	// The control looks up a duration the model knows.
 	scenariotest.Breaks(t, keyed, func(b *box) { b.d = b.at.Add(time.Second).Sub(b.at) }, "Misses", misses)
 	reads := func(b *box) { start := time.Now(); b.d = time.Since(start) }
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, reads, "Quick", func(b *box) bool { return b.d < time.Hour }), "", "a rule reads")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, reads, "Quick", func(b *box) bool { return b.d < time.Hour }), "a rule reads")
 }
 
 func zoned() (string, string, *time.Location) { return "2006", "2020", time.UTC }
@@ -810,9 +810,9 @@ func TestAnErrorIsJudgedWhereItsTextIsRead(t *testing.T) {
 	scenariotest.Verify(t, open, (*store).record, "Exact", exact)
 	scenariotest.Breaks(t, open, (*store).record, "Other", func(s *store) bool { return !go2tla.Done("a") || s.millis != 90_000 })
 	check := scenariotest.One(open, (*store).explain, "Differs", func(s *store) bool { return !s.failed || s.saved })
-	scenariotest.UnfinishedBecause(t, check, "", "(error.Error)")
+	scenariotest.UnfinishedBecause(t, check, "(error.Error)")
 	check.Stubs = map[string]any{"store.insert": func(*store) error { return errors.New("1m30s") }}
-	check.ExpectViolation(t, "", "Differs")
+	check.ExpectViolation(t, "Differs")
 }
 
 func (s *store) insert() error {
@@ -849,7 +849,7 @@ func TestAContextOfALibraryMayHoldAnyValue(t *testing.T) {
 			if !scenariotest.Run(t, open, run).same {
 				t.Fatal("Go keeps the rule")
 			}
-			scenariotest.Unfinished(t, scenariotest.One(open, run, "Differs", differs), "")
+			scenariotest.Unfinished(t, scenariotest.One(open, run, "Differs", differs))
 		})
 	}
 	scenariotest.Breaks(t, open, (*visit).inline, "Differs", differs)
@@ -901,12 +901,12 @@ func TestAStubStandsForACallBesideATimeout(t *testing.T) {
 	open := func() *service { return &service{db: &sql.DB{}, raw: []byte{1}} }
 	found := func(s *service) bool { return !go2tla.Done("a") || s.found || s.failed }
 	loaded := func(s *service) bool { return !go2tla.Done("a") || s.loaded }
-	scenariotest.UnfinishedBecause(t, scenariotest.One(open, (*service).update, "Loaded", loaded), "", "a duration another package gives")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(open, (*service).update, "Loaded", loaded), "a duration another package gives")
 	check := scenariotest.One(open, (*service).update, "Found", found)
 	check.Stubs = map[string]any{"sql.Result.RowsAffected": func(sql.Result) (int64, error) { return 1, nil }}
-	check.Verify(t, "")
+	check.Verify(t)
 	check.Stubs = map[string]any{"sql.Result.RowsAffected": func(sql.Result) (int64, error) { return 0, nil }}
-	check.ExpectViolation(t, "", "Found")
+	check.ExpectViolation(t, "Found")
 }
 
 type service struct {
@@ -966,7 +966,7 @@ func TestAMapALibraryMakesHidesTheDurationsInItsKeys(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, rule := range []func(*box) bool{observed, opposite} {
-				scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Any", rule), "", "Decode may give a map whose keys hold a time.Duration")
+				scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Any", rule), "Decode may give a map whose keys hold a time.Duration")
 			}
 		})
 	}
@@ -974,7 +974,7 @@ func TestAMapALibraryMakesHidesTheDurationsInItsKeys(t *testing.T) {
 	// other keys is read as before.
 	check := scenariotest.One(fresh, pair, "Missing", observed)
 	check.Stubs = map[string]any{"pairs": func([]byte) map[[2]time.Duration]int { return map[[2]time.Duration]int{{-1, 0}: 2} }}
-	check.ExpectViolation(t, "", "Missing")
+	check.ExpectViolation(t, "Missing")
 	either(t, func(b *box) { b.ok = len(counts(b.config.raw)) == 0 })
 }
 
@@ -1054,9 +1054,9 @@ func TestAReadingSetupReturnsKeepsBothClocks(t *testing.T) {
 		Actors: map[string]func(time.Time){"a": disagree},
 		Rules:  map[string]func(time.Time) bool{"Any": func(time.Time) bool { return true }},
 	}
-	scenariotest.PanicWithPrefix(t, check, "", "panic: set back")
+	scenariotest.PanicWithPrefix(t, check, "panic: set back")
 	check.Setup = func() time.Time { return time.Now().UTC() }
-	check.Verify(t, "")
+	check.Verify(t)
 }
 
 // Setup may read the clock on both sides of a go statement.
@@ -1081,10 +1081,10 @@ func TestSetupReadsTheClockAroundAGoStatement(t *testing.T) {
 	idle := func(*shared) {}
 	check := pair(compare, idle, "InOrder", func(s *shared) bool { return !s.back })
 	check.Setup = setup
-	check.Verify(t, "")
+	check.Verify(t)
 	check = pair(compare, idle, "Quick", func(s *shared) bool { return !go2tla.Done("first") || s.live })
 	check.Setup = setup
-	check.ExpectViolation(t, "", "Quick")
+	check.ExpectViolation(t, "Quick")
 }
 
 func setBack(start, end time.Time) bool { return start.UTC().After(end.UTC()) }
@@ -1120,7 +1120,7 @@ func TestNoTimeIsSampled(t *testing.T) {
 			if scenariotest.Run(t, fresh, tc.run).ok {
 				t.Fatal("Go keeps the rule, and the fixture is written to break it")
 			}
-			scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, tc.run, "Sampled", observed), "", tc.want)
+			scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, tc.run, "Sampled", observed), tc.want)
 		})
 	}
 	// With a clock of its own, the check finds what Go does.
@@ -1130,7 +1130,7 @@ func TestNoTimeIsSampled(t *testing.T) {
 	}
 	check := scenariotest.One(fresh, run, "Sampled", observed)
 	check.Stubs = map[string]any{"time.Now": func() time.Time { return time.Unix(5000, 0) }}
-	check.ExpectViolation(t, "", "Sampled")
+	check.ExpectViolation(t, "Sampled")
 }
 
 // A shift by the calendar may reach the zero time, and may not.
@@ -1166,7 +1166,7 @@ func TestAStoredTimeFunction(t *testing.T) {
 	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, func(b *box) {
 		date := time.Date
 		b.ok = date(b.n, 1, 1, 0, 0, 0, 0, b.zone).IsZero()
-	}, "Any", observed), "", "panic: time: missing Location in call to Date")
+	}, "Any", observed), "panic: time: missing Location in call to Date")
 }
 
 // AppendFormat writes into the array it is given, also where Go drops what
@@ -1181,7 +1181,7 @@ func TestATimeMethodThatDoesMoreThanItReturns(t *testing.T) {
 		t.Fatal("Go leaves the text as it was")
 	}
 	check := scenariotest.One(fresh, writes, "Unchanged", observed)
-	if err := check.Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "AppendFormat") {
+	if err := check.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "AppendFormat") {
 		t.Errorf("want the check to stop at AppendFormat, got %v", err)
 	}
 	placed := func(b *box) {
@@ -1191,7 +1191,7 @@ func TestATimeMethodThatDoesMoreThanItReturns(t *testing.T) {
 		held.In(b.zone)
 		b.ok = true
 	}
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, placed, "Any", observed), "", "the interface holds a time.Time, whose In")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, placed, "Any", observed), "the interface holds a time.Time, whose In")
 }
 
 // Go stops on a location that is nil, as one a caller got beside an error.
@@ -1208,7 +1208,7 @@ func TestANilLocationStops(t *testing.T) {
 			}()
 			run(fresh())
 		}()
-		scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, run, "Any", observed), "", want)
+		scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, run, "Any", observed), want)
 	}
 	always(t, func(b *box) { b.ok = b.at.In(time.Local).Equal(b.at) })
 }
@@ -1244,8 +1244,8 @@ func TestWhatNothingReadsEndsNothing(t *testing.T) {
 	}
 	reads := func(b *box) { b.err = fmt.Errorf("late: %w", failed()); b.ok = b.err.Error() == "late: at 1970" }
 	for _, rule := range []func(*box) bool{observed, opposite} {
-		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, reads, "Any", rule), "", "the text of this error")
-		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, func(b *box) { b.ok = failed().Error() == "at 1970" }, "Any", rule), "", "reads time.Time.Format at")
+		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, reads, "Any", rule), "the text of this error")
+		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, func(b *box) { b.ok = failed().Error() == "at 1970" }, "Any", rule), "reads time.Time.Format at")
 	}
 	const want = "which the check does not know: give time.Now a stub"
 	for name, run := range map[string]func(*box){
@@ -1283,7 +1283,7 @@ func TestWhatNothingReadsEndsNothing(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, rule := range []func(*box) bool{observed, opposite} {
-				stopped := scenariotest.Unfinished(t, scenariotest.One(fresh, run, "Any", rule), "")
+				stopped := scenariotest.Unfinished(t, scenariotest.One(fresh, run, "Any", rule))
 				if !strings.Contains(stopped.Reason, want) && !strings.Contains(stopped.Reason, "unknown identity") && !strings.Contains(stopped.Reason, "this depends on") && !strings.Contains(stopped.Reason, "what the check does not know") {
 					t.Errorf("want the check to say it stopped at an unknown value, got %q", stopped.Reason)
 				}
@@ -1296,14 +1296,14 @@ func TestWhatNothingReadsEndsNothing(t *testing.T) {
 		b.unix = time.Now().Unix()
 		b.ok = ratio{b.n, rand.Float64()} == ratio{3, 0.5}
 	}
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, float, "Never", opposite), "", "what the check does not know")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, float, "Never", opposite), "what the check does not know")
 	stored := func(b *box) { b.unix = time.Now().Unix() }
 	for name, rule := range map[string]func(*box) bool{
 		"Equal":  func(b *box) bool { return b.unix != 5 },
 		"Itself": func(b *box) bool { return b.unix == b.unix },
 		"Order":  func(b *box) bool { return b.unix < 5 },
 	} {
-		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, stored, name, rule), "", "a rule reads time.Time.Unix at times_test.go")
+		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, stored, name, rule), "a rule reads time.Time.Unix at times_test.go")
 	}
 }
 
@@ -1425,7 +1425,7 @@ func TestAGuessIsNotLostOnItsWay(t *testing.T) {
 			if name == "a stub" {
 				check.Stubs = map[string]any{"identity": same}
 			}
-			check.ExpectViolation(t, "", "Short")
+			check.ExpectViolation(t, "Short")
 			scenariotest.Breaks(t, fresh, run, "Long", opposite)
 		})
 	}
@@ -1441,23 +1441,23 @@ func TestAStoppedCheckNamesTheCallsThatMadeNumbersUp(t *testing.T) {
 		b.d = time.Hour / time.Duration(b.n)
 	}
 	check := scenariotest.One(fresh, run, "Any", func(b *box) bool { return true })
-	scenariotest.UnfinishedBecause(t, check, "", "makes up what a call outside the package gives (bits.Mul64): add a stub for each of those calls")
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, func(b *box) { b.d = time.Hour / time.Duration(b.n*lowBits(7, 9)) }, "Any", observed), "", "(bits.Mul64 in lowBits): add a stub for each of those calls, or for the function it is in")
+	scenariotest.UnfinishedBecause(t, check, "makes up what a call outside the package gives (bits.Mul64): add a stub for each of those calls")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, func(b *box) { b.d = time.Hour / time.Duration(b.n*lowBits(7, 9)) }, "Any", observed), "(bits.Mul64 in lowBits): add a stub for each of those calls, or for the function it is in")
 	check.Stubs = map[string]any{"bits.Mul64": func(a, b uint64) (uint64, uint64) { return 0, 63 }}
 	decoded := func(b *box) {
 		_ = json.Unmarshal(b.config.raw, &b.config)
 		b.d = time.Hour / time.Duration(b.config.Seconds)
 	}
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, decoded, "Any", observed), "", "(json.Unmarshal)")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, decoded, "Any", observed), "(json.Unmarshal)")
 	printed := func(b *box) {
 		b.text = fmt.Sprintf("%x", [2]byte{1, 2})
 		b.d = time.Hour / time.Duration(b.n)
 	}
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, printed, "Any", observed), "", "(the text fmt prints for ")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, printed, "Any", observed), "(the text fmt prints for ")
 	check.Rules = map[string]func(*box) bool{"Third": func(b *box) bool { return !go2tla.Done("a") || b.d == 20*time.Minute }}
-	check.Verify(t, "")
+	check.Verify(t)
 	check.Rules = map[string]func(*box) bool{"Half": func(b *box) bool { return !go2tla.Done("a") || b.d == 30*time.Minute }}
-	check.ExpectViolation(t, "", "Half")
+	check.ExpectViolation(t, "Half")
 }
 
 func lowBits(a, b uint64) int {
@@ -1486,7 +1486,7 @@ func TestADecodedStructIsAllSetOrAllUnset(t *testing.T) {
 	check.Stubs = map[string]any{"decode": func([]byte) (window, error) {
 		return window{Start: time.Unix(1000, 0)}, nil
 	}}
-	check.ExpectViolation(t, "", "Bounded")
+	check.ExpectViolation(t, "Bounded")
 	set := func() *schedule { return &schedule{window: window{Start: time.Unix(1000, 0)}} }
 	scenariotest.Breaks(t, set, (*schedule).read, "Bounded", bounded)
 }
@@ -1545,7 +1545,7 @@ func TestATimeDecodesItself(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, rule := range []func(*box) bool{observed, opposite} {
-				err := scenariotest.One(fresh, tc.run, "Any", rule).Check(t.Context(), "")
+				err := scenariotest.One(fresh, tc.run, "Any", rule).Check(t.Context())
 				if err == nil || errors.As(err, new(*go2tla.Violation)) || !strings.Contains(err.Error(), tc.want) {
 					t.Errorf("want the check to end or refuse the call with %q, got %v", tc.want, err)
 				}
@@ -1553,8 +1553,8 @@ func TestATimeDecodesItself(t *testing.T) {
 		})
 	}
 	sized := func(b *box) { n := b.n - 4; b.err = b.at.UnmarshalText(make([]byte, n)) }
-	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, sized, "Any", observed), "", "panic: runtime error: makeslice: len out of range")
-	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, func(b *box) { b.err = b.when.UnmarshalText(b.config.raw) }, "Any", observed), "", "panic: runtime error: invalid memory address")
+	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, sized, "Any", observed), "panic: runtime error: makeslice: len out of range")
+	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, func(b *box) { b.err = b.when.UnmarshalText(b.config.raw) }, "Any", observed), "panic: runtime error: invalid memory address")
 }
 
 // The model never ends a context, so where the code may sleep past a timeout,
@@ -1576,12 +1576,12 @@ func TestATimeoutIsNotAskedForAfterASleep(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			check := scenariotest.One(fresh, sleepsPast, "NotDone", observed)
 			check.Stubs = map[string]any{"asks": ask}
-			scenariotest.UnfinishedBecause(t, check, "", "a context made with a timeout may be done here")
+			scenariotest.UnfinishedBecause(t, check, "a context made with a timeout may be done here")
 			// Without the sleep nothing says that the time passed.
 			check.Stubs["time.Sleep"] = func(time.Duration) {}
-			check.Verify(t, "")
+			check.Verify(t)
 			check.Rules = map[string]func(*box) bool{"Done": opposite}
-			check.ExpectViolation(t, "", "Done")
+			check.ExpectViolation(t, "Done")
 		})
 	}
 	// A context without a timeout is not done by a sleep.
@@ -1700,7 +1700,7 @@ func TestAnExpiryInSecondsIsNotComparedWithASample(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, rule := range []func(*box) bool{observed, opposite} {
-				scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Any", rule), "", "beside numbers or texts it made up, since it makes up what a call outside the package gives (json.Unmarshal in expiry)")
+				scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Any", rule), "beside numbers or texts it made up, since it makes up what a call outside the package gives (json.Unmarshal in expiry)")
 			}
 		})
 	}
@@ -1708,9 +1708,9 @@ func TestAnExpiryInSecondsIsNotComparedWithASample(t *testing.T) {
 	// The stub the message asks for makes both exact.
 	check := scenariotest.One(fresh, func(b *box) { b.ok = b.at.Unix() > expiry(b) }, "Expired", observed)
 	check.Stubs = map[string]any{"expiry": func(*box) int64 { return 1_000_000_000 }}
-	check.ExpectViolation(t, "", "Expired")
+	check.ExpectViolation(t, "Expired")
 	check.Stubs = map[string]any{"expiry": func(*box) int64 { return 999_999_999 }}
-	check.Verify(t, "")
+	check.Verify(t)
 }
 
 func expiry(b *box) int64 {
@@ -1731,7 +1731,7 @@ func TestAKnownNumberIsNoGuess(t *testing.T) {
 		"counter.Count": func(counter) int { return 5 },
 		"hidden":        func() counter { return five{} },
 	}
-	check.Verify(t, "")
+	check.Verify(t)
 	// A decoded boolean takes both its values, so nothing is left out.
 	flag := func(b *box) {
 		_ = json.Unmarshal(b.config.raw, &b.other)
@@ -1775,20 +1775,20 @@ func TestParsingAnUnknownDuration(t *testing.T) {
 func TestAContractReadsNoUnknownNumber(t *testing.T) {
 	contract := scenariotest.Contract(t, "Same", "EXTENDS GoData\nSame == GoDone(\"A\") => goHeap[goRoot][\"unix\"] = goHeap[goRoot][\"other64\"]\n", "INVARIANT Same")
 	run := func(b *box) { b.unix, b.other64 = unix(b.at), unix(time.Now()) }
-	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, run), contract, "which the check does not know")
+	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, run), contract), "which the check does not know")
 	known := func(b *box) {
 		b.unix, b.other64, b.text = b.at.Unix(), b.at.Unix()+1, "[unknown user]"
 		late(b)
 	}
-	scenariotest.Actor(fresh, known).ExpectViolation(t, contract, "Same")
-	scenariotest.Actor(fresh, func(b *box) { b.unix, b.other64, b.text = b.at.Unix(), b.at.Unix(), "[unknown user]"; late(b) }).Verify(t, contract)
+	scenariotest.WithContract(scenariotest.Actor(fresh, known), contract).ExpectViolation(t, "Same")
+	scenariotest.WithContract(scenariotest.Actor(fresh, func(b *box) { b.unix, b.other64, b.text = b.at.Unix(), b.at.Unix(), "[unknown user]"; late(b) }), contract).Verify(t)
 
 	// Setup may give a value the heap does not hold.
 	pair := scenariotest.Contract(t, "Pair", "EXTENDS GoData\nPair == goRoot[1] = goRoot[2]\n", "INVARIANT Pair")
 	array := go2tla.Scenario[[2]int64]{Setup: twoTimes, Actors: map[string]func([2]int64){"A": func([2]int64) {}}}
-	scenariotest.UnfinishedBecause(t, array, pair, "which the check does not know")
+	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(array, pair), "which the check does not know")
 	locals := scenariotest.Contract(t, "Locals", "EXTENDS GoData\nLocals == goLocals[\"A\"] = goLocals[\"A\"]\n", "INVARIANT Locals")
-	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, func(b *box) { at := unix(b.at); b.mu.Lock(); b.unix = at; b.mu.Unlock() }), locals, "which the check does not know")
+	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, func(b *box) { at := unix(b.at); b.mu.Lock(); b.unix = at; b.mu.Unlock() }), locals), "which the check does not know")
 }
 
 // late reads the clock where no scenario here does.
@@ -1810,10 +1810,10 @@ func TestAContractTellsAnUnknownDuration(t *testing.T) {
 	passed := scenariotest.Actor(fresh, func(b *box) { start := time.Now(); b.d = time.Since(start) })
 	exact := scenariotest.Actor(fresh, func(b *box) { b.d = b.at.Add(time.Hour).Sub(b.at) })
 	const known = `GoDurationKnown(goHeap[goRoot]["d"])`
-	passed.Verify(t, contract("Unknown", "~"+known))
-	passed.ExpectViolation(t, contract("Known", known), "Known")
-	exact.Verify(t, contract("Known", known+` /\ goHeap[goRoot]["d"] = <<0, 3600, 0>>`))
-	exact.ExpectViolation(t, contract("Unknown", "~"+known), "Unknown")
+	scenariotest.WithContract(passed, contract("Unknown", "~"+known)).Verify(t)
+	scenariotest.WithContract(passed, contract("Known", known)).ExpectViolation(t, "Known")
+	scenariotest.WithContract(exact, contract("Known", known+` /\ goHeap[goRoot]["d"] = <<0, 3600, 0>>`)).Verify(t)
+	scenariotest.WithContract(exact, contract("Unknown", "~"+known)).ExpectViolation(t, "Unknown")
 }
 
 // A time another package makes up compares either way, and is not zero where
@@ -1835,9 +1835,9 @@ func TestACounterexampleShowsTimes(t *testing.T) {
 		b.at = time.Now().Add(-90 * time.Second)
 		b.ok = b.at.Before(time.Unix(2_000_000_000, 0))
 	}
-	failure := scenariotest.One(fresh, late, "Early", observed).ExpectViolation(t, "", "Early")
+	failure := scenariotest.One(fresh, late, "Early", observed).ExpectViolation(t, "Early")
 	before, after := failure.Steps[len(failure.Steps)-1], failure.State["goHeap"]
-	if want := "at |-> 2001-09-09T01:46:40.000000005Z"; !strings.Contains(before, want) {
+	if want := "box.at: 2001-09-09T01:46:40.000000005Z -> "; !strings.Contains(before, want) {
 		t.Errorf("the last step does not show %q: %s", want, before)
 	}
 	if want := "<the clock reading of a at times_test.go:"; !strings.Contains(after, want) || !strings.Contains(after, " -1m30s>") {

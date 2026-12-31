@@ -61,7 +61,7 @@ func TestWithdraw(t *testing.T) {
 		Rules: map[string]func(*account) bool{
 			"NeverOverdrawn": func(a *account) bool { return a.balance >= 0 },
 		},
-	}.Verify(t, "")
+	}.Verify(t)
 }
 
 func TestWithdrawControl(t *testing.T) {
@@ -74,25 +74,42 @@ func TestWithdrawControl(t *testing.T) {
 		Rules: map[string]func(*account) bool{
 			"NeverOverdrawn": func(a *account) bool { return a.balance >= 0 },
 		},
-	}.ExpectViolation(t, "", "NeverOverdrawn")
+	}.ExpectViolation(t, "NeverOverdrawn")
 	t.Log(v)
 }
 ```
 
-`TestWithdraw` passes across every interleaving. `TestWithdrawControl` logs the counterexample that breaks `NeverOverdrawn` (per-step state diffs and final heap details trimmed; `balance` ends at `-60`):
+`TestWithdraw` passes across every interleaving. `TestWithdrawControl` logs the counterexample that breaks `NeverOverdrawn`, listing what each step changed:
 
 ```text
 go2tla: invariant NeverOverdrawn violated after 8 steps
    0  Initial state
    1  ann  account_test.go:26:11  starts; bob  account_test.go:27:11  starts
+          ann enters function literal(a: account)
+          ann enters account.withdrawInTwoSteps(a: account, n: 80)
+          bob enters function literal(a: account)
+          bob enters account.withdrawInTwoSteps(a: account, n: 80)
    2  ann  account.go:19:2  a.mu.Lock
+          account.mu: unlocked -> locked by ann
+          ann's enough: false -> true
    3  ann  account.go:21:2  a.mu.Unlock
+          account.mu: locked by ann -> unlocked
    4  bob  account.go:19:2  a.mu.Lock
+          account.mu: unlocked -> locked by bob
+          bob's enough: false -> true
    5  bob  account.go:21:2  a.mu.Unlock
+          account.mu: locked by bob -> unlocked
    6  ann  account.go:23:3  a.mu.Lock
+          account.mu: unlocked -> locked by ann
+          account.balance: 100 -> 20
    7  ann  account.go:25:3  a.mu.Unlock
+          account.mu: locked by ann -> unlocked
+          ann returns
    8  bob  account.go:23:3  a.mu.Lock
-... (variable diffs and final state trimmed; balance ends at -60)
+          account.mu: unlocked -> locked by bob
+          account.balance: 20 -> -60
+final state:
+      account {mu: locked by bob, balance: -60}
 ```
 
 To run this example from a checkout of this repository (Go 1.27.5 or later):
@@ -111,7 +128,7 @@ Requires Go 1.27.5 or later.
     go get go.kenn.io/go2tla
     ```
 
-2. Write a `Scenario` in a `*_test.go` file inside the package under test (not an external `_test` package), with `Setup`, `Actors`, `Rules`, and a control calling `ExpectViolation`. When your rules are in Go, pass `""` as the contract.
+2. Write a `Scenario` in a `*_test.go` file inside the package under test (not an external `_test` package), with `Setup`, `Actors`, `Rules`, and a control calling `ExpectViolation`.
 
 3. Run `go test`.
 
@@ -125,7 +142,7 @@ Under the hood, `go2tla` builds a TLA+ model and runs the [Everystate](https://g
 
 ## go2tla checks its own code
 
-Two parts of `go2tla` have checks in `go test ./...` and CI with no build tag: the run recorder for `Conform` ([`record_go2tla_test.go`](record_go2tla_test.go), [`internal/record/session_go2tla_test.go`](internal/record/session_go2tla_test.go), [`internal/record/session.go`](internal/record/session.go)) and the package cache shared by parallel checks ([`bodies_go2tla_test.go`](bodies_go2tla_test.go), [`bodies.go`](bodies.go)). Each rule also runs on a weakened copy where it must fail, and each check shows that the callers overlap. Stubs replace what each leaves out: how callers end (return, panic, `runtime.Goexit`) and the tracker in the recorder, and `go`, type checking, and the file system in the cache. If you want an example to copy, start from [`bodies_go2tla_test.go`](bodies_go2tla_test.go); the recorder's check is split over two files only because `go2tla` imports the package it checks. Ordinary tests stay beside these checks because a bug in `go2tla` could hide a bug in `go2tla`. A check also assumes there is no data race, so those tests run under the race detector too when that code changes.
+Two parts of `go2tla` have checks in `go test ./...` and CI with no build tag: the run recorder for `Conform` ([`internal/engine/record_go2tla_test.go`](internal/engine/record_go2tla_test.go), [`internal/record/session_go2tla_test.go`](internal/record/session_go2tla_test.go), [`internal/record/session.go`](internal/record/session.go)) and the package cache shared by parallel checks ([`internal/engine/bodies_go2tla_test.go`](internal/engine/bodies_go2tla_test.go), [`internal/engine/bodies.go`](internal/engine/bodies.go)). Each rule also runs on a weakened copy where it must fail, and each check shows that the callers overlap. Stubs replace what each leaves out: how callers end (return, panic, `runtime.Goexit`) and the tracker in the recorder, and `go`, type checking, and the file system in the cache. If you want an example to copy, start from [`internal/engine/bodies_go2tla_test.go`](internal/engine/bodies_go2tla_test.go); the recorder's check is split over two files only because `go2tla` imports the package it checks. Ordinary tests stay beside these checks because a bug in `go2tla` could hide a bug in `go2tla`. A check also assumes there is no data race, so those tests run under the race detector too when that code changes.
 
 ## Code a Scenario cannot read: Model and the go2tla command
 

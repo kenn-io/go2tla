@@ -78,9 +78,9 @@ func refused(t *testing.T, err error) {
 // proves the opposite.
 func reads[T any](t *testing.T, setup func() T, run func(T), same, changed func(T) bool) {
 	t.Helper()
-	scenario(false, setup, run, same).Verify(t, "")
-	scenario(false, setup, run, changed).ExpectViolation(t, "", "Same")
-	if err := scenario(true, setup, run, changed).Check(t.Context(), ""); err == nil {
+	scenario(false, setup, run, same).Verify(t)
+	scenario(false, setup, run, changed).ExpectViolation(t, "Same")
+	if err := scenario(true, setup, run, changed).Check(t.Context()); err == nil {
 		t.Fatal("following library source, the check proved what Go does not do")
 	}
 }
@@ -95,7 +95,7 @@ func stopped(t *testing.T, run func(*box), says string) {
 	for _, follow := range modes {
 		for _, rule := range []func(*box) bool{same, changed} {
 			var unfinished *go2tla.Unfinished
-			err := scenario(follow, setup, run, rule).Check(t.Context(), "")
+			err := scenario(follow, setup, run, rule).Check(t.Context())
 			if follow && err != nil {
 				continue // refused by the types, or ended for either reason
 			}
@@ -173,7 +173,7 @@ func TestALibraryThatMayWriteARecord(t *testing.T) {
 				t.Fatal("Go did not change the record")
 			}
 			for _, follow := range modes {
-				refused(t, scenario(follow, setup, run, same).Check(t.Context(), ""))
+				refused(t, scenario(follow, setup, run, same).Check(t.Context()))
 			}
 		})
 	}
@@ -214,7 +214,7 @@ func TestAWriteIntoWhatAnInterfaceGivesBack(t *testing.T) {
 		t.Fatal("Go did not change the map")
 	}
 	for _, follow := range modes {
-		if err := scenario(follow, setup, run, same).Check(t.Context(), ""); err == nil {
+		if err := scenario(follow, setup, run, same).Check(t.Context()); err == nil {
 			t.Fatalf("following %v: the check proved what Go does not do", follow)
 		}
 	}
@@ -323,7 +323,7 @@ func TestACallGivenAnErrorOrAContext(t *testing.T) {
 				t.Fatal("Go did not change the failure")
 			}
 			for _, follow := range modes {
-				if err := scenario(follow, setup, run, same).Check(t.Context(), ""); err == nil {
+				if err := scenario(follow, setup, run, same).Check(t.Context()); err == nil {
 					t.Fatalf("following %v: the check proved what Go does not do", follow)
 				}
 			}

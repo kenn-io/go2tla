@@ -14,7 +14,7 @@ func TestBothOrdersOfTwoStoresAreFound(t *testing.T) {
 		return scenariotest.Contract(t, name, "EXTENDS GoData, Integers\nLast == goHeap[goRoot][\"sizes\"][1]\n"+
 			name+" == GoDone(\"First\") /\\ GoDone(\"Second\") => "+rule+"\n", "INVARIANT "+name)
 	}
-	check.ExpectViolation(t, contract("SmallIsLast", "Last = 23"), "SmallIsLast")
-	check.ExpectViolation(t, contract("LargeIsLast", "Last = 40"), "LargeIsLast")
-	check.Verify(t, contract("OneOfThem", `Last \in {23, 40}`))
+	scenariotest.WithContract(check, contract("SmallIsLast", "Last = 23")).ExpectViolation(t, "SmallIsLast")
+	scenariotest.WithContract(check, contract("LargeIsLast", "Last = 40")).ExpectViolation(t, "LargeIsLast")
+	scenariotest.WithContract(check, contract("OneOfThem", `Last \in {23, 40}`)).Verify(t)
 }

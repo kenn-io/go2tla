@@ -30,8 +30,8 @@ func TestARemovalCountsTheOwnersTheFakeLists(t *testing.T) {
 	if db.first || !db.second {
 		t.Fatalf("Go leaves first %v and second %v", db.first, db.second)
 	}
-	removals(twoOwners, (*database).removeFirst, (*database).removeSecond).Verify(t, "")
-	removals(unlockedEarly, (*database).removeFirst, (*database).removeSecond).ExpectViolation(t, "", "OwnerRemains")
+	removals(twoOwners, (*database).removeFirst, (*database).removeSecond).Verify(t)
+	removals(unlockedEarly, (*database).removeFirst, (*database).removeSecond).ExpectViolation(t, "OwnerRemains")
 }
 
 // tuple writes a UUID as the model holds it.
@@ -90,7 +90,7 @@ func TestRowsWithoutRawValues(t *testing.T) {
 		return fmt.Sprintf(`Box["count"] = %d /\ Box["lastUser"] = %s /\ Box["lastName"] = %q /\ Box["closed"] = %d`, db.count, tuple(db.lastUser), db.lastName, db.closed)
 	})
 	scenariotest.GoPanic(t, bare(), (*database).listOwnerships)
-	scenariotest.UnfinishedBecause(t, one(bare, (*database).listOwnerships, "Any", always), "",
+	scenariotest.UnfinishedBecause(t, one(bare, (*database).listOwnerships, "Any", always),
 		"the interface holds a *collectrows.bareRows, whose RawValues is outside the package the check reads")
 }
 
@@ -100,14 +100,14 @@ func TestRowsWithoutRawValues(t *testing.T) {
 func TestAPanicInARow(t *testing.T) {
 	torn := func() *database { return &database{first: true, torn: true} }
 	scenariotest.GoPanic(t, torn(), (*database).listNames)
-	scenariotest.PanicContaining(t, one(torn, (*database).listNames, "Any", always), "",
+	scenariotest.PanicContaining(t, one(torn, (*database).listNames, "Any", always),
 		"index out of range [1] with length 1")
 	db := torn()
 	db.listGuarded()
 	if !db.failed || db.closed != 1 {
 		t.Fatalf("Go recovers %v and closes %d listings", db.failed, db.closed)
 	}
-	scenariotest.UnfinishedBecause(t, one(torn, (*database).listGuarded, "Any", always), "",
+	scenariotest.UnfinishedBecause(t, one(torn, (*database).listGuarded, "Any", always),
 		"a panic here leaves pgx.CollectRows, which closes its rows as it returns")
 }
 
@@ -123,7 +123,7 @@ func TestTheRowsOneCallCollects(t *testing.T) {
 		return fmt.Sprintf(`Box["count"] = %d /\ Box["lastName"] = %q`, db.count, db.lastName)
 	})
 	for name, run := range runs {
-		stopped := scenariotest.Unfinished(t, one(func() *database { return &database{more: 16} }, run, "Any", always), "")
+		stopped := scenariotest.Unfinished(t, one(func() *database { return &database{more: 16} }, run, "Any", always))
 		if !strings.Contains(stopped.Reason, "this place made 16 objects, the most one caller may make at one place") {
 			t.Errorf("%s: want the check to end at the sixteenth row, got: %s", name, stopped.Reason)
 		}
@@ -133,7 +133,7 @@ func TestTheRowsOneCallCollects(t *testing.T) {
 // Rows that are nil stop the program where pgx defers their Close.
 func TestNilRows(t *testing.T) {
 	scenariotest.GoPanic(t, twoOwners(), (*database).listGiven)
-	scenariotest.PanicContaining(t, one(twoOwners, (*database).listGiven, "Any", always), "",
+	scenariotest.PanicContaining(t, one(twoOwners, (*database).listGiven, "Any", always),
 		"nil pointer dereference")
 }
 
@@ -144,7 +144,7 @@ func TestNilRows(t *testing.T) {
 func TestRowsOfAnotherPackage(t *testing.T) {
 	for name, setup := range map[string]func() *database{"a library's": fromAnotherPackage, "a fake's": fromAFakeElsewhere} {
 		for _, run := range []func(*database){(*database).listGiven, (*database).listGivenScanned} {
-			stopped := scenariotest.Unfinished(t, one(setup, run, "Any", always), "")
+			stopped := scenariotest.Unfinished(t, one(setup, run, "Any", always))
 			if want := "pgx.CollectRows is given rows of a type outside the package, whose Next, Scan, Err and Close a scenario check does not run"; !strings.Contains(stopped.Reason, want) {
 				t.Errorf("%s: want %q, got: %s", name, want, stopped.Reason)
 			}
@@ -183,7 +183,7 @@ func TestRowsFromFactory(t *testing.T) {
 		t.Fatalf("Go made %d scans and %d closes", db.scans, db.closed)
 	}
 	zero := func(db *database) bool { return db.scans == 0 }
-	one(twoOwners, (*database).listNames, "ZeroScans", zero).ExpectViolation(t, "", "ZeroScans")
-	scenariotest.UnfinishedBecause(t, one(twoOwners, (*database).listFromFactory, "ZeroScans", zero), "",
+	one(twoOwners, (*database).listNames, "ZeroScans", zero).ExpectViolation(t, "ZeroScans")
+	scenariotest.UnfinishedBecause(t, one(twoOwners, (*database).listFromFactory, "ZeroScans", zero),
 		"pgx.CollectRows is given rows of a type outside the package")
 }

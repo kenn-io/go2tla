@@ -105,7 +105,7 @@ func TestNoSplitBrain(t *testing.T) {
 			"c": func(e *election) { newCandidate("c", e).campaign() },
 		},
 		Rules: rules,
-	}.Verify(t, "")
+	}.Verify(t)
 }
 ```
 
@@ -114,11 +114,11 @@ Here's what each piece does:
 - `Setup` builds the shared `*election` each run starts from (`newElection`).
 - `Actors` are the concurrent callers (`a`, `b`, and `c`), each running your real Go code.
 - `Rules` are named Go functions (`NoSplitBrain` and `SomeoneLeads`) that must return `true` in every state the checker reaches.
-- `Verify(t, "")` runs the check. The second argument is only for an optional contract file; leave it empty when your rules are in Go.
+- `Verify(t)` runs the check.
 - `go2tla.All[*candidate]()` returns every `*candidate` created so far in the run. The rules use it because `election` doesn't hold pointers back to the candidates, so `noSplitBrain` and `someoneLeads` need a way to inspect each candidate's `leading` and `term`.
 - `go2tla.Done("a")` is `true` once caller `a` has returned. Without `SomeoneLeads`, an election that nobody ever wins would still pass `NoSplitBrain`.
 
-To prove the check actually catches a bug, [`examples/leaderelection/election_test.go`](../examples/leaderelection/election_test.go) also defines a control: `campaignWithoutRecheck` calls `claimAnyway`, which drops the `if e.term != read` recheck while still locking `e.mu`. `TestSplitBrainWithoutRecheck` runs three callers on it, uses `ExpectViolation(t, "", "NoSplitBrain")` to require a failure on `NoSplitBrain`, and logs the returned trace with a small `logSteps` helper in the same file.
+To prove the check actually catches a bug, [`examples/leaderelection/election_test.go`](../examples/leaderelection/election_test.go) also defines a control: `campaignWithoutRecheck` calls `claimAnyway`, which drops the `if e.term != read` recheck while still locking `e.mu`. `TestSplitBrainWithoutRecheck` runs three callers on it, uses `ExpectViolation(t, "NoSplitBrain")` to require a failure on `NoSplitBrain`, and logs the returned counterexample.
 
 ```go
 func (e *election) claimAnyway(next int, id string) {
@@ -149,8 +149,8 @@ func TestSplitBrainWithoutRecheck(t *testing.T) {
 			"c": func(e *election) { newCandidate("c", e).campaignWithoutRecheck() },
 		},
 		Rules: rules,
-	}.ExpectViolation(t, "", "NoSplitBrain")
-	logSteps(t, failure)
+	}.ExpectViolation(t, "NoSplitBrain")
+	t.Log(failure)
 }
 ```
 
@@ -160,24 +160,68 @@ Because `read` lives in `election.go` and `claimAnyway` lives in `election_test.
 go test -count=1 -v ./examples/leaderelection
 ```
 
-Here's the real output (the third test and the raw final heap line are trimmed for space):
+Here's the real output (leaving out the package's third test for space):
 
 ```text
 === RUN   TestNoSplitBrain
---- PASS: TestNoSplitBrain (0.18s)
+--- PASS: TestNoSplitBrain (0.35s)
 === RUN   TestSplitBrainWithoutRecheck
-    election_test.go:96: invariant NoSplitBrain violated after 9 steps
+    election_test.go:94: go2tla: invariant NoSplitBrain violated after 9 steps
            0  Initial state
-           1  a  election_test.go:90:9  starts; b  election_test.go:91:9  starts; c  election_test.go:92:9  starts
+           1  a  election_test.go:88:9  starts; b  election_test.go:89:9  starts; c  election_test.go:90:9  starts
+                  new candidate#a.1 {id: "a", election: election, leading: false, term: 0}
+                  new candidate#b.1 {id: "b", election: election, leading: false, term: 0}
+                  new candidate#c.1 {id: "c", election: election, leading: false, term: 0}
+                  a enters function literal(e: election)
+                  a enters candidate.campaignWithoutRecheck(c: candidate#a.1)
+                  a's e in candidate.campaignWithoutRecheck: nil -> election
+                  a enters election.read(e: election)
+                  b enters function literal(e: election)
+                  b enters candidate.campaignWithoutRecheck(c: candidate#b.1)
+                  b's e in candidate.campaignWithoutRecheck: nil -> election
+                  b enters election.read(e: election)
+                  c enters function literal(e: election)
+                  c enters candidate.campaignWithoutRecheck(c: candidate#c.1)
+                  c's e in candidate.campaignWithoutRecheck: nil -> election
+                  c enters election.read(e: election)
            2  a  election.go:31:2  e.mu.Lock
+                  election.mu: unlocked -> locked by a
+                  a defers e.mu.Unlock() with e = election
            3  a  election.go:32:8  e.mu.Unlock
+                  election.mu: locked by a -> unlocked
+                  a's next in candidate.campaignWithoutRecheck: 0 -> 1
+                  a enters election.claimAnyway(e: election, next: 1, id: "a")
            4  b  election.go:31:2  e.mu.Lock
+                  election.mu: unlocked -> locked by b
+                  b defers e.mu.Unlock() with e = election
            5  b  election.go:32:8  e.mu.Unlock
-           6  a  election_test.go:64:2  e.mu.Lock
-           7  a  election_test.go:65:8  e.mu.Unlock
-           8  b  election_test.go:64:2  e.mu.Lock
-           9  b  election_test.go:65:8  e.mu.Unlock
-        ... (final heap state trimmed)
+                  election.mu: locked by b -> unlocked
+                  b's next in candidate.campaignWithoutRecheck: 0 -> 1
+                  b enters election.claimAnyway(e: election, next: 1, id: "b")
+           6  a  election_test.go:62:2  e.mu.Lock
+                  election.mu: unlocked -> locked by a
+                  election.term: 0 -> 1
+                  election.leader: "" -> "a"
+                  a defers e.mu.Unlock() with e = election
+           7  a  election_test.go:63:8  e.mu.Unlock
+                  candidate#a.1.leading: false -> true
+                  candidate#a.1.term: 0 -> 1
+                  election.mu: locked by a -> unlocked
+                  a returns
+           8  b  election_test.go:62:2  e.mu.Lock
+                  election.mu: unlocked -> locked by b
+                  election.leader: "a" -> "b"
+                  b defers e.mu.Unlock() with e = election
+           9  b  election_test.go:63:8  e.mu.Unlock
+                  candidate#b.1.leading: false -> true
+                  candidate#b.1.term: 0 -> 1
+                  election.mu: locked by b -> unlocked
+                  b returns
+        final state:
+              candidate#a.1 {id: "a", election: election, leading: true, term: 1}
+              candidate#b.1 {id: "b", election: election, leading: true, term: 1}
+              candidate#c.1 {id: "c", election: election, leading: false, term: 0}
+              election {mu: unlocked, term: 1, leader: "b"}
 --- PASS: TestSplitBrainWithoutRecheck (0.01s)
 ```
 
@@ -194,7 +238,7 @@ Both `a` and `b` end up with `leading = true` and `term = 1`, breaking `NoSplitB
 
 Anytime two goroutines, workers, or requests share a lock, a lease, or a database row, each step can look fine on its own while the interleaving between steps breaks a rule you depend on. Here are four kinds of bugs we use `go2tla` for:
 
-- **Check-then-act gaps around locks.** You check a flag or map entry, drop a lock (or check before taking it), and then update shared state assuming nothing changed in between. In [`TestQueuedWorker`](../verify_test.go), moving a single `if deferred && r.superseded` guard outside the lock lets a background worker enqueue a pull request after an immediate merge has already been accepted.
+- **Check-then-act gaps around locks.** You check a flag or map entry, drop a lock (or check before taking it), and then update shared state assuming nothing changed in between. In [`TestQueuedWorker`](../internal/engine/verify_test.go), moving a single `if deferred && r.superseded` guard outside the lock lets a background worker enqueue a pull request after an immediate merge has already been accepted.
 - **Goroutines, channels, and lock order.** Two transfers locking rows in opposite orders deadlock ([`examples/transactions`](../examples/transactions/README.md)). A buffered channel that's off by one lets three holders into a two-slot semaphore ([`examples/semaphore`](../examples/semaphore/README.md)). An optimistic compare-and-swap loop loses an update when it writes blindly ([`examples/stm`](../examples/stm/README.md)).
 - **Leases and ownership fencing.** A caller checks that a lease is still valid, stalls while another caller revokes it or takes over, and then goes on using the stale lease. In [`examples/leasetunnel`](../examples/leasetunnel/README.md), a client opens a tunnel while an administrator revokes its lease; the control saves a pointer to the lease, unlocks, and locks again before counting the connection, so the lease can be revoked in between. In [`examples/leasestore`](../examples/leasestore/README.md), candidates share no memory and elect a leader through a `Store` interface with `CompareAndSet`, and a store that writes without comparing splits the brain.
 - **Database-backed state machines.** One request reads a row, another updates it, and the first writes back from what it read earlier, quietly overwriting the change. In [`examples/transactions`](../examples/transactions/README.md), two concurrent transfers run between the same two accounts; reading the balances before taking the row locks, like a plain `SELECT` before an `UPDATE`, loses an update. In a `Scenario`, test code stands in for the database, and your real database tests stay.
@@ -223,12 +267,13 @@ You don't write or maintain that model by hand. Move a guard outside a lock in y
 
 A green test can give you false confidence if you assume it proved more than you asked it to check. Passing means your rule holds across every explored interleaving of the callers you named, starting from your setup, under the model's assumptions. That's strong evidence, not a complete proof.
 
-Keep five boundaries in mind:
+Keep six boundaries in mind:
 
 - **You're checking a bounded scenario.** If your test runs two workers on one lease, it doesn't say what happens with three workers, two leases, or a third handler you left out.
 - **A `Scenario` assumes no data races.** To keep the state space small, `Scenario` switches callers only at synchronization points like locks, atomics, and channels. Under Go's memory model, that's sound only when your code has no data races. Keep running `go test -race` on real concurrent runs.
 - **Fakes only check what you wrote in them.** When test code stands in for PostgreSQL, you're checking your Go code against that fake's rules. Keep your real database and integration tests to check SQL queries, advisory locks, and wire behavior.
 - **Outside calls have explicit limits.** For a library call it doesn't know, the checker reads the library's source to see what the call may write and refuses, with the file and line, a call that may write memory your code reads; see [When a scenario refuses a function](refusals.md). Where it goes on, the result is one of a few samples (a signed integer is `-1`, `0`, or `1`). It can still miss some changes and pass wrongly: a callback the library keeps and runs later, a panic inside a skipped callback, or a method of yours that changes something when a logger or `encoding/json` calls it. Read [What a passing check does not prove](reference.md#what-a-passing-check-does-not-prove) and [Methods the check does not see run](reference.md#methods-the-check-does-not-see-run) before you rely on a green check.
+- **Name the states the check must reach.** A check passes even when the callers never get to the interesting state, for example because `Setup` leaves enough for everyone, and the pass says nothing about that state. Put those states in [`Reached`](reference.md#states-a-check-must-reach) so the check fails if no order reaches them.
 - **Always pair a check with a control.** A broken setup that skips the code you care about passes just like a real pass. Add an `ExpectViolation` control that drops or moves the guard and requires the check to fail on the right rule.
 
 If a function is too large or too tangled for a `Scenario`, there's a lower-level [`Model`](reference.md#type-model) API that binds selected calls to a small hand-written TLA+ contract. See the [reference](reference.md#type-model).

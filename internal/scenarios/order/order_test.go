@@ -50,8 +50,8 @@ func TestAnOperandIsReadAfterTheCalls(t *testing.T) {
 			b := fresh()
 			test.run(b)
 			ends := test.ends(b)
-			scenariotest.Actor(fresh, test.run).Verify(t, one(t, "AsGo", `GoDone("A") => `+ends))
-			scenariotest.Actor(fresh, test.run).ExpectViolation(t, one(t, "NotGo", `GoDone("A") => ~(`+ends+`)`), "NotGo")
+			scenariotest.WithContract(scenariotest.Actor(fresh, test.run), one(t, "AsGo", `GoDone("A") => `+ends)).Verify(t)
+			scenariotest.WithContract(scenariotest.Actor(fresh, test.run), one(t, "NotGo", `GoDone("A") => ~(`+ends+`)`)).ExpectViolation(t, "NotGo")
 		})
 	}
 }
@@ -85,13 +85,13 @@ func TestAStopLeavesWhatCameBeforeItDone(t *testing.T) {
 			if got := map[string]int{"first": b.first, "n": b.n}[test.field]; got != 1 {
 				t.Fatalf("Go leaves %s at %d, and the fixture is written to leave 1", test.field, got)
 			}
-			failure := scenariotest.Panic(t, scenariotest.Actor(fresh, test.run), one(t, "Done", `Stopped => Box["`+test.field+`"] = 1`))
+			failure := scenariotest.Panic(t, scenariotest.WithContract(scenariotest.Actor(fresh, test.run), one(t, "Done", `Stopped => Box["`+test.field+`"] = 1`)))
 			if got := failure.State["fatal error"]; !strings.HasPrefix(got, message+" at order.go:") || failure.Broke != "" {
 				t.Errorf("fatal error %q and broken rule %q, want Go's %q, where, and no rule", got, failure.Broke, message)
 			}
 			// Control: the stopped state breaks a rule that says it was
 			// not done.
-			scenariotest.StopBreaks(t, scenariotest.Actor(fresh, test.run), one(t, "Undone", `Stopped => Box["`+test.field+`"] = 0`), "Undone")
+			scenariotest.StopBreaks(t, scenariotest.WithContract(scenariotest.Actor(fresh, test.run), one(t, "Undone", `Stopped => Box["`+test.field+`"] = 0`)), "Undone")
 		})
 	}
 }
@@ -99,19 +99,19 @@ func TestAStopLeavesWhatCameBeforeItDone(t *testing.T) {
 // A caller written as a function literal calls the code it checks.
 func TestACallerCallsTheCodeItChecks(t *testing.T) {
 	contract := one(t, "Bumped", `GoDone("A") => Box["n"] = 1`)
-	scenariotest.Actor(fresh, func(b *box) { b.bump() }).Verify(t, contract)
+	scenariotest.WithContract(scenariotest.Actor(fresh, func(b *box) { b.bump() }), contract).Verify(t)
 	// Control: a caller that calls it twice breaks the rule.
-	scenariotest.Actor(fresh, func(b *box) {
+	scenariotest.WithContract(scenariotest.Actor(fresh, func(b *box) {
 		b.bump()
 		b.bump()
-	}).ExpectViolation(t, contract, "Bumped")
+	}), contract).ExpectViolation(t, "Bumped")
 }
 
 // Setup has no place in the state, so the message of a stop in it names
 // the statement it is in.
 func TestAStopInSetupNamesItsStatement(t *testing.T) {
 	setUp := scenariotest.Actor(setupTwoStops, (*box).idle)
-	failure := scenariotest.Panic(t, setUp, one(t, "Holds", "TRUE"))
+	failure := scenariotest.Panic(t, scenariotest.WithContract(setUp, one(t, "Holds", "TRUE")))
 	if got, want := failure.State["fatal error"], nilPointer+" at order.go:130:2"; got != want {
 		t.Errorf("fatal error %q, want the statement's position: %q", got, want)
 	}

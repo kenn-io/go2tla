@@ -72,7 +72,7 @@ func TestWhichOfTwoStopsComesFirst(t *testing.T) {
 			}()
 			t.Logf("Go stops with %v", want)
 			check := go2tla.Scenario[*caller]{Setup: newCaller, Actors: map[string]func(*caller){"A": run}}
-			stopped := scenariotest.Panic(t, check, scenariotest.Contract(t, "Holds", "EXTENDS GoData\nHolds == TRUE\n", "INVARIANT Holds"))
+			stopped := scenariotest.Panic(t, scenariotest.WithContract(check, scenariotest.Contract(t, "Holds", "EXTENDS GoData\nHolds == TRUE\n", "INVARIANT Holds")))
 			if got := stopped.State["fatal error"]; want == nil || !strings.HasPrefix(got, fmt.Sprintf("panic: %v", want)) {
 				t.Errorf("want Go's %v, got %q", want, got)
 			}
@@ -94,7 +94,7 @@ func TestANilDeferredFunctionStopsTheProgramAtTheEnd(t *testing.T) {
 		t.Fatalf("Go stops with %v, and the trace is %d", stopped, c.trace)
 	}
 	check := go2tla.Scenario[*caller]{Setup: newCaller, Actors: map[string]func(*caller){"A": (*caller).deferNilFunc}}
-	got := scenariotest.Panic(t, check, scenariotest.Contract(t, "Holds", "EXTENDS GoData\nHolds == TRUE\n", "INVARIANT Holds"))
+	got := scenariotest.Panic(t, scenariotest.WithContract(check, scenariotest.Contract(t, "Holds", "EXTENDS GoData\nHolds == TRUE\n", "INVARIANT Holds")))
 	if !strings.Contains(fmt.Sprint(got.State), "trace |-> 25") {
 		t.Errorf("want the trace at 25, got %v", got.State)
 	}

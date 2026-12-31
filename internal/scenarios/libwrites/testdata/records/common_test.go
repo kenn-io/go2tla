@@ -81,7 +81,7 @@ func TestCommonCallsThatWriteBytes(t *testing.T) {
 				t.Fatal("Go did not change the bytes")
 			}
 			for _, follow := range modes {
-				if err := scenario(follow, written, run, sameIn).Check(t.Context(), ""); err == nil {
+				if err := scenario(follow, written, run, sameIn).Check(t.Context()); err == nil {
 					t.Fatalf("following %v: the check proved what Go does not do", follow)
 				}
 			}

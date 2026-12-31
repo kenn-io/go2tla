@@ -14,11 +14,11 @@ func counted(b *box) bool {
 // An *os.File and a slog.Value are read as values of another package, and
 // the code around them is read.
 func TestASealedValueIsHeldWhole(t *testing.T) {
-	scenariotest.Pair(fresh, (*box).write, "Counted", counted).Verify(t, "")
-	scenariotest.Pair(fresh, (*box).writeRelocked, "Counted", counted).ExpectViolation(t, "", "Counted")
+	scenariotest.Pair(fresh, (*box).write, "Counted", counted).Verify(t)
+	scenariotest.Pair(fresh, (*box).writeRelocked, "Counted", counted).ExpectViolation(t, "Counted")
 	// The file's WriteString follows the policy, so it may fail.
 	isOK := func(b *box) bool { return !b.done || b.ok }
-	scenariotest.Pair(fresh, (*box).write, "OK", isOK).ExpectViolation(t, "", "OK")
+	scenariotest.Pair(fresh, (*box).write, "OK", isOK).ExpectViolation(t, "OK")
 }
 
 // The address of a value of another package that no other package can
@@ -26,13 +26,13 @@ func TestASealedValueIsHeldWhole(t *testing.T) {
 // package is given and passes on to a writer. The write follows the policy,
 // so it may fail, and the code around it is read.
 func TestTheAddressOfASealedValueIsAHandle(t *testing.T) {
-	scenariotest.Pair(fresh, (*box).encode, "Counted", counted).Verify(t, "")
-	scenariotest.Pair(fresh, (*box).encodeRelocked, "Counted", counted).ExpectViolation(t, "", "Counted")
+	scenariotest.Pair(fresh, (*box).encode, "Counted", counted).Verify(t)
+	scenariotest.Pair(fresh, (*box).encodeRelocked, "Counted", counted).ExpectViolation(t, "Counted")
 	isOK := func(b *box) bool { return !b.done || b.ok }
-	scenariotest.Pair(fresh, (*box).encode, "OK", isOK).ExpectViolation(t, "", "OK")
+	scenariotest.Pair(fresh, (*box).encode, "OK", isOK).ExpectViolation(t, "OK")
 	// Reaching the field of a nil pointer stops the program, as in Go.
 	for _, run := range []func(*box){(*box).encodeNil, (*box).encodeNilKept} {
-		scenariotest.Panic(t, scenariotest.Pair(fresh, run, "Any", always), "", "nil pointer dereference")
+		scenariotest.Panic(t, scenariotest.Pair(fresh, run, "Any", always), "nil pointer dereference")
 	}
 }
 
@@ -41,9 +41,9 @@ func TestTheAddressOfASealedValueIsAHandle(t *testing.T) {
 // by address: it may keep the zero value or not.
 func TestADecoderFillsAValueHeldWhole(t *testing.T) {
 	zero := func(b *box) bool { return !b.done || b.ok }
-	scenariotest.Pair(fresh, (*box).parse, "Zero", zero).ExpectViolation(t, "", "Zero")
+	scenariotest.Pair(fresh, (*box).parse, "Zero", zero).ExpectViolation(t, "Zero")
 	notZero := func(b *box) bool { return !b.done || !b.ok }
-	scenariotest.Pair(fresh, (*box).parse, "NotZero", notZero).ExpectViolation(t, "", "NotZero")
+	scenariotest.Pair(fresh, (*box).parse, "NotZero", notZero).ExpectViolation(t, "NotZero")
 }
 
 // A value of another package that holds a lock is not held whole, and neither is one of the module Go cannot compare, which

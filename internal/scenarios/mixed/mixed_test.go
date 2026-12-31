@@ -1,7 +1,7 @@
 // Package mixed holds programs whose paths leave values of different kinds in
 // one place of the model, which the checker must never order (see boxes.go in
 // internal/extract). The generated programs of TestPlacesThatHoldEveryKind, in
-// the root package, cover the kinds and the places. These are the ones people
+// internal/engine, cover the kinds and the places. These are the ones people
 // met.
 package mixed
 
@@ -141,9 +141,9 @@ func TestAFieldNamedAsThePartsOfAnInterface(t *testing.T) {
 func held[T any](t *testing.T, setup func() T, run func(T), rule, broken func(T) bool) {
 	t.Helper()
 	check := go2tla.Scenario[T]{Setup: setup, Actors: map[string]func(T){"a": run}, Rules: map[string]func(T) bool{"Holds": rule}}
-	check.Verify(t, "")
+	check.Verify(t)
 	check.Rules = map[string]func(T) bool{"Broken": broken}
-	check.ExpectViolation(t, "", "Broken")
+	check.ExpectViolation(t, "Broken")
 }
 
 type page struct {
@@ -211,7 +211,7 @@ func TestAnUnknownNumberBesideAKnownOne(t *testing.T) {
 		Actors: map[string]func(*token){"a": func(k *token) { k.stamp("x") }},
 		Rules:  map[string]func(*token) bool{"Any": func(*token) bool { return true }},
 	}
-	scenariotest.UnfinishedBecause(t, check, "", "reads time.Time.Unix at", "which the check does not know: give time.Now a stub")
+	scenariotest.UnfinishedBecause(t, check, "reads time.Time.Unix at", "which the check does not know: give time.Now a stub")
 }
 
 // lists makes a list of a number or of a text at one place of a generic
@@ -504,7 +504,7 @@ func TestARuleOverATypeThatPrintsAsAnother(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			held(t, newKeeps, runs[0], anyHolder, noHolder)
 			check := go2tla.Scenario[*keeps]{Setup: newKeeps, Actors: map[string]func(*keeps){"a": runs[1]}, Rules: map[string]func(*keeps) bool{"Any": anyHolder}}
-			err := check.Check(t.Context(), "")
+			err := check.Check(t.Context())
 			if err == nil || !strings.Contains(err.Error(), "go2tla.All[*holder[ID]]() cannot tell the objects of this type from those of another the scenario makes") {
 				t.Errorf("want the rule refused, got: %v", err)
 			}
@@ -578,9 +578,9 @@ func TestARuleFindsATypeWrittenInTwoWays(t *testing.T) {
 			check := go2tla.Scenario[*boxes]{Setup: newBoxes, Actors: map[string]func(*boxes){"a": run}}
 			for _, spelled := range []string{"Box[struct{X byte}]", "Box[struct{X uint8}]"} {
 				contract := scenariotest.Contract(t, "Boxes", "EXTENDS GoData, FiniteSets\nThree == GoDone(\"a\") => Cardinality(GoObjects(\""+spelled+"\")) = 3\n", "INVARIANT Three")
-				check.Verify(t, contract)
+				scenariotest.WithContract(check, contract).Verify(t)
 				broken := scenariotest.Contract(t, "Boxes", "EXTENDS GoData, FiniteSets\nTwo == GoDone(\"a\") => Cardinality(GoObjects(\""+spelled+"\")) = 2\n", "INVARIANT Two")
-				check.ExpectViolation(t, broken, "Two")
+				scenariotest.WithContract(check, broken).ExpectViolation(t, "Two")
 			}
 		})
 	}

@@ -55,15 +55,15 @@ func TestARuleListsOnlyWhatALibraryGave(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			goGivesNone(t, run)
-			check(run, "Listed", listed).ExpectViolation(t, "", "Listed")
-			check(run, "Unlisted", unlisted).Verify(t, "")
+			check(run, "Listed", listed).ExpectViolation(t, "Listed")
+			check(run, "Unlisted", unlisted).Verify(t)
 			if name != "none" {
-				check(run, "None", given).ExpectViolation(t, "", "None")
+				check(run, "None", given).ExpectViolation(t, "None")
 			}
 		})
 	}
 	// A node the code makes itself is listed.
-	check((*box).ownNode, "Listed", listed).Verify(t, "")
+	check((*box).ownNode, "Listed", listed).Verify(t)
 }
 
 // Where a call gives nil, the heap holds only the objects of the code, whatever
@@ -96,9 +96,9 @@ func TestACallThatGivesNilLeavesNothingInTheHeap(t *testing.T) {
 					"Objects == Cardinality(DOMAIN goHeap \\ {\"goClock\"})\n"+name+" == Box.done => "+body+"\n", "INVARIANT "+name)
 			}
 			s := scenariotest.Actor(fresh, form.run)
-			s.Verify(t, rule("Nothing", "(Box.none <=> Objects = "+own+")"))
-			s.ExpectViolation(t, rule("Never", "(Objects = "+own+")"), "Never")
-			s.ExpectViolation(t, rule("Always", "(Objects # "+own+")"), "Always")
+			scenariotest.WithContract(s, rule("Nothing", "(Box.none <=> Objects = "+own+")")).Verify(t)
+			scenariotest.WithContract(s, rule("Never", "(Objects = "+own+")")).ExpectViolation(t, "Never")
+			scenariotest.WithContract(s, rule("Always", "(Objects # "+own+")")).ExpectViolation(t, "Always")
 		})
 	}
 }
@@ -112,9 +112,9 @@ func TestASliceACallDidNotGiveIsANilSlice(t *testing.T) {
 	if !b.done || b.size != 0 {
 		t.Fatalf("Go gives %d, done %v", b.size, b.done)
 	}
-	check((*box).both, "Sized", func(b *box) bool { return b.size == 0 || b.size == 1 || b.size == 2 }).Verify(t, "")
-	check((*box).both, "Empty", func(b *box) bool { return b.size == 0 }).ExpectViolation(t, "", "Empty")
-	check((*box).both, "NotBoth", func(b *box) bool { return b.size != 2 }).ExpectViolation(t, "", "NotBoth")
+	check((*box).both, "Sized", func(b *box) bool { return b.size == 0 || b.size == 1 || b.size == 2 }).Verify(t)
+	check((*box).both, "Empty", func(b *box) bool { return b.size == 0 }).ExpectViolation(t, "Empty")
+	check((*box).both, "NotBoth", func(b *box) bool { return b.size != 2 }).ExpectViolation(t, "NotBoth")
 }
 
 // A helper that takes an any chooses whether a map is given only for the
@@ -123,9 +123,9 @@ func TestASliceACallDidNotGiveIsANilSlice(t *testing.T) {
 // the 1,000 one step may be in, and the check would end.
 func TestAHelperChoosesForTheTypeItHolds(t *testing.T) {
 	zero := func(b *box) bool { return b.size == 0 }
-	check((*box).nodeOfTen, "Sized", func(b *box) bool { return b.size == 0 || b.size == -1 }).Verify(t, "")
-	check((*box).nodeOfTen, "Zero", zero).ExpectViolation(t, "", "Zero")
+	check((*box).nodeOfTen, "Sized", func(b *box) bool { return b.size == 0 || b.size == -1 }).Verify(t)
+	check((*box).nodeOfTen, "Zero", zero).ExpectViolation(t, "Zero")
 	// The map the any holds stays nil or takes one entry.
-	check((*box).mapOfTen, "Sized", func(b *box) bool { return b.size == 0 || b.size == 1 }).Verify(t, "")
-	check((*box).mapOfTen, "Zero", zero).ExpectViolation(t, "", "Zero")
+	check((*box).mapOfTen, "Sized", func(b *box) bool { return b.size == 0 || b.size == 1 }).Verify(t)
+	check((*box).mapOfTen, "Zero", zero).ExpectViolation(t, "Zero")
 }

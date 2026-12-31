@@ -21,25 +21,25 @@ func sawThree(c *crew) bool { return !go2tla.Done("a") || c.seen == 3 }
 // Add before each go statement, a deferred Done in the goroutine, and Wait.
 // Wait sees every job added. Without it, the jobs may not be added yet.
 func TestALoopWaitsForEveryGoroutine(t *testing.T) {
-	one(fresh, actors{"a": (*crew).loop}, "Six", sawSix).Verify(t, "")
-	one(fresh, actors{"a": (*crew).loopWithoutWaiting}, "Six", sawSix).ExpectViolation(t, "", "Six")
+	one(fresh, actors{"a": (*crew).loop}, "Six", sawSix).Verify(t)
+	one(fresh, actors{"a": (*crew).loopWithoutWaiting}, "Six", sawSix).ExpectViolation(t, "Six")
 }
 
 // The same with the WaitGroup passed to each worker by pointer, one made
 // by &sync.WaitGroup{}, and with WaitGroup.Go.
 func TestAWaitGroupByPointerAndByGo(t *testing.T) {
-	one(fresh, actors{"a": (*crew).withPointer}, "Six", sawSix).Verify(t, "")
-	one(fresh, actors{"a": (*crew).withPointer}, "Three", sawThree).ExpectViolation(t, "", "Three")
-	one(fresh, actors{"a": (*crew).madeGroup}, "Six", sawSix).Verify(t, "")
-	one(fresh, actors{"a": (*crew).madeGroup}, "Three", sawThree).ExpectViolation(t, "", "Three")
-	one(fresh, actors{"a": (*crew).viaGo}, "Six", sawSix).Verify(t, "")
-	one(fresh, actors{"a": (*crew).viaGo}, "Three", sawThree).ExpectViolation(t, "", "Three")
+	one(fresh, actors{"a": (*crew).withPointer}, "Six", sawSix).Verify(t)
+	one(fresh, actors{"a": (*crew).withPointer}, "Three", sawThree).ExpectViolation(t, "Three")
+	one(fresh, actors{"a": (*crew).madeGroup}, "Six", sawSix).Verify(t)
+	one(fresh, actors{"a": (*crew).madeGroup}, "Three", sawThree).ExpectViolation(t, "Three")
+	one(fresh, actors{"a": (*crew).viaGo}, "Six", sawSix).Verify(t)
+	one(fresh, actors{"a": (*crew).viaGo}, "Three", sawThree).ExpectViolation(t, "Three")
 }
 
 // A WaitGroup held in a struct waits for the workers that count it down.
 func TestWaitWaitsForEveryWorker(t *testing.T) {
-	one(fresh, actors{"a": (*crew).run}, "Three", sawThree).Verify(t, "")
-	one(fresh, actors{"a": (*crew).runWithoutWaiting}, "Three", sawThree).ExpectViolation(t, "", "Three")
+	one(fresh, actors{"a": (*crew).run}, "Three", sawThree).Verify(t)
+	one(fresh, actors{"a": (*crew).runWithoutWaiting}, "Three", sawThree).ExpectViolation(t, "Three")
 }
 
 // A count Setup added is brought down by the callers, and a caller that
@@ -47,23 +47,23 @@ func TestWaitWaitsForEveryWorker(t *testing.T) {
 func TestSetupAdds(t *testing.T) {
 	two := func(c *crew) bool { return !go2tla.Done("c") || c.seen == 2 }
 	a := actors{"a": (*crew).work, "b": (*crew).work, "c": (*crew).waitAll}
-	one(expecting, a, "Two", two).Verify(t, "")
-	one(expecting, a, "One", func(c *crew) bool { return !go2tla.Done("c") || c.seen == 1 }).ExpectViolation(t, "", "One")
+	one(expecting, a, "Two", two).Verify(t)
+	one(expecting, a, "One", func(c *crew) bool { return !go2tla.Done("c") || c.seen == 1 }).ExpectViolation(t, "One")
 }
 
 // A count below zero and a nil *sync.WaitGroup stop the program, as in
 // Go, and a Wait in Setup that nothing can end ends the check.
 func TestWhatStops(t *testing.T) {
 	any := func(c *crew) bool { return true }
-	stopped := scenariotest.Panic(t, one(fresh, actors{"a": (*crew).doneTooOften}, "Any", any), "")
+	stopped := scenariotest.Panic(t, one(fresh, actors{"a": (*crew).doneTooOften}, "Any", any))
 	if want := "sync: negative WaitGroup counter"; !strings.Contains(stopped.Error(), want) {
 		t.Errorf("want %q, got: %v", want, stopped)
 	}
-	stopped = scenariotest.Panic(t, one(fresh, actors{"a": (*crew).nilGroup}, "Any", any), "")
+	stopped = scenariotest.Panic(t, one(fresh, actors{"a": (*crew).nilGroup}, "Any", any))
 	if want := "nil pointer dereference"; !strings.Contains(stopped.Error(), want) {
 		t.Errorf("want %q, got: %v", want, stopped)
 	}
-	scenariotest.UnfinishedBecause(t, one(waitsInSetup, actors{"a": (*crew).work}, "Any", any), "",
+	scenariotest.UnfinishedBecause(t, one(waitsInSetup, actors{"a": (*crew).work}, "Any", any),
 		"Setup runs alone, and it would wait here for good")
 }
 

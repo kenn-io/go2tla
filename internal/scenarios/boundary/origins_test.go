@@ -50,7 +50,7 @@ var (
 func refusesMixing[T any](t *testing.T, s go2tla.Scenario[T], approximate string) {
 	t.Helper()
 	s.FollowLibrarySource = true
-	err := s.Check(t.Context(), "")
+	err := s.Check(t.Context())
 	want := "cannot combine a followed value with a sampled or approximate value: " + approximate +
 		" is approximate, and the check follows library.Two at "
 	if err == nil || !strings.Contains(err.Error(), want) {
@@ -198,9 +198,9 @@ func TestBoundCandidates(t *testing.T) {
 				"library.Other":       func() int { return 2 },
 				"library.Reader.Read": func(library.Reader) int { return 1 },
 			}
-			s.Verify(t, "")
+			s.Verify(t)
 			s.Rules["Bound"] = opposite
-			s.ExpectViolation(t, "", "Bound")
+			s.ExpectViolation(t, "Bound")
 		})
 	}
 }
@@ -216,7 +216,7 @@ func zero(c *counter) bool { return c.n.Load() == 0 }
 
 func TestRuleReadsAtomic(t *testing.T) {
 	s := scenariotest.One(newCounter, (*counter).follow, "Zero", zero)
-	s.Verify(t, "")
+	s.Verify(t)
 	refusesMixing(t, s, "c.n.Load")
 }
 
@@ -239,11 +239,11 @@ func TestUnrelatedSample(t *testing.T) {
 	}
 	s := scenariotest.One(newPair, (*pair).follow, "Followed", isTwo)
 	s.FollowLibrarySource = true
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Actors["b"] = (*pair).sample
 	refusesMixing(t, s, "library.Other")
 	s.Stubs = map[string]any{"library.Other": func() int { return 2 }}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules["Followed"] = func(p *pair) bool { return p.followed != 2 }
-	s.ExpectViolation(t, "", "Followed")
+	s.ExpectViolation(t, "Followed")
 }

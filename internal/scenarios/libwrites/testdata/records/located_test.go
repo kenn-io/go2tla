@@ -70,7 +70,7 @@ func TestAWriteOfWhatHoldsWhatTheCodeReads(t *testing.T) {
 				t.Fatal("Go did not change the value")
 			}
 			for _, follow := range modes {
-				err := scenario(follow, stocked, test.writes, sameOn).Check(t.Context(), "")
+				err := scenario(follow, stocked, test.writes, sameOn).Check(t.Context())
 				refused(t, err)
 			}
 			reads(t, stocked, test.reads, sameOn, changedOn)
@@ -91,10 +91,10 @@ func TestACurveThatWrites(t *testing.T) {
 		t.Fatal("Go did not change the key")
 	}
 	for _, follow := range modes {
-		refused(t, scenario(follow, setup, run, sameOn).Check(t.Context(), ""))
+		refused(t, scenario(follow, setup, run, sameOn).Check(t.Context()))
 	}
 	verify := func(s *shelf) {
 		s.same = !ecdsa.Verify(s.key, nil, big.NewInt(1), big.NewInt(1)) || s.tally.Tallied == 0
 	}
-	scenario(false, stocked, verify, sameOn).Verify(t, "")
+	scenario(false, stocked, verify, sameOn).Verify(t)
 }

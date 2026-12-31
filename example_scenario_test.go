@@ -52,10 +52,10 @@ func twoWithdrawals(withdraw func(*account)) Scenario[*account] {
 func ExampleScenario() {
 	ctx := context.Background()
 
-	err := twoWithdrawals(func(a *account) { a.withdraw(80) }).Check(ctx, "")
+	err := twoWithdrawals(func(a *account) { a.withdraw(80) }).Check(ctx)
 	fmt.Println("one lock:", err)
 
-	err = twoWithdrawals(func(a *account) { a.withdrawInTwoSteps(80) }).Check(ctx, "")
+	err = twoWithdrawals(func(a *account) { a.withdrawInTwoSteps(80) }).Check(ctx)
 	if broken, ok := errors.AsType[*Violation](err); ok {
 		fmt.Println("two locks:", broken.Name, "is broken")
 	}

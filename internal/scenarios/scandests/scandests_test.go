@@ -132,8 +132,8 @@ func check(t *testing.T, run func(*store), name string, rule func(*store) bool) 
 	of := func(setup func() *store) go2tla.Scenario[*store] {
 		return scenariotest.One(setup, run, name, rule)
 	}
-	of(fresh).Verify(t, "")
-	of(blank).ExpectViolation(t, "", name)
+	of(fresh).Verify(t)
+	of(blank).ExpectViolation(t, name)
 }
 
 // A scan given the address of a field reached through a pointer to a

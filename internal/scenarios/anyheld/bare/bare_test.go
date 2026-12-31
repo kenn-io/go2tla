@@ -29,7 +29,7 @@ func TestAPackageWithNoWritingTypeIsJudgedByWhatItsInterfacesHold(t *testing.T) 
 				t.Fatalf("Go runs the method %d times", s.n)
 			}
 			const want = "holds a value of type far.Counting. fmt.Sprint may run far.Counting.String"
-			scenariotest.UnfinishedBecause(t, scenariotest.One(writing, run, "Never", never), "", want)
+			scenariotest.UnfinishedBecause(t, scenariotest.One(writing, run, "Never", never), want)
 			scenariotest.Verify(t, reading, run, "Never", never)
 			scenariotest.Breaks(t, reading, run, "Once", once)
 		})

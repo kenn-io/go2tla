@@ -297,11 +297,12 @@ func operands(mode string) (a, b *Node, h *Holder, l []*Node) {
 
 // guard ends the program where a generated function runs away with the memory
 // or the time of the machine. It must not stop the world, which waits for a
-// function that spins.
+// function that spins. The functions take 23 to 44 seconds on GitHub's
+// runners, and once took a minute.
 func guard() {
 	const limit = 512 << 20
 	sample := []metrics.Sample{{Name: "/memory/classes/total:bytes"}}
-	for start := time.Now(); time.Since(start) < time.Minute; time.Sleep(20 * time.Millisecond) {
+	for start := time.Now(); time.Since(start) < 3*time.Minute; time.Sleep(20 * time.Millisecond) {
 		if metrics.Read(sample); sample[0].Value.Uint64() > limit {
 			fmt.Fprintln(os.Stderr, "the functions take too much memory, in", running.Load())
 			os.Exit(3)

@@ -35,14 +35,13 @@
 //			Rules: map[string]func(*account) bool{
 //				"NeverOverdrawn": func(a *account) bool { return a.balance >= 0 },
 //			},
-//		}.Verify(t, "")
+//		}.Verify(t)
 //	}
 //
-// When your rules are in Go, pass "" as the contract. The check reads your
-// functions' source and never runs them, so a function literal cannot read a
-// variable from the enclosing test. Inside a Go rule, [All] inspects every
-// object of a struct type created so far, and [Done] reports whether a named
-// caller has returned.
+// The check reads your functions' source and never runs them, so a function
+// literal cannot read a variable from the enclosing test. Inside a Go rule,
+// [All] inspects every object of a struct type created so far, and [Done]
+// reports whether a named caller has returned.
 //
 // # Prove the check works
 //
@@ -65,7 +64,7 @@
 //		}
 //	}
 //
-//	// In a control test, call ExpectViolation(t, "", "NeverOverdrawn") with
+//	// In a control test, call ExpectViolation(t, "NeverOverdrawn") with
 //	// withdrawInTwoSteps in Actors.
 //
 // # Read the result
@@ -114,9 +113,7 @@
 // [Model] with a TLA+ contract, along with [Check], [Verify],
 // [ExpectViolation], [Generate], [GenerateSync], [ErrorGuard], and [Conform]
 // (which checks a model against real runs). Use [SourceScenario] to name
-// scenario functions in files the test binary does not build. The inspection
-// API ([Inspect], [InspectFile], [InspectModel], [LoadTypes], [Selector], and
-// [SyncHazards]) exists for tooling such as cmd/go2tla.
+// scenario functions in files the test binary does not build.
 //
 // # Further reading
 //

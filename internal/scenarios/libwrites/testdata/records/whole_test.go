@@ -65,7 +65,7 @@ func notProved(t *testing.T, run func(*box), rule func(*box) bool) {
 		t.Fatal("Go did not change the value")
 	}
 	for _, follow := range modes {
-		if err := scenario(follow, setup, run, rule).Check(t.Context(), ""); err == nil {
+		if err := scenario(follow, setup, run, rule).Check(t.Context()); err == nil {
 			t.Fatalf("following %v: the check proved what Go does not do", follow)
 		}
 	}
@@ -108,7 +108,7 @@ func TestAHelperThatCallsAMethodThatWrites(t *testing.T) {
 	}
 	for _, follow := range modes {
 		for _, rule := range []func(*failures) bool{sameText, changedText} {
-			if err := scenario(follow, failing, run, rule).Check(t.Context(), ""); err == nil {
+			if err := scenario(follow, failing, run, rule).Check(t.Context()); err == nil {
 				t.Fatalf("following %v: the check went past a method that writes", follow)
 			}
 		}

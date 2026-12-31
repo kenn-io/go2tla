@@ -89,7 +89,7 @@ var rules = map[string]func(*cluster) bool{"NoSplitBrain": noSplitBrain, "Someon
 // Three candidates campaign through one store at once. The checker tries
 // every order of their steps.
 func TestNoSplitBrain(t *testing.T) {
-	go2tla.Scenario[*cluster]{Setup: newCluster, Actors: candidates, Rules: rules}.Verify(t, "")
+	go2tla.Scenario[*cluster]{Setup: newCluster, Actors: candidates, Rules: rules}.Verify(t)
 }
 
 // blindStore sets whatever it is asked to, without comparing: a store
@@ -119,7 +119,7 @@ func newBlindCluster() *cluster {
 // Control: with a store that sets blindly, two candidates that both saw
 // nobody leading both lead.
 func TestABlindStoreSplitsTheBrain(t *testing.T) {
-	go2tla.Scenario[*cluster]{Setup: newBlindCluster, Actors: candidates, Rules: rules}.ExpectViolation(t, "", "NoSplitBrain")
+	go2tla.Scenario[*cluster]{Setup: newBlindCluster, Actors: candidates, Rules: rules}.ExpectViolation(t, "NoSplitBrain")
 }
 
 // curtStore turns a candidate away with a reason that does not name the
@@ -152,7 +152,7 @@ func newCurtCluster() *cluster {
 // Control: a candidate that loses the compare-and-set holds the reason the
 // store gave, so a store whose reason does not name the place fails.
 func TestACurtStoreHidesTheReason(t *testing.T) {
-	go2tla.Scenario[*cluster]{Setup: newCurtCluster, Actors: candidates, Rules: rules}.ExpectViolation(t, "", "LoserKnowsWhy")
+	go2tla.Scenario[*cluster]{Setup: newCurtCluster, Actors: candidates, Rules: rules}.ExpectViolation(t, "LoserKnowsWhy")
 }
 
 // stuckStore never takes a write: a store that is read-only.
@@ -180,5 +180,5 @@ func newStuckCluster() *cluster {
 // Control: with a store that takes no write, every candidate campaigns
 // and none leads.
 func TestAStuckStoreElectsNobody(t *testing.T) {
-	go2tla.Scenario[*cluster]{Setup: newStuckCluster, Actors: candidates, Rules: rules}.ExpectViolation(t, "", "SomeoneLeads")
+	go2tla.Scenario[*cluster]{Setup: newStuckCluster, Actors: candidates, Rules: rules}.ExpectViolation(t, "SomeoneLeads")
 }

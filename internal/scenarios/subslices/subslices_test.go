@@ -50,7 +50,7 @@ func TestSliceBoundsOutOfRangeStopTheModel(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			want := scenariotest.GoPanic(t, fresh(), run)
-			scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, run, "Any", anything), "", want+" at subslices.go:")
+			scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, run, "Any", anything), want+" at subslices.go:")
 		})
 	}
 }
@@ -68,7 +68,7 @@ func TestASlicePastWhatAnAppendLeftEndsTheCheck(t *testing.T) {
 		"room found after": {(*box).retained, "kept[:at(2)] reaches past the elements of a slice that an append moved"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, test.run, "Any", anything), "", test.want)
+			scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, test.run, "Any", anything), test.want)
 		})
 	}
 }

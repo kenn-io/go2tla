@@ -79,8 +79,8 @@ func TestAFuncWrittenInTheCallIsRead(t *testing.T) {
 	if b.n != 2 {
 		t.Fatalf("Go gives %d", b.n)
 	}
-	check((*box).literal, two).Verify(t, "")
-	check((*box).literal, seven).ExpectViolation(t, "", "Rule")
+	check((*box).literal, two).Verify(t)
+	check((*box).literal, seven).ExpectViolation(t, "Rule")
 	b = fresh()
 	(*box).literalEdit(b)
 	if b.n != 7 {
@@ -103,8 +103,8 @@ func TestAReceiverThatRunsNothingIsRead(t *testing.T) {
 		if b.n != 2 {
 			t.Fatalf("%s: Go gives %d", name, b.n)
 		}
-		check(run, two).Verify(t, "")
-		check(run, seven).ExpectViolation(t, "", "Rule")
+		check(run, two).Verify(t)
+		check(run, seven).ExpectViolation(t, "Rule")
 	}
 }
 
@@ -119,8 +119,8 @@ func TestAnInterfaceThatRunsNothingIsRead(t *testing.T) {
 		if b.n != 2 {
 			t.Fatalf("%s: Go gives %d", name, b.n)
 		}
-		check(run, two).Verify(t, "")
-		check(run, seven).ExpectViolation(t, "", "Rule")
+		check(run, two).Verify(t)
+		check(run, seven).ExpectViolation(t, "Rule")
 	}
 }
 

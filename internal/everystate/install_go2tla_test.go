@@ -1,7 +1,7 @@
 package everystate
 
-// The functions of the check in install_go2tla_test.go at the top of the
-// module, which reads them by name. This package cannot import go2tla to hold
+// The functions of the check in internal/engine/install_go2tla_test.go,
+// which reads them by name. This package cannot import go2tla to hold
 // the check itself: go2tla imports it.
 
 import (

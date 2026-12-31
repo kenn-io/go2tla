@@ -24,12 +24,12 @@ func toldTaken(r *registry) bool {
 // error with its text. Two IDs both win.
 func TestAnOpaqueValueKeysAMap(t *testing.T) {
 	same := actors{"a": (*registry).claimOne, "b": (*registry).claimOneAgain}
-	check(same, "OneWins", oneWins).Verify(t, "")
-	check(same, "Told", toldTaken).Verify(t, "")
-	check(same, "BothWin", bothWin).ExpectViolation(t, "", "BothWin")
+	check(same, "OneWins", oneWins).Verify(t)
+	check(same, "Told", toldTaken).Verify(t)
+	check(same, "BothWin", bothWin).ExpectViolation(t, "BothWin")
 	apart := actors{"a": (*registry).claimOne, "b": (*registry).claimTwo}
-	check(apart, "BothWin", bothWin).Verify(t, "")
-	check(apart, "OneWins", oneWins).ExpectViolation(t, "", "OneWins")
+	check(apart, "BothWin", bothWin).Verify(t)
+	check(apart, "OneWins", oneWins).ExpectViolation(t, "OneWins")
 }
 
 func compared(r *registry) bool { return !go2tla.Done("a") || r.same && r.n == 417 }
@@ -43,8 +43,8 @@ func TestComparisonsAndBuiltins(t *testing.T) {
 	if !r.same || r.n != 417 {
 		t.Fatalf("Go gives %v and %d, and the fixture is written for true and 417", r.same, r.n)
 	}
-	check(actors{"a": (*registry).compare}, "Compared", compared).Verify(t, "")
-	check(actors{"a": (*registry).compare}, "Wrong", wrong).ExpectViolation(t, "", "Wrong")
+	check(actors{"a": (*registry).compare}, "Compared", compared).Verify(t)
+	check(actors{"a": (*registry).compare}, "Wrong", wrong).ExpectViolation(t, "Wrong")
 }
 
 // What is done inside a value held whole, and a package variable the
@@ -65,8 +65,8 @@ func readB(r *registry) bool { return !go2tla.Done("a") || r.text == "b" }
 // A struct of another package with a field the model reads is held field
 // by field, and that field is read.
 func TestAFieldOfAnotherPackagesStruct(t *testing.T) {
-	check(actors{"a": (*registry).field}, "A", readA).Verify(t, "")
-	check(actors{"a": (*registry).field}, "B", readB).ExpectViolation(t, "", "B")
+	check(actors{"a": (*registry).field}, "A", readA).Verify(t)
+	check(actors{"a": (*registry).field}, "B", readB).ExpectViolation(t, "B")
 }
 
 func sawTwice(r *registry) bool { return !go2tla.Done("a") || !go2tla.Done("b") || r.won == 2 }
@@ -74,8 +74,8 @@ func sawTwice(r *registry) bool { return !go2tla.Done("a") || !go2tla.Done("b") 
 // A struct of values held keys a map: one pair written two ways is one key,
 // and the second count sees the first. Two pairs are two keys.
 func TestAStructKeysAMap(t *testing.T) {
-	check(actors{"a": (*registry).countA, "b": (*registry).countAAgain}, "Twice", sawTwice).Verify(t, "")
-	check(actors{"a": (*registry).countA, "b": (*registry).countB}, "Twice", sawTwice).ExpectViolation(t, "", "Twice")
+	check(actors{"a": (*registry).countA, "b": (*registry).countAAgain}, "Twice", sawTwice).Verify(t)
+	check(actors{"a": (*registry).countA, "b": (*registry).countB}, "Twice", sawTwice).ExpectViolation(t, "Twice")
 }
 
 func aliased(r *registry) bool    { return !go2tla.Done("a") || r.same }
@@ -90,15 +90,15 @@ func TestStandardSentinels(t *testing.T) {
 	if !r.same {
 		t.Fatal("Go gives false, and the fixture is written for true")
 	}
-	check(actors{"a": (*registry).readEOF}, "Aliased", aliased).Verify(t, "")
-	check(actors{"a": (*registry).readEOF}, "NotAliased", notAliased).ExpectViolation(t, "", "NotAliased")
+	check(actors{"a": (*registry).readEOF}, "Aliased", aliased).Verify(t)
+	check(actors{"a": (*registry).readEOF}, "NotAliased", notAliased).ExpectViolation(t, "NotAliased")
 }
 
 // A pointer to a value of another package that the model does not look
 // into is held as an identity: a nil one is nil.
 func TestAPointerToAValueHeldWholeIsAnIdentity(t *testing.T) {
-	check(actors{"a": (*registry).pointToAddr}, "Same", func(r *registry) bool { return !go2tla.Done("a") || r.same }).Verify(t, "")
-	check(actors{"a": (*registry).pointToAddr}, "Other", func(r *registry) bool { return !go2tla.Done("a") || !r.same }).ExpectViolation(t, "", "Other")
+	check(actors{"a": (*registry).pointToAddr}, "Same", func(r *registry) bool { return !go2tla.Done("a") || r.same }).Verify(t)
+	check(actors{"a": (*registry).pointToAddr}, "Other", func(r *registry) bool { return !go2tla.Done("a") || !r.same }).ExpectViolation(t, "Other")
 }
 
 // Text outside ASCII, as a message with an accent, is read.
@@ -108,8 +108,8 @@ func TestTextOutsideASCII(t *testing.T) {
 	if r.text != "é 1" {
 		t.Fatalf("Go gives %q", r.text)
 	}
-	check(actors{"a": (*registry).accentedFormat}, "Accented", func(r *registry) bool { return !go2tla.Done("a") || r.text == "é 1" }).Verify(t, "")
-	check(actors{"a": (*registry).accentedFormat}, "Plain", func(r *registry) bool { return !go2tla.Done("a") || r.text == "e 1" }).ExpectViolation(t, "", "Plain")
+	check(actors{"a": (*registry).accentedFormat}, "Accented", func(r *registry) bool { return !go2tla.Done("a") || r.text == "é 1" }).Verify(t)
+	check(actors{"a": (*registry).accentedFormat}, "Plain", func(r *registry) bool { return !go2tla.Done("a") || r.text == "e 1" }).ExpectViolation(t, "Plain")
 }
 
 // A package variable declared with one result of a call of the package,

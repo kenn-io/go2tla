@@ -15,7 +15,7 @@ func TestAValueOfAContextALibraryGivesBackStops(t *testing.T) {
 	if n := count(near, (*state).contextGivenBack); n != 1 {
 		t.Fatalf("Go runs the method %d times", n)
 	}
-	scenariotest.UnfinishedBecause(t, scenariotest.One(near, (*state).contextGivenBack, "Never", never), "", unknownContext)
+	scenariotest.UnfinishedBecause(t, scenariotest.One(near, (*state).contextGivenBack, "Never", never), unknownContext)
 }
 
 func TestAValueAddedToAContextALibraryGivesBackIsFound(t *testing.T) {
@@ -47,8 +47,8 @@ func TestANumberOrATextOfARequestsContextStops(t *testing.T) {
 			if v := scenariotest.Run(t, fresh, tc.run); !v.done || tc.wrong(v) || !tc.true(v) {
 				t.Fatalf("Go read %d and %q", v.n, v.text)
 			}
-			scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, tc.run, "Wrong", tc.wrong), "", unknownContext)
-			scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, tc.run, "True", tc.true), "", unknownContext)
+			scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, tc.run, "Wrong", tc.wrong), unknownContext)
+			scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, tc.run, "True", tc.true), unknownContext)
 		})
 	}
 }

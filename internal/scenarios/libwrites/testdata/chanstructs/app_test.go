@@ -46,6 +46,6 @@ func TestAStructOfANumberIsRead(t *testing.T) {
 	if b.n != 1 {
 		t.Fatalf("Go gives %d", b.n)
 	}
-	check((*box).counted, one).Verify(t, "")
-	check((*box).counted, zero).ExpectViolation(t, "", "Rule")
+	check((*box).counted, one).Verify(t)
+	check((*box).counted, zero).ExpectViolation(t, "Rule")
 }

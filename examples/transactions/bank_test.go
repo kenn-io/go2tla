@@ -31,7 +31,7 @@ func TestTransfersLoseNoUpdate(t *testing.T) {
 	transfers(
 		func(k *bank) { k.transfer(1, 2, 10) },
 		func(k *bank) { k.transfer(2, 1, 30) },
-	).Verify(t, "")
+	).Verify(t)
 }
 
 // transferUnlocked reads the balances before it takes the locks, as a
@@ -56,7 +56,7 @@ func TestAReadWithoutTheLockLosesAnUpdate(t *testing.T) {
 	transfers(
 		func(k *bank) { k.transferUnlocked(1, 2, 10) },
 		func(k *bank) { k.transferUnlocked(2, 1, 30) },
-	).ExpectViolation(t, "", "NoLostUpdate")
+	).ExpectViolation(t, "NoLostUpdate")
 }
 
 // transferInArgumentOrder locks the row it takes from first, so two
@@ -76,5 +76,5 @@ func TestOppositeLockOrdersDeadlock(t *testing.T) {
 	transfers(
 		func(k *bank) { k.transferInArgumentOrder(1, 2, 10) },
 		func(k *bank) { k.transferInArgumentOrder(2, 1, 30) },
-	).ExpectViolation(t, "", "")
+	).ExpectViolation(t, "")
 }

@@ -1,0 +1,98 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
+	"go.kenn.io/go2tla/internal/telemetry"
+)
+
+// FlushTelemetry is go2tla.FlushTelemetry.
+func FlushTelemetry(ctx context.Context) error { return telemetry.Flush(ctx) }
+
+// TestContext is the context a test helper checks under: the test's, with
+// the test's name as the scenario's. When telemetry is on, the test flushes
+// it as it ends, before the process can exit.
+func TestContext(t testing.TB) context.Context {
+	if telemetry.Enabled() {
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			// The failure goes to stderr, not the test's log: a collector
+			// that is down is not the test's concern.
+			if err := telemetry.Flush(ctx); err != nil {
+				fmt.Fprintf(os.Stderr, "go2tla: telemetry was not exported: %v\n", err)
+			}
+		})
+	}
+	return telemetry.WithScenario(t.Context(), t.Name())
+}
+
+// traced is the trace of one check.
+type traced struct {
+	span, emit trace.Span
+	profile    *telemetry.Profile
+}
+
+// startCheck starts the span of one check of contract, and the profile of
+// its generation. The check is named by the test that runs it, or else by
+// its contract.
+func startCheck(ctx context.Context, contract string) (context.Context, *search) {
+	fallback := strings.TrimSuffix(filepath.Base(contract), ".tla")
+	if contract == "" {
+		fallback = "GoRules"
+	}
+	name := telemetry.Scenario(ctx, fallback)
+	ctx = telemetry.WithScenario(ctx, name)
+	ctx, span := telemetry.Start(ctx, "go2tla.check",
+		attribute.String("go2tla.scenario", name), attribute.String("go2tla.contract", contract))
+	return ctx, &search{contract: contract, traced: traced{span: span, profile: telemetry.StartProfile(name)}}
+}
+
+func (c *traced) emitting(ctx context.Context) {
+	_, c.emit = telemetry.Start(ctx, "go2tla.emit")
+}
+
+// generated records the emitted model's size and ends the profile of the generation.
+func (c *traced) generated(bytes int) {
+	if telemetry.Enabled() {
+		size := attribute.Int("go2tla.spec_bytes", bytes)
+		c.emit.SetAttributes(size)
+		c.span.SetAttributes(size)
+	}
+	c.emit.End()
+	c.emit = nil
+	c.profile.Stop()
+}
+
+// end ends the check's span with its outcome.
+func (c *traced) end(err error) {
+	if c.emit != nil {
+		c.emit.End()
+	}
+	c.profile.Stop()
+	outcome := "pass"
+	if v, ok := errors.AsType[*Violation](err); ok {
+		outcome = "violation"
+		c.span.SetAttributes(attribute.String("go2tla.violated", v.Name))
+	} else if _, ok := errors.AsType[*Unfinished](err); ok {
+		outcome = "unfinished"
+	} else if _, ok := errors.AsType[*Unreached](err); ok {
+		outcome = "unreached"
+	} else if err != nil {
+		outcome = "error"
+		c.span.SetStatus(codes.Error, err.Error())
+	}
+	c.span.SetAttributes(attribute.String("go2tla.outcome", outcome))
+	c.span.End()
+}

@@ -39,10 +39,10 @@ func TestACallTakesAnotherCallsResults(t *testing.T) {
 	if got := goLeaves((*fence).assigned); got.state != notHandedOff || !got.lost {
 		t.Fatalf("Go leaves %+v", got)
 	}
-	on((*fence).returned, nil, "Handed", handed).Verify(t, "")
-	on((*fence).assigned, nil, "Handed", handed).ExpectViolation(t, "", "Handed")
-	on((*fence).assigned, nil, "Lost", lost).Verify(t, "")
-	on((*fence).returned, nil, "Lost", lost).ExpectViolation(t, "", "Lost")
+	on((*fence).returned, nil, "Handed", handed).Verify(t)
+	on((*fence).assigned, nil, "Handed", handed).ExpectViolation(t, "Handed")
+	on((*fence).assigned, nil, "Lost", lost).Verify(t)
+	on((*fence).returned, nil, "Lost", lost).ExpectViolation(t, "Lost")
 }
 
 // The call that gives the results runs before the one that takes them, a
@@ -54,10 +54,10 @@ func TestTheResultsAreReadInOrder(t *testing.T) {
 	if a, b := goLeaves((*fence).subtracted), goLeaves((*fence).swapped); a.n != 5 || b.n != -5 {
 		t.Fatalf("Go leaves %d and %d", a.n, b.n)
 	}
-	on((*fence).inOrder, nil, "Ordered", ordered).Verify(t, "")
-	on((*fence).outOfOrder, nil, "Ordered", ordered).ExpectViolation(t, "", "Ordered")
-	on((*fence).subtracted, nil, "Five", five).Verify(t, "")
-	on((*fence).swapped, nil, "Five", five).ExpectViolation(t, "", "Five")
+	on((*fence).inOrder, nil, "Ordered", ordered).Verify(t)
+	on((*fence).outOfOrder, nil, "Ordered", ordered).ExpectViolation(t, "Ordered")
+	on((*fence).subtracted, nil, "Five", five).Verify(t)
+	on((*fence).swapped, nil, "Five", five).ExpectViolation(t, "Five")
 }
 
 // A result goes into its parameter's type as an argument does: a nil
@@ -66,8 +66,8 @@ func TestAResultIsPutInItsParametersInterface(t *testing.T) {
 	if a, b := goLeaves((*fence).typedNil), goLeaves((*fence).plainNil); !a.failed || b.failed {
 		t.Fatalf("Go leaves failed %v and %v", a.failed, b.failed)
 	}
-	on((*fence).typedNil, nil, "Failed", failed).Verify(t, "")
-	on((*fence).plainNil, nil, "Failed", failed).ExpectViolation(t, "", "Failed")
+	on((*fence).typedNil, nil, "Failed", failed).Verify(t)
+	on((*fence).plainNil, nil, "Failed", failed).ExpectViolation(t, "Failed")
 }
 
 // A function among the results is one the parameter that takes it can hold.
@@ -75,8 +75,8 @@ func TestAFunctionAmongTheResultsIsFollowed(t *testing.T) {
 	if a, b := goLeaves((*fence).doubled), goLeaves((*fence).tripled); a.n != 6 || b.n != 9 {
 		t.Fatalf("Go leaves %d and %d", a.n, b.n)
 	}
-	on((*fence).doubled, nil, "Six", six).Verify(t, "")
-	on((*fence).tripled, nil, "Six", six).ExpectViolation(t, "", "Six")
+	on((*fence).doubled, nil, "Six", six).Verify(t)
+	on((*fence).tripled, nil, "Six", six).ExpectViolation(t, "Six")
 }
 
 // swappedHandOff stands in for recoveryHandOff, and reads both of the
@@ -97,14 +97,14 @@ func TestAStubTakesAndGivesTheResults(t *testing.T) {
 		t.Fatalf("Go leaves %d", got.n)
 	}
 	outer := map[string]any{"recoveryHandOff": swappedHandOff}
-	on((*fence).returned, outer, "Lost", lost).Verify(t, "")
-	on((*fence).assigned, outer, "Lost", lost).ExpectViolation(t, "", "Lost")
+	on((*fence).returned, outer, "Lost", lost).Verify(t)
+	on((*fence).assigned, outer, "Lost", lost).ExpectViolation(t, "Lost")
 	fails := map[string]any{"hand": func(context.Context, *fence, work) (bool, error) { return false, errLost }}
 	hands := map[string]any{"hand": func(context.Context, *fence, work) (bool, error) { return true, nil }}
-	on((*fence).returned, fails, "Lost", lost).Verify(t, "")
-	on((*fence).returned, hands, "Lost", lost).ExpectViolation(t, "", "Lost")
-	on((*fence).repeated, map[string]any{"strings.Repeat": repeat}, "Four", four).Verify(t, "")
-	on((*fence).repeated, map[string]any{"strings.Repeat": func(s string, _ int) string { return s }}, "Four", four).ExpectViolation(t, "", "Four")
+	on((*fence).returned, fails, "Lost", lost).Verify(t)
+	on((*fence).returned, hands, "Lost", lost).ExpectViolation(t, "Lost")
+	on((*fence).repeated, map[string]any{"strings.Repeat": repeat}, "Four", four).Verify(t)
+	on((*fence).repeated, map[string]any{"strings.Repeat": func(s string, _ int) string { return s }}, "Four", four).ExpectViolation(t, "Four")
 }
 
 // A call of another package gives the results the check makes up for it:
@@ -114,9 +114,9 @@ func TestAnotherPackagesCallGivesTheResults(t *testing.T) {
 	if got := goLeaves((*fence).parsed); got.failed {
 		t.Fatal("Go leaves failed")
 	}
-	on((*fence).parsed, nil, "Parsed", parsed).ExpectViolation(t, "", "Parsed")
-	on((*fence).parsed, nil, "Failed", failed).ExpectViolation(t, "", "Failed")
-	on((*fence).parsed, map[string]any{"strconv.Atoi": func(string) (int, error) { return 7, nil }}, "Parsed", parsed).Verify(t, "")
+	on((*fence).parsed, nil, "Parsed", parsed).ExpectViolation(t, "Parsed")
+	on((*fence).parsed, nil, "Failed", failed).ExpectViolation(t, "Failed")
+	on((*fence).parsed, map[string]any{"strconv.Atoi": func(string) (int, error) { return 7, nil }}, "Parsed", parsed).Verify(t)
 }
 
 // repeat stands in for strings.Repeat for the counts the fixture gives it.

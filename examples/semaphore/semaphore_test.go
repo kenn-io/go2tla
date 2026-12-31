@@ -34,7 +34,7 @@ var rules = map[string]func(*pool) bool{"AtMostTwo": atMostTwo}
 // place. The checker tries every order of their steps, and every worker
 // gets its turn: a worker left waiting would be a deadlock.
 func TestAtMostTwoHolders(t *testing.T) {
-	go2tla.Scenario[*pool]{Setup: newPoolOfTwo, Actors: workers, Rules: rules}.Verify(t, "")
+	go2tla.Scenario[*pool]{Setup: newPoolOfTwo, Actors: workers, Rules: rules}.Verify(t)
 }
 
 // newPoolOffByOne makes the semaphore's channel one place too big.
@@ -42,5 +42,5 @@ func newPoolOffByOne() *pool { return &pool{sem: newSemaphore(3)} }
 
 // Control: with a channel of three places, a third worker gets in.
 func TestOffByOneLetsAThirdIn(t *testing.T) {
-	go2tla.Scenario[*pool]{Setup: newPoolOffByOne, Actors: workers, Rules: rules}.ExpectViolation(t, "", "AtMostTwo")
+	go2tla.Scenario[*pool]{Setup: newPoolOffByOne, Actors: workers, Rules: rules}.ExpectViolation(t, "AtMostTwo")
 }

@@ -42,7 +42,7 @@ func TestAPointerToAnElementIsItsPlace(t *testing.T) {
 // The address of an element past the end stops the program, and a pointer
 // that is stored is refused.
 func TestWhatAnElementPointerStopsOrRefuses(t *testing.T) {
-	scenariotest.PanicWithPrefix(t, scenariotest.One(freshTable, (*table).outside, "Any", anyTable), "",
+	scenariotest.PanicWithPrefix(t, scenariotest.One(freshTable, (*table).outside, "Any", anyTable),
 		"panic: runtime error: index out of range [5] with length 2")
 	for name, run := range map[string]func(*table){"stored": (*table).stored, "returned": (*table).returned, "moved": (*table).moved, "captured": (*table).captured, "started": (*table).started, "called": (*table).called} {
 		_, err := scenariotest.One(freshTable, run, "Any", anyTable).Generate("X")
@@ -69,10 +69,10 @@ func TestAnElementPointerInALiteralActor(t *testing.T) {
 		t.done = true
 	}
 	scenario := scenariotest.One(freshTable, actor, "Seven", tableSeven)
-	scenario.Verify(t, "")
+	scenario.Verify(t)
 	// Control: the actor does finish, with 7.
 	scenario.Rules = map[string]func(*table) bool{"Not": tableNot}
-	scenario.ExpectViolation(t, "", "Not")
+	scenario.ExpectViolation(t, "Not")
 }
 
 func traced(t *tracer) bool { return !t.done || t.ok && t.count == 34 }
@@ -124,7 +124,7 @@ func TestAStructHeldInPartIsNotPutInAnInterface(t *testing.T) {
 // a call outside the package gave, whose identity the check does not know.
 func TestAnUncomparableStructPanicsInAnInterfaceBeforeAnyField(t *testing.T) {
 	check := scenariotest.One(newTracer, (*tracer).boxedBags, "Traced", traced)
-	scenariotest.Panic(t, check, "", "panic: runtime error: comparing uncomparable type structs.bag")
+	scenariotest.Panic(t, check, "panic: runtime error: comparing uncomparable type structs.bag")
 }
 
 // errors.Is skips == for a target Go cannot compare, so such an error does
@@ -138,7 +138,7 @@ func TestUncomparableErrorsAndContextKeys(t *testing.T) {
 	scenariotest.Verify(t, newTracer, (*tracer).isList, "Traced", traced)
 	scenariotest.Breaks(t, newTracer, (*tracer).isList, "Matched", func(tr *tracer) bool { return !tr.done || !tr.ok })
 
-	scenariotest.Panic(t, scenariotest.One(newTracer, (*tracer).keyedList, "Traced", traced), "", "panic: key is not comparable")
+	scenariotest.Panic(t, scenariotest.One(newTracer, (*tracer).keyedList, "Traced", traced), "panic: key is not comparable")
 	// A deferred recover catches it, as in Go.
 	tr = newTracer()
 	tr.keyedListRecovered()

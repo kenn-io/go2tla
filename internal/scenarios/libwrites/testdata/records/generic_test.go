@@ -41,9 +41,9 @@ func TestALibraryThatMayWriteAGenericRecord(t *testing.T) {
 			if run(b); b.same {
 				t.Fatal("Go did not change the record")
 			}
-			refused(t, scenario(true, fresh, run, kept).Check(t.Context(), ""))
+			refused(t, scenario(true, fresh, run, kept).Check(t.Context()))
 			// Only a check that follows library source holds a generic record.
-			err := scenario(false, fresh, run, kept).Check(t.Context(), "")
+			err := scenario(false, fresh, run, kept).Check(t.Context())
 			if err == nil || !strings.Contains(err.Error(), "does not read generic types") {
 				t.Fatalf("want a refusal of the type, got %v", err)
 			}
@@ -77,7 +77,7 @@ func TestAPromotedMethodOfAGenericRecord(t *testing.T) {
 				t.Fatal("Go did not change the record")
 			}
 			for _, follow := range modes {
-				err := scenario(follow, setup, run, same).Check(t.Context(), "")
+				err := scenario(follow, setup, run, same).Check(t.Context())
 				if err == nil || !strings.Contains(err.Error(), "does not read generic types") {
 					t.Fatalf("want a refusal of the type, got %v", err)
 				}
@@ -98,7 +98,7 @@ func TestAGenericCallThatWritesThroughATypeParameter(t *testing.T) {
 				t.Fatal("Go did not change the row")
 			}
 			for _, follow := range modes {
-				refused(t, scenario(follow, setup, run, same).Check(t.Context(), ""))
+				refused(t, scenario(follow, setup, run, same).Check(t.Context()))
 			}
 		})
 	}

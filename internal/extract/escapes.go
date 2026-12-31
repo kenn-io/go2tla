@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 	"runtime"
+	"strings"
 
 	"go.kenn.io/go2tla/internal/process"
 )
@@ -31,6 +32,10 @@ import (
 // varSite is the name of a place that makes such objects, in an object's
 // identity. It is no type's name, so GoObjects does not take it.
 const varSite = "var"
+
+// severalVariables stands for the name of a variable where one place makes
+// objects for several.
+const severalVariables = "*"
 
 // waitGroupType reports sync.WaitGroup, and the types held as one.
 func waitGroupType(t types.Type) bool {
@@ -193,6 +198,14 @@ func (l *lowerer) heap(pos token.Pos, key string, t types.Type, again bool) {
 		return
 	}
 	l.ownObject(pos, key, value, t)
+	_, name, _ := strings.Cut(key, ".")
+	name, _, _ = strings.Cut(name, "#")
+	// Variables declared together, as a, b := 1, 2, are made at one place.
+	if s := l.site(pos, varSite); s.variable == "" {
+		s.variable = name
+	} else if s.variable != name {
+		s.variable = severalVariables
+	}
 }
 
 // ownObject makes an object of its own that starts as value, and puts it in

@@ -67,10 +67,10 @@ func TestTheTagForEachRowGives(t *testing.T) {
 	}
 	reads(tagged, (*ledger).eachTagged, "ThenEmpty", func(l *ledger) bool {
 		return !go2tla.Done("A") || l.untagged || l.tags == "T0"
-	}, nil).Verify(t, "")
+	}, nil).Verify(t)
 	reads(tagged, (*ledger).eachTagged, "ThenKept", func(l *ledger) bool {
 		return !go2tla.Done("A") || l.untagged || l.tags == "TT"
-	}, nil).ExpectViolation(t, "", "ThenKept")
+	}, nil).ExpectViolation(t, "ThenKept")
 }
 
 // What the function writes in the caller is shared as any write is: two
@@ -87,8 +87,8 @@ func TestAForEachRowFunctionWritesWhatTheCallerShares(t *testing.T) {
 			}},
 		}
 	}
-	refreshes((*board).refresh).Verify(t, "")
-	refreshes((*board).refreshByRow).ExpectViolation(t, "", "TwoPlans")
+	refreshes((*board).refresh).Verify(t)
+	refreshes((*board).refreshByRow).ExpectViolation(t, "TwoPlans")
 }
 
 // Rows that are nil stop the program where pgx defers their Close, and
@@ -96,7 +96,7 @@ func TestAForEachRowFunctionWritesWhatTheCallerShares(t *testing.T) {
 // TestForEachRowAgreesWithGo is the control, on rows that are not nil.
 func TestForEachRowOfNilRows(t *testing.T) {
 	scenariotest.GoPanic(t, twoRows(), (*ledger).eachNil)
-	scenariotest.PanicContaining(t, reads(twoRows, (*ledger).eachNil, "Any", anyLedger, nil), "",
+	scenariotest.PanicContaining(t, reads(twoRows, (*ledger).eachNil, "Any", anyLedger, nil),
 		"nil pointer dereference")
 	scenariotest.AsGo(t, twoRows, map[string]func(*ledger){"under a deferred recover": (*ledger).eachNilGuarded}, func(l *ledger) string {
 		return fmt.Sprintf(`Box["recovered"] = %s /\ Box["count"] = %d`, scenariotest.Bool(l.recovered), l.count)
@@ -108,14 +108,14 @@ func TestForEachRowOfNilRows(t *testing.T) {
 // does not follow: the check ends.
 func TestAPanicInAForEachRowFunction(t *testing.T) {
 	scenariotest.GoPanic(t, twoRows(), (*ledger).eachTorn)
-	scenariotest.PanicContaining(t, reads(twoRows, (*ledger).eachTorn, "Any", anyLedger, nil), "",
+	scenariotest.PanicContaining(t, reads(twoRows, (*ledger).eachTorn, "Any", anyLedger, nil),
 		"index out of range [0] with length 0")
 	l := twoRows()
 	l.eachTornGuarded()
 	if !l.recovered || l.trace != "NSC" {
 		t.Fatalf("Go recovers %v after the calls %s", l.recovered, l.trace)
 	}
-	scenariotest.UnfinishedBecause(t, reads(twoRows, (*ledger).eachTornGuarded, "Any", anyLedger, nil), "",
+	scenariotest.UnfinishedBecause(t, reads(twoRows, (*ledger).eachTornGuarded, "Any", anyLedger, nil),
 		"a panic here leaves pgx.ForEachRow, which closes its rows as it returns")
 }
 
@@ -145,5 +145,5 @@ func TestAForEachRowFunctionTheCheckDoesNotRun(t *testing.T) {
 			t.Errorf("want %q, got: %v", want, err)
 		}
 	}
-	reads(twoRows, (*ledger).eachElsewhere, "NoError", notFailed, map[string]any{"ledger.readElsewhere": refuses}).ExpectViolation(t, "", "NoError")
+	reads(twoRows, (*ledger).eachElsewhere, "NoError", notFailed, map[string]any{"ledger.readElsewhere": refuses}).ExpectViolation(t, "NoError")
 }

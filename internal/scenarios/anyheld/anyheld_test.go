@@ -55,7 +55,7 @@ func TestAValueThatWritesStopsTheCheckInEveryForm(t *testing.T) {
 				if n := count(value.setup, form.run); n != 1 {
 					t.Fatalf("Go runs the method %d times", n)
 				}
-				scenariotest.UnfinishedBecause(t, scenariotest.One(value.setup, form.run, "Never", never), "",
+				scenariotest.UnfinishedBecause(t, scenariotest.One(value.setup, form.run, "Never", never),
 					", "+form.given+value.want, "Pass a value whose methods only read, or call fmt.Sprint from a function of the package with fixed parameters and give that function a stub")
 			})
 		}
@@ -97,7 +97,7 @@ func TestATypeNoPackageScopeNamesIsJudged(t *testing.T) {
 		if n := count(reading, test.run); n != 1 {
 			t.Fatalf("Go runs the method %d times", n)
 		}
-		scenariotest.UnfinishedBecause(t, scenariotest.One(reading, test.run, "Never", never), "", test.want)
+		scenariotest.UnfinishedBecause(t, scenariotest.One(reading, test.run, "Never", never), test.want)
 	}
 }
 

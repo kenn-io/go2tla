@@ -63,7 +63,7 @@ func TestMapsCopy(t *testing.T) {
 	goGives(t, (*store).copyEmpty, false, -1)
 	scenariotest.Verify(t, fresh, (*store).copyInto, "OK", isOK)
 	scenariotest.Breaks(t, fresh, (*store).copyEmpty, "OK", isOK)
-	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*store).copyIntoNil, "Any", always), "",
+	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*store).copyIntoNil, "Any", always),
 		"panic: assignment to entry in nil map")
 }
 
@@ -107,9 +107,9 @@ func TestDeleteFunc(t *testing.T) {
 			t.Fatalf("Go gives ok %v", p.ok)
 		}
 		if test.ok {
-			pruning(test.run).Verify(t, "")
+			pruning(test.run).Verify(t)
 		} else {
-			pruning(test.run).ExpectViolation(t, "", "OK")
+			pruning(test.run).ExpectViolation(t, "OK")
 		}
 	}
 	scenariotest.Refused(t, pruning((*pruner).dropSpaces),
@@ -131,7 +131,7 @@ func TestMapsDeleteFuncTakesAnyOrder(t *testing.T) {
 // An entry created while maps.DeleteFunc ranges over the map, which Go may
 // visit or skip, ends the check.
 func TestMapsDeleteFuncThatGrowsTheMapEndsTheCheck(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, pruning((*pruner).grow), "",
+	scenariotest.UnfinishedBecause(t, pruning((*pruner).grow),
 		"an entry was created in the map while maps.DeleteFunc ranged over it")
 }
 
@@ -142,15 +142,15 @@ func TestDeleteRange(t *testing.T) {
 		if !p.ok {
 			t.Fatal(p)
 		}
-		pruning(run).Verify(t, "")
+		pruning(run).Verify(t)
 	}
 	p := newPruner()
 	p.deleteControl()
 	if p.ok {
 		t.Fatal(p)
 	}
-	pruning((*pruner).deleteControl).ExpectViolation(t, "", "OK")
-	failure := scenariotest.Panic(t, pruning((*pruner).deletePastLength), "")
+	pruning((*pruner).deleteControl).ExpectViolation(t, "OK")
+	failure := scenariotest.Panic(t, pruning((*pruner).deletePastLength))
 	if got := failure.State["fatal error"]; !strings.HasPrefix(got, "panic: runtime error: slice bounds out of range [:3:2] at ") {
 		t.Fatal(got)
 	}

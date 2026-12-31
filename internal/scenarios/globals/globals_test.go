@@ -164,7 +164,7 @@ func TestASealedMethodValueOfAStubbedMakerIsRefused(t *testing.T) {
 func TestAMethodValueFromAHeldObjectIsNotSealed(t *testing.T) {
 	for _, run := range []func(*held){(*held).either, (*held).eitherFirst} {
 		check := scenariotest.One(freshHeld, run, "Any", func(h *held) bool { return true })
-		scenariotest.Unfinished(t, check, "")
+		scenariotest.Unfinished(t, check)
 	}
 }
 
@@ -188,7 +188,7 @@ func replaceDouble(t *testing.T) {
 func TestAStubStandsInForASeam(t *testing.T) {
 	stubbed := scenariotest.One(fresh, (*box).loud, "Loud", func(b *box) bool { return !b.done || b.text == "LOUD" })
 	stubbed.Stubs = map[string]any{"strings.ToUpper": func(s string) string { return "LOUD" }}
-	stubbed.Verify(t, "")
+	stubbed.Verify(t)
 	scenariotest.Breaks(t, fresh, (*box).loud, "Loud", func(b *box) bool { return !b.done || b.text == "LOUD" })
 }
 
@@ -217,10 +217,10 @@ func TestATableOfObjectsIsRefused(t *testing.T) {
 func TestASeamOfATestFileRuns(t *testing.T) {
 	stubbed := scenariotest.One(fresh, (*box).next, "Four", four)
 	stubbed.Stubs = map[string]any{"addOne": func(n int) int { return testDouble(n) }}
-	stubbed.Verify(t, "")
+	stubbed.Verify(t)
 	stubbed = scenariotest.One(fresh, (*box).next, "Three", three)
 	stubbed.Stubs = map[string]any{"addOne": func(n int) int { return testDouble(n) }}
-	stubbed.ExpectViolation(t, "", "Three")
+	stubbed.ExpectViolation(t, "Three")
 }
 
 // A scenario whose Setup or actor replaces a seam is refused, so the check

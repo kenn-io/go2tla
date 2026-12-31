@@ -31,9 +31,9 @@ func TestARuleHeldInAPackageVariable(t *testing.T) {
 	check := func(actors map[string]func(*box)) go2tla.Scenario[*box] {
 		return go2tla.Scenario[*box]{Setup: fresh, Actors: actors, Rules: shared}
 	}
-	check(map[string]func(*box){"First": (*box).addOne, "Second": (*box).addTwo}).Verify(t, "")
-	check(map[string]func(*box){"First": (*box).addOne, "Second": (*box).addNegative}).ExpectViolation(t, "", "Positive")
-	check(map[string]func(*box){"First": (*box).addOne, "Second": (*box).addTwo, "Third": (*box).addThree}).ExpectViolation(t, "", "Counted")
+	check(map[string]func(*box){"First": (*box).addOne, "Second": (*box).addTwo}).Verify(t)
+	check(map[string]func(*box){"First": (*box).addOne, "Second": (*box).addNegative}).ExpectViolation(t, "Positive")
+	check(map[string]func(*box){"First": (*box).addOne, "Second": (*box).addTwo, "Third": (*box).addThree}).ExpectViolation(t, "Counted")
 }
 
 // held is a whole scenario as package variables hold it: Setup, the
@@ -59,8 +59,8 @@ func value() int { return 0 }
 // variable are read as those written in the test are. The stub's value
 // keeps the rule, and the function's own breaks it.
 func TestAScenarioHeldInAPackageVariable(t *testing.T) {
-	held.Verify(t, "")
+	held.Verify(t)
 	unstubbed := held
 	unstubbed.Stubs = nil
-	unstubbed.ExpectViolation(t, "", "Positive")
+	unstubbed.ExpectViolation(t, "Positive")
 }

@@ -14,10 +14,10 @@ func counted(b *box) bool { return !go2tla.Done("a") || !go2tla.Done("b") || b.n
 // and two that read before they lock lose one. A map in a package-level
 // struct with its lock is shared the same way.
 func TestAPackageVariableIsShared(t *testing.T) {
-	scenariotest.Pair(fresh, (*box).bump, "Counted", counted).Verify(t, "")
-	scenariotest.Pair(fresh, (*box).bumpRacy, "Counted", counted).ExpectViolation(t, "", "Counted")
-	scenariotest.Pair(fresh, (*box).admit, "Counted", counted).Verify(t, "")
-	scenariotest.Pair(fresh, (*box).admitRacy, "Counted", counted).ExpectViolation(t, "", "Counted")
+	scenariotest.Pair(fresh, (*box).bump, "Counted", counted).Verify(t)
+	scenariotest.Pair(fresh, (*box).bumpRacy, "Counted", counted).ExpectViolation(t, "Counted")
+	scenariotest.Pair(fresh, (*box).admit, "Counted", counted).Verify(t)
+	scenariotest.Pair(fresh, (*box).admitRacy, "Counted", counted).ExpectViolation(t, "Counted")
 }
 
 func firstSees(b *box) bool { return !b.seen }
@@ -26,8 +26,8 @@ func firstSees(b *box) bool { return !b.seen }
 // second caller sees what the first set.
 func TestItStartsAtItsDeclaredValue(t *testing.T) {
 	one := scenariotest.One(fresh, (*box).start, "First", firstSees)
-	one.Verify(t, "")
-	scenariotest.Pair(fresh, (*box).start, "First", firstSees).ExpectViolation(t, "", "First")
+	one.Verify(t)
+	scenariotest.Pair(fresh, (*box).start, "First", firstSees).ExpectViolation(t, "First")
 }
 
 // An assignment the scenario's own code makes, and what the package cannot
@@ -51,8 +51,8 @@ func TestAContractReadsIt(t *testing.T) {
 		return scenariotest.Contract(t, "Hits", "EXTENDS GoData, Integers\nHits == GoDone(\"a\") /\\ GoDone(\"b\") => goHeap[\"var &hits\"][\"v\"] = "+n+"\n", "INVARIANT Hits")
 	}
 	check := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"a": (*box).hit, "b": (*box).hit}}
-	check.Verify(t, hit("2"))
-	check.ExpectViolation(t, hit("1"), "Hits")
+	scenariotest.WithContract(check, hit("2")).Verify(t)
+	scenariotest.WithContract(check, hit("1")).ExpectViolation(t, "Hits")
 }
 
 func noted(b *box) bool    { return !go2tla.Done("a") || b.seen && b.n == 1 }

@@ -4,7 +4,7 @@
 
 ### `type Model`
 
-Declared in [`model.go`](../model.go).
+Declared in [`go2tla.go`](../go2tla.go).
 
 ```go
 type Model struct {
@@ -47,7 +47,7 @@ type Primitive struct {
 
 `Calls`, `Follow`, `Assigns`, `Conditions` and the four maps above are shared by every selected function, and matched by spelling. `s.mu.Lock` in two functions is one binding even when `s` is a different type in each. An empty key is an error.
 
-A key that starts with a function and a colon applies in that function alone: `"Server.open: s.mu.Lock"`. The function is named as `go2tla inspect` prints it, `Type.method` or a function name. In that function it is used in place of the plain key. Use it to give one spelling two meanings, as [`TestKeyLimitedToAFunctionTellsTwoLocksApart`](../callees_test.go) does for two types that each have a lock named `s.mu`.
+A key that starts with a function and a colon applies in that function alone: `"Server.open: s.mu.Lock"`. The function is named as `go2tla inspect` prints it, `Type.method` or a function name. In that function it is used in place of the plain key. Use it to give one spelling two meanings, as [`TestKeyLimitedToAFunctionTellsTwoLocksApart`](../internal/engine/callees_test.go) does for two types that each have a lock named `s.mu`.
 
 ### `Generate`, `Check`, `Verify` and `ExpectViolation`
 
@@ -68,7 +68,7 @@ An executable `EVERYSTATE_BIN` names that returns no verdict and cannot report i
 
 ### A search that is stopped
 
-`Check` stops a search once it has found more than `DefaultMaxStates` distinct states, which is 100,000, and returns an `*Unfinished`. After the initial states, the checker reads the limit between the states it expands, so one state's successors can carry the count past it: `worker.handle` in [`testdata/loops/loops.go`](../testdata/loops/loops.go), with `w.log` bound to an action `count' \in 1..20000` and `Init` setting `count` to 0, was stopped after more than 20,000 states under `MaxStates(10)`. `Verify` and `ExpectViolation` fail the test with its message. The error is not a `*Violation` and does not wrap `ErrNoChecker`, so the test is not skipped.
+`Check` stops a search once it has found more than `DefaultMaxStates` distinct states, which is 100,000, and returns an `*Unfinished`. After the initial states, the checker reads the limit between the states it expands, so one state's successors can carry the count past it: `worker.handle` in [`testdata/loops/loops.go`](../internal/engine/testdata/loops/loops.go), with `w.log` bound to an action `count' \in 1..20000` and `Init` setting `count` to 0, was stopped after more than 20,000 states under `MaxStates(10)`. `Verify` and `ExpectViolation` fail the test with its message. The error is not a `*Violation` and does not wrap `ErrNoChecker`, so the test is not skipped.
 
 ```go
 type Unfinished struct {
@@ -93,7 +93,7 @@ type LoopSite struct {
 
 The message sorts the loops into three lists: unbound, with no condition to bind, and bound. A bound loop is shown with its expression, because a loop bound to an expression that stays true also runs for ever. The generator reads the operands of `&&` and `||` one at a time once any of them is bound, and an operand with no binding may read either way. So `for q.next() && !stop` with only `q.next()` bound to `count < 3` is listed as bound to `q.next(): count < 3`. With `stop` bound to `count >= 3` as well, it is bound to `q.next(): count < 3, then stop: count >= 3`. Each read is its own step, and another actor can run between them, so the list is not one formula. The checker gives no trace for a stopped search, so the message cannot say which loop the search was in.
 
-This is the error for `pool.closeAll` in [`testdata/loops/loops.go`](../testdata/loops/loops.go) with `c.close` bound to an action that adds one to a counter. The contract's path is shortened here.
+This is the error for `pool.closeAll` in [`testdata/loops/loops.go`](../internal/engine/testdata/loops/loops.go) with `c.close` bound to an action that adds one to a counter. The contract's path is shortened here.
 
 ```text
 go2tla: the search of Counting.tla was stopped after 100001 distinct states, 62500 steps from the initial state, with more left to explore. Nothing was proven.
@@ -124,12 +124,13 @@ type Violation struct {
 	Status, Name string
 	Steps        []string
 	State        map[string]string
+	Final        []string
 	Waiting      []string
 	Broke        string
 }
 ```
 
-`Check` returns it when Everystate reports `invariant`, `invariant-init`, `action-property`, `implied-init`, `liveness` or `deadlock`. `invariant-init` and `implied-init` mean the rule is already broken in the initial state. `Steps` has one line per step: the actor, the Go position, the call, assignment or condition, and the contract variables the step changed. The first entry is `Initial state`. `State` is the final state. A scenario can also report `panic` with no `Name`. If the state where it stopped breaks a rule, `Broke` names that rule. Read it with `errors.As`.
+`Check` returns it when Everystate reports `invariant`, `invariant-init`, `action-property`, `implied-init`, `liveness` or `deadlock`. `invariant-init` and `implied-init` mean the rule is already broken in the initial state. `Steps` has one string per step. The first is `Initial state`; each later one starts with the actor, the Go position, and the call, assignment or condition. In a `Model` check, the contract variables the step changed follow on the same line. In a scenario, [what the step changed](#what-a-step-changed) follows in the same string, one indented line per change, in Go terms. `State` holds the final state as the checker prints it, with the names a contract uses. Only a scenario fills `Final`, listing each object of the final state in Go terms; a `Model` check leaves it empty. A scenario can also report `panic` with no `Name`. If the state where it stopped breaks a rule, `Broke` names that rule. Read it with `errors.As`.
 
 A `deadlock` has no `Name`. It means the run reached a state where a caller has not returned and no caller can take a step. With `Model.Sync` it can also mean a caller did what stops a Go program, such as unlocking a mutex nobody holds; `State` then has Go's message under `fatal error`. `Waiting` then has one line for each step such a caller is waiting to take, as in `Request waits at slot.go:46:3  <-s.retired goes on`. [Waiting and deadlock](#waiting-and-deadlock) says what is and is not reported.
 
@@ -148,7 +149,7 @@ The simplest use of `defer` keeps two older steps instead: `defer release (regis
 
 ### `Conform`, `Run` and `Mismatch`
 
-Declared in [`conform.go`](../conform.go). [Checking a model against real runs](#checking-a-model-against-real-runs) says what they do.
+Declared in [`go2tla.go`](../go2tla.go) and [`results.go`](../results.go). [Checking a model against real runs](#checking-a-model-against-real-runs) says what they do.
 
 ```go
 func Conform(t testing.TB, model Model, contract string, callers func() map[string]func(), runs ...Run)
@@ -169,29 +170,9 @@ type Mismatch struct {
 - **`OneAtATime`** and **`Interleave`** each name one run. With none, `Conform` records one run for each actor going first.
 - **`Mismatch`** is the error `Conform` reports for a run the model does not allow. `Actor`, `Pos` and `Step` say what the code did that the model cannot do, and `Steps` lists what was recorded before it.
 
-### `Inspect`, `InspectModel`, `InspectFile` and `Selector`
-
-`Inspect(file, function) (Outline, error)` lists what a function offers a model. `InspectFile(file)` does the same for every function in a file. The `go2tla inspect` command prints this.
-
-`InspectModel(model) ([]Outline, error)` lists every function the model's actors run: each selected function, then the functions its followed calls run, in the order of the calls. A followed function is listed once for each call that runs it. Its `Call` is that call and `From` is where the call is. Its keys are spelled as the model must spell them for that call.
-
-An `Outline` holds the function's `Calls`, `Assigns`, `Conditions`, `Channels` and `Goroutines`, each with the exact key to use, and `Unsupported`, the constructs that keep the function from being modeled. The keys of a function literal called in place are part of the function that calls it. A `ChannelSite` has an `Op` of `send`, `receive` or `close`, which selects `Sends`, `Receives` or `Closes`. One marked `Nested` is a receive inside a larger expression and cannot be bound. One marked `Range` is a range loop with one variable or none, keyed `range ch`, which is a receive only when it ranges over a channel. One whose `Variables` is above one names several channels and cannot be bound; so does a `GoSite`. The count is taken per key, over the function and the literals its `go` statements start. The generator counts sends, receives, closes and range loops on one spelling together, so two keys that each name one variable can still be refused when both are bound. A `close` is listed twice, by its channel and as the call `close`. A `GoSite` has a `Qualified` key that includes the function's name, and for a function literal a `Body`, the outline of the literal. One marked `Bind` names a callee that may run code of this package, which a model must bind in `Go`, with actors or with an empty list. `InspectModel` lists such a statement where the model leaves it unbound; `Generate` and `Check` refuse it. An `AssignSite` whose `Variables` is above one names several variables; its `Statements` are the keys to bind instead. A `CallSite` marked `Nested` is used inside a larger expression and cannot be bound or followed. A `ConditionSite` lists its `Terms`, the operands of `&&`, `||` and `!` that can be bound one at a time.
-
-A `CallSite` from `Inspect` has `Follow`, the `Model.Follow` values that could follow the call: the function the type check says the call runs, when it is a function or method in the directory that the generator can model. A call through an interface may run any method of its name, so it is offered every function in the directory with that name, and the author picks the one the test runs. A call through a function value or of an imported package is offered nothing; for an external test package, `package p_test`, the package under test in the same directory counts as its own. When the check cannot resolve the callee, `Follow` lists the functions in the directory with the name the call uses, so check that the function is the one the call runs. A function in a file `Follow` does not search by name, such as another test file, is offered with its file, `path/file.go:Selector`. A `CallSite` or `AssignSite` from `InspectModel` is `Ambiguous` when another function the same caller runs uses the key for something else. The generator rejects the plain key, so write `"Function: key"`. It is `Conflict` when two calls run its function and pass different things that their callers spell alike. No key can bind it.
-
-`Inspect` lists only what control can reach, as the generator does. A call that sits only in code that never runs, such as a statement after a `return`, is not listed, and binding it fails with an error that says so.
-
-`Inspect` also loads the Go types of the file's package, and lists in `Outline.Sync` each value of a sync type the function calls. A `SyncSite` with a `Kind` is ready to declare: `Model.Sync[site.Key] = Primitive{Kind: site.Kind}`. One without a `Kind` gives the reason in `Unmodeled`. `Object` names the declaration the key resolves to, such as `Server.mu`. A `CallSite` or `ConditionSite` whose `Sync` is set gets its meaning from that entry, and must not be bound as well. `Outline.Untyped` says why the types could not be relied on, when they could not.
-
-`InspectFile` does not load types itself, because that would run the `go` command once per file. `LoadTypes(dir)` loads every package under `dir` in one run, and `InspectFile` then lists `Sync` for the files it covered. `go2tla scan` works this way.
-
-`InspectModel` lists the sync types of a function a call follows too, spelled as the caller spells them.
-
-`Selector(fn)` returns the `Function` value that names a declaration.
-
 ### `type ErrorGuard`
 
-Declared in [`guard.go`](../guard.go).
+Declared in [`go2tla.go`](../go2tla.go).
 
 ```go
 type ErrorGuard struct {
@@ -240,6 +221,38 @@ Install it with `go get -tool go.kenn.io/go2tla/cmd/go2tla` and run it as `go to
 | `init [-contract NAME] [-actors A,B] [-follow CALL=FUNCTION] FILE FUNCTION...` | Writes `NAME.tla`, `NAME.cfg` and `name_go2tla_test.go` beside `FILE`. One function is run by every actor. Several functions race, one actor each. `-follow` writes a `Follow` entry and offers the keys of the function the call runs. The test declares in `Sync` the built-in sync values it can follow, in a followed function too, spelled as the caller spells it. Without the types it declares nothing and lists the locks it found by name as a commented `Sync`. For a mutex or a `Once` whose sharing the types cannot tell, it writes both choices as comments. It refuses to overwrite a file and refuses a function it cannot model. A `go` statement a model must bind is written as a commented `Go` line with both choices, so the starter's first run stops on it at its line. |
 | `doctor` | Prints which checker a check runs, its version, and where it came from, and fetches `go2tla`'s own copy if there is none. Fails only if there is no checker or it does not run. Prints a warning for another version in `EVERYSTATE_BIN`. It reads the checker's standard output only, so warnings a version manager prints on standard error do not confuse it. |
 
+### `go2tla inspect`
+
+When you write a [`Model`](#type-model) by hand, run `go tool go2tla inspect FILE FUNCTION` to get the exact keys and `Sync` entries to copy into it.
+
+Here is the output of `go run ./cmd/go2tla inspect internal/engine/testdata/cache/cache.go cache.get`:
+
+```text
+cache.get  internal/engine/testdata/cache/cache.go:14
+
+Calls (Model.Calls keys):
+  "c.mu.Lock"                              line 15  (meaning from the Sync entry "c.mu")
+  "c.mu.Unlock"                            line 16  (deferred; meaning from the Sync entry "c.mu")
+  "load"                                   line 18
+
+Sync types (Model.Sync entries):
+  "c.mu": {Kind: go2tla.Mutex}             line 15  sync.Mutex, declared as cache.mu
+
+Assignments (Model.Assigns keys):
+  "c.value"                                line 18
+  "c.loaded"                               line 19
+
+Conditions (Model.Conditions keys):
+  "!c.loaded"                              line 17
+      or bind its part "c.loaded"
+```
+
+Each heading names the `Model` field it maps to, with every key spelled exactly as `Model` must spell it. `inspect` leaves out code that never runs, for example statements after a `return`, and binding it is an error.
+
+When a call can be followed, `inspect` prints a `-follow` suggestion beside it. For an interface call, it offers every method of that name in the directory, and you pick the one your test runs. You cannot bind a call inside a larger expression; `inspect` flags it as nested.
+
+Under `Sync types`, values you can declare in [`Model.Sync`](#go-sync-types) appear as map entries, and other sync values show the reason they have no built-in meaning. To include a [followed call](#followed-calls), pass `-follow CALL=FUNCTION`; `inspect` prints the followed function below the caller, with its keys spelled as the caller spells them.
+
 ## Binding rules
 
 Every key is matched against the source as `gofmt` prints it.
@@ -277,7 +290,7 @@ Follow: map[string]string{
 - The deferred calls of a followed function run when it returns, before the caller goes on.
 - A function followed from two call sites is stepped through at each.
 - A function cannot be followed into itself, directly or through other functions. Limit the `Follow` key to the function that makes the first call, as `"start: c.retry": "counter.retry"` does. The call the function makes to itself is then not followed, and may be bound in `Calls`.
-- The model does not carry a function's result back to the caller. Bind the condition that tests it, as [`callees_test.go`](../callees_test.go) binds `"r.reserve(st)"` to what `reserve` recorded in the contract.
+- The model does not carry a function's result back to the caller. Bind the condition that tests it, as [`callees_test.go`](../internal/engine/callees_test.go) binds `"r.reserve(st)"` to what `reserve` recorded in the contract.
 - In a deferred call that a followed function makes, a parameter that stands for a variable of a caller further out keeps its own name. A followed `s.close()` that defers `s.release()` reads `release` in its own names, so bind those keys by its function, as `"server.release: r.mu.Unlock"`. Whether that caller passed something else that changes the variable before the deferred call runs is not followed.
 - A call that passes an address into a variable, `&x` or `&x.f`, and also passes that variable, or a field of it, as the receiver or another argument gives the function two names for one variable, and it could change one through the other: `helper(x, &x)`, `helper(s.f, &s.f)`, `x.take(&x)` with a value receiver. Following it is an error; bind the call in `Calls` instead, or for a function literal called in place, move it into a named function first. A pointer passed with an address into what it points at, `s.fill(&s.buf)` with a pointer receiver or `helper(p, &p.f)`, is followed: both see the same storage. A pointer passed with its own address, `helper(p, &p)`, is refused, because the function can replace the pointer. A pointer to a variable held anywhere else, as in a field, is not tracked: there is no alias analysis.
 
@@ -479,7 +492,7 @@ Every type on the way to a followed value holds it by value, so these writes are
 
 ### Sync values the checker cannot follow
 
-The shapes the check refuses are likely bugs of their own: which mutex or `Once` a call reaches can change while the program runs. `SyncHazards(dir, patterns...)` lists them for every package `LoadTypes` would load, outside test files. `go2tla scan` prints them after the functions that take a lock, with a count by kind, and the [lint plugin](#golangci-lint-plugin) reports them for all code. All three, and the refusals above, use one set of rules in [`internal/syncshape`](../internal/syncshape/syncshape.go), so their texts agree.
+The shapes the check refuses are likely bugs of their own: which mutex or `Once` a call reaches can change while the program runs. `go2tla scan` prints those outside test files after the functions that take a lock, with a count by kind, and the [lint plugin](#golangci-lint-plugin) reports them for all code. Both, and the refusals above, use one set of rules in [`internal/syncshape`](../internal/syncshape/syncshape.go), so their texts agree.
 
 A hazard is:
 
@@ -499,7 +512,7 @@ A pointer to a struct that holds a mutex is not a hazard: a receiver or paramete
 | Go type or call | Why |
 |---|---|
 | `atomic.Bool`, `singleflight.Group` | Only a mutex or a `Once` has a built-in meaning. Bind the calls to actions. |
-| `sync.WaitGroup` | The count is not modeled. Bind `Add`, `Done` and `Wait` to contract actions, as for any call. A bound call waits until its action can happen, so `Wait` waits for the actors `Go` starts, as [`TestWaitGroupWaitIsABoundCallThatWaits`](../channels_test.go) shows. |
+| `sync.WaitGroup` | The count is not modeled. Bind `Add`, `Done` and `Wait` to contract actions, as for any call. A bound call waits until its action can happen, so `Wait` waits for the actors `Go` starts, as [`TestWaitGroupWaitIsABoundCallThatWaits`](../internal/engine/channels_test.go) shows. |
 | `errgroup.Group`, `sync.WaitGroup.Go` | Their `Go` method starts a goroutine inside the package, which no `go` statement in the code shows. Bind their calls to actions. |
 | `sync.Cond` | `Wait` blocks until another goroutine signals, and unlocks the condition's mutex while it waits. The model does not follow that, so in a function that calls `Wait` anywhere, in a function literal too, a mutex is not offered, and declaring one is an error. A `Wait` in a function the caller follows is not seen from the caller, so do not declare a mutex the caller holds across that call. |
 | `sync.RWMutex.RLocker` | It returns the read lock as a value, which the generator does not follow. |
@@ -530,7 +543,7 @@ A `Sync` entry that matches no call in any selected function is an error.
 
 ### How a value is identified
 
-Spelling cannot tell a `sync.Mutex` from another type with a `Lock` method, so recognition uses the Go types. `inspect` and `init` load the package that holds the file with `go/packages`, which runs `go list`. Every file of a package that one load reads shares its types. The load is of the build the code under check runs in, with the build tags the walk reads files by, so `go test -tags=feature` confirms the types that build declares. Each call of `Inspect`, `Generate` or `Check` loads the packages it reads once, and the next call loads them again, so it reads the package, what it imports and `go.mod` as they are then.
+Spelling cannot tell a `sync.Mutex` from another type with a `Lock` method, so recognition uses the Go types. `inspect` and `init` load the package that holds the file with `go/packages`, which runs `go list`. Every file of a package that one load reads shares its types. The load is of the build the code under check runs in, with the build tags the walk reads files by, so `go test -tags=feature` confirms the types that build declares. Each call of `Generate` or `Check` loads the packages it reads once, and the next call loads them again, so it reads the package, what it imports and `go.mod` as they are then.
 
 `Generate` and `Check` read the model as declared, and then confirm it against the same types. A value declared `Mutex` whose `Lock` belongs to another type is an error, whether that type is a `sync.RWMutex` or a type of your own. The types also place each receiver, which the check uses only to ask about a key in more than one place, as [Which value a key means](#which-value-a-key-means) says.
 
@@ -538,7 +551,7 @@ Spelling cannot tell a `sync.Mutex` from another type with a `Lock` method, so r
 
 A model without `Sync` still uses Go types to resolve calls, as described in [Binding rules](#binding-rules).
 
-Loading costs time once per package in each call of `Inspect`, `Generate` or `Check`.
+Loading costs time once per package in each call of `Generate` or `Check`.
 
 `go2tla scan` loads every package under its directory in one run, or the one package that holds a file it is given. A file the load did not cover, such as one built only for another operating system, is read from syntax: its locks are found by method name, and a function there that only uses a `Once` is not listed. `scan` says how many files it read that way.
 
@@ -577,17 +590,21 @@ func TestLostUpdateNeedsTheLock(t *testing.T) {
 			"First":  (*counter).add,
 			"Second": func(c *counter) { c.add() },
 		},
+		Contract: "Count.tla",
 	}
-	check.Verify(t, "Count.tla")
+	check.Verify(t)
 }
 ```
 
 - **`Setup`** builds what the callers share and returns it. It runs once, alone, before any caller.
 - **`Actors`** names the callers. Each takes what `Setup` returned and runs once. A caller is a function literal, a declared function, or a method written as `(*counter).add`.
+- **`Rules`** states the rules in Go. See [Rules in Go](#rules-in-go).
+- **`Reached`** names states the check must come to, written like `Rules`. See [States a check must reach](#states-a-check-must-reach).
+- **`Contract`** is the path of a TLA+ contract that states the rules instead, with its `.cfg` file beside it. A check needs `Rules` or `Contract`, and refuses both.
 - **`FollowLibrarySource`** lets checks with Go rules read some simple library functions. It defaults to false. See [Following library source](#following-library-source).
 - **`Stubs`** stands in for calls the tool cannot read. See [Stubs](#stubs).
-- **`Verify`, `ExpectViolation`, `Check` and `Generate`** are methods of the scenario, and mean what the functions of those names mean for a `Model`. `MaxStates` applies.
-- **`SourceScenario{File, Setup, Actors}`** names the same functions by name, for code the test binary does not build, such as a fixture under `testdata`. `File` is any Go file of the package.
+- **`Verify`, `ExpectViolation`, `Check` and `Generate`** are methods of the scenario, and mean what the functions of those names mean for a `Model`. `MaxStates` applies. `Check` can also return `*Unreached` when the rules hold and a state in `Reached` is never reached. Where the rules hold, `Verify` logs the [conditions that only went one way](#conditions-that-only-went-one-way).
+- **`SourceScenario{File, Setup, Actors, Contract}`** names the same functions by name, for code the test binary does not build, such as a fixture under `testdata`. `File` is any Go file of the package.
 
 The functions are never called. The tool asks the Go runtime where each function value's code is and reads that code.
 
@@ -616,31 +633,65 @@ func (c *counter) addRelocked() {
 }
 ```
 
-With the rule `Counted == GoDone("First") /\ GoDone("Second") => goHeap[goRoot]["n"] = 2`, two callers of `addRelocked` give this counterexample. Each line also lists the variables the step changed, which are left out here.
+With the rule `Counted == GoDone("First") /\ GoDone("Second") => goHeap[goRoot]["n"] = 2`, two callers of `addRelocked` give this counterexample. The lines under a step say [what it changed](#what-a-step-changed).
 
 ```text
 go2tla: invariant Counted violated after 9 steps
    0  Initial state
    1  First  counter.go:23:1  starts; Second  counter.go:23:1  starts
+          First enters counter.addRelocked(c: counter)
+          Second enters counter.addRelocked(c: counter)
    2  First  counter.go:24:2  c.mu.Lock
+          counter.mu: unlocked -> locked by First
    3  First  counter.go:26:2  c.mu.Unlock
+          counter.mu: locked by First -> unlocked
    4  Second  counter.go:24:2  c.mu.Lock
+          counter.mu: unlocked -> locked by Second
    5  Second  counter.go:26:2  c.mu.Unlock
+          counter.mu: locked by Second -> unlocked
    6  First  counter.go:27:2  c.mu.Lock
+          counter.mu: unlocked -> locked by First
+          counter.n: 0 -> 1
    7  First  counter.go:29:2  c.mu.Unlock
+          counter.mu: locked by First -> unlocked
+          First returns
    8  Second  counter.go:27:2  c.mu.Lock
+          counter.mu: unlocked -> locked by Second
    9  Second  counter.go:29:2  c.mu.Unlock
-```
-
-Step 6 in full shows the write that the step holds:
-
-```text
-   6  First  counter.go:27:2  c.mu.Lock  [goHeap: ("counter@counter_test.go:11#1" :> [mu |-> "", n |-> 0]) -> ("counter@counter_test.go:11#1" :> [mu |-> "First", n |-> 1])]
+          counter.mu: locked by Second -> unlocked
+          Second returns
+final state:
+      counter {mu: unlocked, n: 1}
 ```
 
 A step is named by the synchronization point it starts at. Step 6 is the second `Lock` of `First` and the write after it. Step 8 writes 1 over 1, and an update is lost.
 
 Step 1 is where the callers start. Every caller runs its code up to its first synchronization point in that one step, one caller after another. No other caller can see that code run without a data race, so a state in which some callers have started and some have not would be one more state the checker stores that no caller could tell apart. A caller that can return before its first synchronization point is the exception: it starts in a step of its own, because `GoDone` shows when it returned, and it may return before another caller starts or after another has returned. A caller whose start stops the program in that step stops the callers after it from starting. When a caller stops the program in its start, the result names where, as [`TestAStopBeforeTheFirstLockSaysWhere`](../internal/scenarios/steps/starts_test.go) shows.
+
+#### What a step changed
+
+The indented lines under a step list what it changed, one line per change. Each entry in `Violation.Steps` is one string: the step line and the indented lines under it.
+
+| Line | Meaning |
+|---|---|
+| `account.balance: 100 -> 20` | A field of an object. An object takes its type name and keeps the same name in every step. When a run has several objects of one type, each gets a different name by adding a number (`candidate#a.1` for the first one caller `a` made at one place in the code) or the place that made it (`job@stepwords.go:62`). |
+| `ann's enough: false -> true` | A local variable of a caller. Where the caller's code has two variables of one name, the function follows, as in `a's next in candidate.campaign`. |
+| `new job {id: 7, next: nil}` | An object the step made. |
+| `desk.count["a"]: 1 -> 2`, `desk.byID[1] = job`, `desk.count["a"] deleted, was 2` | A map entry: changed, added, or deleted. |
+| `desk.ids[0]: 5 -> 9` | An element of a slice. |
+| `desk.ids: [5] -> [5, 6] ([]int#1 -> []int#A.1)` | A slice, with its old and new backing arrays. |
+| `desk.old: nil -> [6] of []int#A.1 from element 1` | A slice that names its backing array when the array existed before the step, another slice shares it, or the slice shows only part of it. A starting element past 0 follows. |
+| `desk.calls buffer: [] -> [3]` | A channel: its buffer, whether it is closed, and callers waiting to send or receive. |
+| `account.mu: unlocked -> locked by ann` | A mutex. A `sync.RWMutex` also shows the number of readers, as in `1 reading`. |
+| `a enters election.claim(e: election, read: 1, next: 1, id: "a")` | The caller entered this call. A parameter shows its value only when the check knows what the call passed. Otherwise its name stands alone, and a line below such as `A's n is 2` may give its value after the step. A variable that starts at zero appears only once it changes. |
+| `a returns` | The caller finished running. |
+| `a defers e.mu.Unlock() with e = election` | A `defer` statement ran, with the values the deferred call keeps. |
+| `A holds 2.result: 0 -> 1` | A value the model keeps for code that has not run yet, such as the result of a call inside an expression. |
+| `a woken with: <<>> -> <<1, 7, TRUE, FALSE>>` | A channel operation woke this caller. The four values are the `select` case, the value, whether the channel gave it, and whether the channel was closed. |
+
+When a value cannot be written in Go, or the model holds only part of it, the step shows it as the checker prints it. So a step never leaves out a change to an object or to a variable of a running call. Steps do not list variables of a call that has ended. A clock reading shows who took it and where, not whether it carries a monotonic reading.
+
+#### Synchronization points
 
 - `Lock` waits until the mutex is free. `Unlock` frees it, whoever holds it.
 - `TryLock` returns whether it took the mutex. It never takes one that is held. On a free mutex it has two results: it takes the mutex, or it returns false and leaves the mutex free. Go's memory model says `TryLock` "may be considered to be able to return false even when the mutex l is unlocked", so a rule that needs it to succeed fails, with the failed call as the last step of the counterexample. A check written with `Model` still takes a free mutex every time, which the [limits](#limits-of-the-tool) list.
@@ -702,7 +753,7 @@ A loop that keeps counting across calls on a mutex makes a new state on each tur
 
 ### Rules in Go
 
-A scenario can state its rules in Go instead of a contract. `Rules` maps each rule's name to a function that takes what `Setup` returned and reports whether a state is allowed. The rule is tested in every state, as an `INVARIANT` of a contract is. With `Rules`, `Check`, `Verify` and `ExpectViolation` take `""` as the contract, and `ExpectViolation` names the rule by its key:
+A scenario can state its rules in Go instead of a contract. `Rules` maps each rule's name to a function that takes what `Setup` returned and reports whether a state is allowed. The rule is tested in every state, as an `INVARIANT` of a contract is. `ExpectViolation` names the rule by its key:
 
 ```go
 func noSplitBrain(e *election) bool {
@@ -716,10 +767,42 @@ func noSplitBrain(e *election) bool {
 	return true
 }
 
-go2tla.Scenario[*election]{Setup: newElection, Actors: actors, Rules: map[string]func(*election) bool{"NoSplitBrain": noSplitBrain}}.Verify(t, "")
+go2tla.Scenario[*election]{Setup: newElection, Actors: actors, Rules: map[string]func(*election) bool{"NoSplitBrain": noSplitBrain}}.Verify(t)
 ```
 
 A rule is never run. The check reads its source and writes it as TLA+ over the state the model keeps: the parameter is `goRoot`, and a rule that reads only `All` and `Done` may leave it unnamed, as `func(*election) bool`, a field read through a pointer reads `goHeap`, `go2tla.All[*T]()` is every object of `T` made so far (`GoObjects`), and `go2tla.Done(name)` is whether that caller has returned (`GoDone`). A rule reads comparisons of booleans, integers, strings and pointers to structs, the ordering of integers and of strings, which compares their bytes as Go does, `&&`, `||`, `!`, field reads of those types and of structs, a map's entry, which is the zero value where the map does not hold the key, and a field of one that is a struct, as `c.states["a"].State`, `Load` of a typed atomic, constants, `if`, `return`, a variable declared with `:=`, and a range over `go2tla.All` whose returns all give one value, `true` or `false`, as a search does. Anything else is refused with its place, arithmetic included: compare the values instead. A rule's name is letters, digits and `_`, and does not start with `Go` or `go`. `go2tla.Done` names a caller of the scenario: a name that is not one is refused. A check takes its rules in Go or from a contract, not both. Calling `All` or `Done` anywhere else panics. Two types can print the same, as `holder[ID]` of an `ID` the package declares and of an `ID` a function declares. A rule with `go2tla.All` over one of them is refused where the scenario also makes the other: rename one.
+
+### States a check must reach
+
+A check also passes when callers never get to the interesting state, as when `Setup` leaves enough for everyone; the rules hold and the pass says nothing about that state. `Reached` (`map[string]func(T) bool`) names states that must each be true in at least one state of some order, possibly different orders. This check starts with five items for two callers:
+
+```go
+func inStock(s *sale) bool    { return s.shelf.left >= 0 }
+func bobRefused(s *sale) bool { return go2tla.Done("Bob") && !s.bob }
+
+go2tla.Scenario[*sale]{
+	Setup: func() *sale { return &sale{shelf: &shelf{left: 5}} },
+	Actors: map[string]func(*sale){
+		"Ann": func(s *sale) { s.ann = s.shelf.reserve() },
+		"Bob": func(s *sale) { s.bob = s.shelf.reserve() },
+	},
+	Rules:   map[string]func(*sale) bool{"InStock": inStock},
+	Reached: map[string]func(*sale) bool{"BobRefused": bobRefused},
+}.Verify(t)
+```
+
+`Verify` fails the test with this message:
+
+```text
+go2tla: the rules hold, but no order of the callers reaches BobRefused. The pass says nothing about it
+```
+
+With one item (`left: 1`), the same check passes, because Bob can come second.
+
+- **Form.** Entries are read like `Rules`, never run, with the same Go, `go2tla.All`, `go2tla.Done` and name limits. One name cannot be in both; `Reached` needs `Rules` and is refused alone or with `Contract`. With a contract, state the opposite as an invariant and use `ExpectViolation`. `Generate` ignores `Reached`; `SourceScenario` has no such field.
+- **States.** States count where rules are tested: what `Setup` returns and states between steps, not what `Setup` or a step passes through. A condition already true at the start is met at once: `!s.bob` is, `go2tla.Done("Bob") && !s.bob` is not.
+- **Verdicts.** It is one search. When rules hold and states are missed, `Check` returns `*Unreached` (neither `*Violation` nor `*Unfinished`; read with `errors.As`), listing every missed name sorted in `States []string`. A broken rule, deadlock, panic or `*Unfinished` stands alone and says nothing about missed states; a search `MaxStates` stopped never says a state cannot be reached. `ExpectViolation` stops at its rule's counterexample, so unmet states do not matter. If the rule holds, the test fails and reports any missed state too.
+- **Evaluation.** Reading a value the check does not know ends with `*Unfinished` whose `Reason` names the state, only before the condition is first true; after that it is not read again. Reading through a nil pointer fails with an error, as a rule does: test for nil first, `s.lease != nil && s.lease.open`.
 
 ### What a passing check does not prove
 
@@ -727,8 +810,25 @@ A `Scenario` can pass even when the same rule fails in Go. Check these assumptio
 
 - **Writes.** The [outside-call policy](#writes-to-shared-memory) recognizes the common writers of the standard library. For any other call the check reads the library's source for [what it may write](#what-a-library-call-may-write), and refuses a call that may write memory your code reads.
 - **Results.** The check explores [a sample of results](#sampled-results). A branch that needs a signed integer greater than 5 can go untested.
+- **Branches.** A branch no order of the callers takes is not checked. Where the rules hold, `Verify` logs the [conditions that only went one way](#conditions-that-only-went-one-way).
+- **States never reached.** A check also passes when the callers never get to the interesting state, for example because `Setup` leaves enough for everyone, so the pass says nothing about that state. Name those states in `Reached`; see [States a check must reach](#states-a-check-must-reach).
 - **Stored callbacks.** A library can keep a callback in a [private field](#callbacks-and-channels-in-helpers) and run it later. The check can miss the writes it makes.
 - **Panics.** When the policy [skips a callback](#callbacks-passed-to-library-calls), it also misses a panic inside it. A passing check cannot establish that the callback returns safely.
+
+### Conditions that only went one way
+
+When `Verify` on `Scenario` or `SourceScenario` finishes the search and the rules hold, it logs conditions of the checked code that only went one way. A pass says nothing about the code behind the other way. When it fails on a state in `Reached`, the list can show why that state was missed. For a five-item shelf with two callers taking one each:
+
+```text
+go2tla: the rules hold, but these conditions only ever went one way:
+  shelf.go:27:5  s.left == 0  is never true
+```
+
+`go test` shows a passing test's log only with `-v`. It is information and never fails a test or changes the result. `Check` and `ExpectViolation` do not produce it. A broken rule, deadlock, panic or stopped check logs no list, because the search did not see every order.
+
+`is never true` and `is never false` mean an evaluated condition always gave the other value. `never evaluated` means no caller reached it (one line, position only). Conditions count across callers: one taken both ways is not listed.
+
+It looks at `if` and `for` conditions, the cases of a `switch` with or without a value, and each operand of `&&` and `||` in them. It does not look at `select`, a type switch, `range` or a boolean expression anywhere else, such as in an assignment. Error comparisons with `nil` that never saw an error and constant `switch` cases are counted on a last `not listed:` line; an error that always comes is listed. Omitted: conditions in `_test.go` files (stubs and callers too) or followed library source, constant conditions and those only `Setup` runs. If the checker's answer is missing or unreadable, the log says so instead of showing nothing.
 
 ### Calls outside the package
 
@@ -1247,7 +1347,8 @@ func (l *limiter) allow() bool {
 The rule that one of two callers is admitted does not hold, because a minute may pass between them. The counterexample ends with the window `Second` started:
 
 ```text
-final state: goHeap=("limiter@limiter_test.go:12#1" :> [mu |-> "", started |-> <the clock reading of Second at limiter.go:19:9>, used |-> TRUE, first |-> TRUE, second |-> TRUE])
+final state:
+      limiter {mu: unlocked, started: <the clock reading of Second at limiter.go:18:9>, used: true, first: true, second: true}
 ```
 
 **A clock of your own.** To check what happens inside one minute, say what the clock reads. A stub for `time.Now` stands in for every reading, `time.Since` and `time.Until` included. With this one the rule holds:
@@ -1270,7 +1371,7 @@ Known == GoDurationKnown(Elapsed) /\ Elapsed = <<0, 3600, 0>>
 
 ### Following library source
 
-Set `check.FollowLibrarySource = true` before `check.Verify(t, "")` to read calls such as Go 1.27's `uuid.Nil()` from source. Its body returns `UUID{}`, so the result equals `uuid.UUID{}`. With the option off, the checker can also choose a nonzero UUID. A stub for the call takes precedence either way.
+Set `check.FollowLibrarySource = true` before `check.Verify(t)` to read calls such as Go 1.27's `uuid.Nil()` from source. Its body returns `UUID{}`, so the result equals `uuid.UUID{}`. With the option off, the checker can also choose a nonzero UUID. A stub for the call takes precedence either way.
 
 The option covers three kinds of function in another package.
 
@@ -1337,7 +1438,7 @@ go2tla.Scenario[*box]{
 	Actors: map[string]func(*box){"a": (*box).roll},
 	Rules:  rules,
 	Stubs:  map[string]any{"rand.Intn": func(n int) int { return n - 1 }},
-}.Verify(t, "")
+}.Verify(t)
 ```
 
 - **The name** is the call's, as the refusal spells it: `rand.Intn` for a function, `time.Time.Unix` for a method, `Clock.Now` for a method of the interface `Clock`, `interface{Now() int}.Now` for a method of an interface a field writes out as `interface{ Now() int }` and gives no name, with the type as Go prints it.
@@ -1605,7 +1706,7 @@ A probe that fires where the model has no step for that actor is left out and do
 
 ### A run the model does not allow
 
-`Conform` fails with a `*Mismatch`. This one is from [`TestCounterConformance/forgets_the_unlock`](../conform_internal_test.go), which deletes what `Unlock` does from the generated module's text. The model then leaves the mutex held, so `Second`'s `Lock`, which the code did take, is a step it cannot take:
+`Conform` fails with a `*Mismatch`. This one is from [`TestCounterConformance/forgets_the_unlock`](../internal/engine/conform_internal_test.go), which deletes what `Unlock` does from the generated module's text. The model then leaves the mutex held, so `Second`'s `Lock`, which the code did take, is a step it cannot take:
 
 ```text
 go2tla: the model does not allow what the code did in the run "one at a time: First, then Second"
@@ -1670,7 +1771,7 @@ An error for a rejected function lists every rejected construct with its positio
 
 The generator reads the function each actor runs, the function literal a `go` statement starts, the function literals it calls in place, and the functions `Follow` names. It follows no other call.
 
-A loop whose condition is unbound has no limit, so a contract action that counts upward without a limit gives the checker a search that does not end. `Check` stops that search at its limit on states and lists the loops, the unbound ones first. See [A search that is stopped](#a-search-that-is-stopped). Bind the loop's condition, or stop the counter at the first value the rule forbids, as `tries' = IF tries < 4 THEN tries + 1 ELSE tries` does in [`loops_test.go`](../loops_test.go).
+A loop whose condition is unbound has no limit, so a contract action that counts upward without a limit gives the checker a search that does not end. `Check` stops that search at its limit on states and lists the loops, the unbound ones first. See [A search that is stopped](#a-search-that-is-stopped). Bind the loop's condition, or stop the counter at the first value the rule forbids, as `tries' = IF tries < 4 THEN tries + 1 ELSE tries` does in [`loops_test.go`](../internal/engine/loops_test.go).
 
 ## Contract and config
 

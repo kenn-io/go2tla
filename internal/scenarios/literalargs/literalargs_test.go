@@ -32,8 +32,8 @@ func TestAnArrayLiteralAsAnArgument(t *testing.T) {
 			if w.store.completed != 1 || c.store.completed != 0 {
 				t.Fatalf("Go completes %d and, in the control, %d, and the rule is written for 1 and 0", w.store.completed, c.store.completed)
 			}
-			one(test.run).Verify(t, "")
-			one(test.control).ExpectViolation(t, "", "Completed")
+			one(test.run).Verify(t)
+			one(test.control).ExpectViolation(t, "Completed")
 		})
 	}
 }

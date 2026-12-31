@@ -44,7 +44,7 @@ func TestSetupStartsAGoroutine(t *testing.T) {
 // One go statement starts at most a few goroutines, and a fifth ends the
 // check.
 func TestTooManyGoroutinesEndTheCheck(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).tooMany, "Any", func(b *box) bool { return true }), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).tooMany, "Any", func(b *box) bool { return true }),
 		"this go statement started 4 goroutines")
 }
 
@@ -93,7 +93,7 @@ func TestGoroutinesWaitOnACondEachOnTheirOwn(t *testing.T) {
 	both := func(g *gate) bool { return !go2tla.Done("a") || g.passed == 2 }
 	scenariotest.Verify(t, closedGate, (*gate).openAll, "Both", both)
 	scenariotest.Breaks(t, closedGate, (*gate).openAll, "One", func(g *gate) bool { return !go2tla.Done("a") || g.passed == 1 })
-	scenariotest.One(closedGate, (*gate).openOne, "Any", func(g *gate) bool { return true }).ExpectViolation(t, "", "")
+	scenariotest.One(closedGate, (*gate).openOne, "Any", func(g *gate) bool { return true }).ExpectViolation(t, "")
 }
 
 // Go reads what a goroutine's method is called on at the go statement,
@@ -113,8 +113,8 @@ func TestAStubStandsInForAGoroutine(t *testing.T) {
 	check := func(stubs map[string]any, name string, rule func(*box) bool) go2tla.Scenario[*box] {
 		return go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"a": (*box).stubbedWork}, Rules: map[string]func(*box) bool{name: rule}, Stubs: stubs}
 	}
-	check(map[string]any{"box.work": stubWork}, "Zero", zero).Verify(t, "")
-	check(nil, "Zero", zero).ExpectViolation(t, "", "Zero")
+	check(map[string]any{"box.work": stubWork}, "Zero", zero).Verify(t)
+	check(nil, "Zero", zero).ExpectViolation(t, "Zero")
 }
 
 // Goroutines of one go statement make objects of their own.
@@ -160,13 +160,13 @@ func TestAFakeRunsBesideAGoroutineTheCheckCannotRead(t *testing.T) {
 		return scenariotest.One(setup, (*flushing).flush, name, rule)
 	}
 	counted := func(f *flushing) bool { return !go2tla.Done("a") || f.b.n == 1 }
-	flush(withFake, "Counted", counted).Verify(t, "")
-	flush(withFake, "None", func(f *flushing) bool { return !go2tla.Done("a") || f.b.n == 0 }).ExpectViolation(t, "", "None")
+	flush(withFake, "Counted", counted).Verify(t)
+	flush(withFake, "None", func(f *flushing) bool { return !go2tla.Done("a") || f.b.n == 0 }).ExpectViolation(t, "None")
 	// The goroutine the production type's goroutine starts halts too,
 	// where that goroutine starts it.
 	always := func(f *flushing) bool { return true }
 	for _, setup := range []func() *flushing{withTick, withDeep} {
-		scenariotest.UnfinishedBecause(t, flush(setup, "Any", always), "",
+		scenariotest.UnfinishedBecause(t, flush(setup, "Any", always),
 			"the goroutine started here runs code the check cannot read", "time.After is outside the package the check reads, and returns a <-chan time.Time, which the check cannot make up")
 	}
 }
@@ -194,8 +194,8 @@ func TestTwoCallersPassAConditionToTheirGoroutines(t *testing.T) {
 	check := func(name string, rule func(*box) bool) go2tla.Scenario[*box] {
 		return go2tla.Scenario[*box]{Setup: readyBox, Actors: map[string]func(*box){"a": (*box).gated, "b": (*box).gated, "c": (*box).collect}, Rules: map[string]func(*box) bool{name: rule}}
 	}
-	check("Both", collectedTwo).Verify(t, "")
-	check("One", collectedOne).ExpectViolation(t, "", "One")
+	check("Both", collectedTwo).Verify(t)
+	check("One", collectedOne).ExpectViolation(t, "One")
 }
 
 func collectedTwo(b *box) bool { return !go2tla.Done("c") || b.total == 2 }
@@ -222,7 +222,7 @@ func TestATraceNamesTheGoroutineOfEachStep(t *testing.T) {
 		Setup:  fresh,
 		Actors: map[string]func(*box){"a": (*box).relay, "b": (*box).add},
 		Rules:  map[string]func(*box) bool{"Few": func(b *box) bool { return b.n < 4 }},
-	}.ExpectViolation(t, "", "Few")
+	}.ExpectViolation(t, "Few")
 	for _, step := range v.Steps[1:] {
 		label, _, _ := strings.Cut(step, "  [")
 		if !strings.Contains(label, "  goroutines.go:") {

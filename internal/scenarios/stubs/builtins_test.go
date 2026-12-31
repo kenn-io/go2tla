@@ -76,10 +76,10 @@ func TestAStubForAnOperationTheCheckReadsItselfIsRefused(t *testing.T) {
 // The refusal says to stub a function around the call. That stub runs, also
 // beside one for an operation the scenario does not call.
 func TestAStubAroundAnOperationTheCheckReadsItselfRuns(t *testing.T) {
-	gauging((*dials).inMethod, map[string]any{"dials.fetch": fetchSeven, "atomic.Pointer[event].Load": settingSeven}).Verify(t, "")
-	gauging((*dials).inMethod, map[string]any{"dials.fetch": fetchEight, "atomic.Pointer[event].Load": settingSeven}).ExpectViolation(t, "", "Seven")
-	gauging((*dials).inGeneric, map[string]any{"setting[event]": settingSeven}).Verify(t, "")
-	gauging((*dials).inGeneric, map[string]any{"setting[event]": settingEight}).ExpectViolation(t, "", "Seven")
+	gauging((*dials).inMethod, map[string]any{"dials.fetch": fetchSeven, "atomic.Pointer[event].Load": settingSeven}).Verify(t)
+	gauging((*dials).inMethod, map[string]any{"dials.fetch": fetchEight, "atomic.Pointer[event].Load": settingSeven}).ExpectViolation(t, "Seven")
+	gauging((*dials).inGeneric, map[string]any{"setting[event]": settingSeven}).Verify(t)
+	gauging((*dials).inGeneric, map[string]any{"setting[event]": settingEight}).ExpectViolation(t, "Seven")
 }
 
 // Without a stub each of these reads what Go gives. A stub for a call that
@@ -87,17 +87,17 @@ func TestAStubAroundAnOperationTheCheckReadsItselfRuns(t *testing.T) {
 // variable, so scenarios can share it.
 func TestAPackageVariableSetByACall(t *testing.T) {
 	for _, run := range []func(*dials){(*dials).readsUnset, (*dials).readsWrapped, (*dials).readsRenamed, (*dials).readsSeventh, (*dials).backwards} {
-		gauging(run, nil).Verify(t, "")
+		gauging(run, nil).Verify(t)
 	}
 	shared := map[string]any{"errors.New": noError, "fmt.Errorf": noErrorf, "strconv.Itoa": noText, "dials.fetch": fetchSeven}
-	gauging((*dials).inMethod, shared).Verify(t, "")
+	gauging((*dials).inMethod, shared).Verify(t)
 	shared["dials.fetch"] = fetchEight
-	gauging((*dials).inMethod, shared).ExpectViolation(t, "", "Seven")
+	gauging((*dials).inMethod, shared).ExpectViolation(t, "Seven")
 }
 
 // A stub for error.Error runs for an error the library made too.
 func TestAStubForTheTextOfAnError(t *testing.T) {
-	gauging((*dials).textOf, nil).ExpectViolation(t, "", "Seven")
-	gauging((*dials).textOf, map[string]any{"error.Error": textSeven}).Verify(t, "")
-	gauging((*dials).textOf, map[string]any{"error.Error": textEight}).ExpectViolation(t, "", "Seven")
+	gauging((*dials).textOf, nil).ExpectViolation(t, "Seven")
+	gauging((*dials).textOf, map[string]any{"error.Error": textSeven}).Verify(t)
+	gauging((*dials).textOf, map[string]any{"error.Error": textEight}).ExpectViolation(t, "Seven")
 }

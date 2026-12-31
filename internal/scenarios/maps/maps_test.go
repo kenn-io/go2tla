@@ -28,7 +28,7 @@ func TestWhatStopsAGoProgramOnAMapStopsTheModel(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			want := scenariotest.GoPanic(t, fresh(), run)
-			failure := scenariotest.Panic(t, scenariotest.Actor(fresh, run), scenariotest.Stored(t, 42))
+			failure := scenariotest.Panic(t, scenariotest.WithContract(scenariotest.Actor(fresh, run), scenariotest.Stored(t, 42)))
 			if got := failure.State["fatal error"]; len(got) < len(want) || got[:len(want)] != want {
 				t.Errorf("fatal error %q, want Go's %q", got, want)
 			}

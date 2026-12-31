@@ -24,11 +24,11 @@ func TestShortStub(t *testing.T) {
 		t.Run(key, func(t *testing.T) {
 			s := scenariotest.One(fresh, run, "Counted", counted)
 			// Without the stub, the call returns samples.
-			s.ExpectViolation(t, "", "Counted")
+			s.ExpectViolation(t, "Counted")
 			s.Stubs = map[string]any{key: func(string, string) int { return 2 }}
-			s.Verify(t, "")
+			s.Verify(t)
 			s.Stubs[key] = func(string, string) int { return 3 }
-			s.ExpectViolation(t, "", "Counted")
+			s.ExpectViolation(t, "Counted")
 		})
 	}
 }
