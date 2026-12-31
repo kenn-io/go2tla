@@ -190,15 +190,12 @@ func (r *Reader) choices(id string) []string {
 		return []string{o.Name, id}
 	}
 	numbered := o.Name + "#" + o.Number
+	_, made, _ := strings.Cut(id, "@")
 	if o.Kind == extract.MapObject || o.Kind == extract.ArrayObject || o.Kind == extract.ChanObject {
-		return []string{numbered, id}
+		return []string{numbered, o.Name + "@" + made, id}
 	}
-	names := []string{o.Name, numbered}
-	if _, place, ok := strings.Cut(id, "@"); ok {
-		place, _, _ = strings.Cut(place, "#")
-		names = append(names, o.Name+"@"+place)
-	}
-	return append(names, id)
+	place, _, _ := strings.Cut(made, "#")
+	return []string{o.Name, numbered, o.Name + "@" + place, o.Name + "@" + made, id}
 }
 
 // owner finds the object whose field lives in the object id.
@@ -221,9 +218,6 @@ func (r *Reader) object(id string) extract.Object {
 			o.Kind = extract.CellObject
 		}
 		return o
-	}
-	if _, ok := extract.Sentinel(id); ok {
-		return extract.Object{Kind: extract.ErrorObject}
 	}
 	if owner, path, ok := r.owner(id); ok {
 		t := r.object(owner).Type
@@ -295,8 +289,9 @@ func (s *step) add(path string, t types.Type, was, is *node) {
 		}
 		return
 	}
-	before, after := s.pair(t, was, is)
-	s.say("%s: %s -> %s%s", path, before, after, s.moved(t, was, is))
+	moved := s.moved(t, was, is)
+	before, after := s.pair(t, was, is, moved != "")
+	s.say("%s: %s -> %s%s", path, before, after, moved)
 }
 
 // addFields says which fields differ, in the order the struct has them. It
@@ -323,14 +318,19 @@ func (s *step) addFields(path string, st *types.Struct, was, is *node) bool {
 	return true
 }
 
-// pair writes two values that differ, so that the text differs too.
-func (s *step) pair(t types.Type, was, is *node) (string, string) {
+// pair writes two values that differ, so that the text differs too, unless
+// what follows them says how they differ.
+func (s *step) pair(t types.Type, was, is *node, said bool) (string, string) {
 	_, plain := under[*types.Slice](t)
 	old, now := s.before(), s.after()
 	// What a slice itself is part of, moved says.
 	old.plain, now.plain = plain, plain
+	// The elements count as shown only where this text is the one used.
+	old.shown, now.shown = map[cellOf]bool{}, map[cellOf]bool{}
 	before, after := old.value(was, t), now.value(is, t)
-	if before != after {
+	if before != after || said {
+		maps.Copy(s.left, old.shown)
+		maps.Copy(s.shown, now.shown)
 		return before, after
 	}
 	if before, after = s.readable(was.text), s.readable(is.text); before != after {
@@ -340,7 +340,7 @@ func (s *step) pair(t types.Type, was, is *node) (string, string) {
 }
 
 // moved says which array a slice is now a part of, where that changed and the
-// array is not one the step made for it.
+// array is not one the step made for it alone.
 func (s *step) moved(t types.Type, was, is *node) string {
 	if _, ok := under[*types.Slice](t); !ok {
 		return ""
@@ -351,7 +351,7 @@ func (s *step) moved(t types.Type, was, is *node) string {
 	case !ok1 || !ok2 || b[0].text == `""` || a[0].text == b[0].text && a[1].text == b[1].text:
 		return ""
 	case a[0].text == `""`:
-		return s.after().of(b[0], b[1])
+		return s.after().of(b[0], b[1], b[2])
 	}
 	return " (" + s.part(a[0], a[1]) + " -> " + s.part(b[0], b[1]) + ")"
 }
@@ -370,13 +370,19 @@ func (s *step) before() *writer {
 }
 
 func (s *step) after() *writer {
-	return &writer{Reader: s.Reader, heap: s.is, shown: s.shown, made: s.madeNow}
+	return &writer{Reader: s.Reader, heap: s.is, shown: s.shown, own: s.owned}
 }
 
-// madeNow reports an array the step made.
-func (s *step) madeNow(array string) bool {
-	_, old := s.was.object(array)
-	return !old
+// owned reports an array the step made that one slice alone has, all of it.
+// Which array a slice has matters once another has it too, or once the array
+// has a line of its own.
+func (s *step) owned(array, size string) bool {
+	n, ok := s.is.object(array)
+	if _, old := s.was.object(array); old || !ok || len(s.places(s.is)[array]) != 1 {
+		return false
+	}
+	parts, ok := n.fields("e", "c")
+	return ok && size == strconv.Itoa(len(parts[0].items)) && capacity(parts) == ""
 }
 
 func (r *Reader) reference(id *node) string {
@@ -648,7 +654,12 @@ func (s *step) enter(actor string, locals *node, slots []extract.Slot) {
 		if !ok {
 			continue
 		}
-		given = append(given, slot.Name+": "+s.slotValue(slot, v, s.after()))
+		value := s.slotValue(slot, v, s.after())
+		if slot.Assigned {
+			// What the call was given is gone where the step also changed it.
+			value = "now " + value
+		}
+		given = append(given, slot.Name+": "+value)
 	}
 	s.say("%s enters %s(%s)", actor, slots[0].Func, strings.Join(given, ", "))
 }
@@ -744,14 +755,12 @@ func (s *step) arrays() {
 		}
 	}
 	for _, e := range s.written {
-		before, held := s.holder(e.array, e.index, s.was)
-		if at := (cellOf{e.array, e.index}); s.shown[at] && (s.left[at] || !held) {
-			// The line of a slice shows the element on both sides, or it was
-			// beyond the end of every slice before.
+		if at := (cellOf{e.array, e.index}); s.shown[at] && (s.left[at] || e.was == nil) {
+			// The line of a slice shows what the element was and is.
 			continue
 		}
-		path, ok := s.holder(e.array, e.index, s.is)
-		if !ok || path != before {
+		path := s.holder(e.array, e.index, s.is)
+		if path == "" || path != s.holder(e.array, e.index, s.was) {
 			path = fmt.Sprintf("%s[%d]", s.names[e.array], e.index)
 		}
 		if e.was == nil {

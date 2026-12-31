@@ -149,8 +149,10 @@ func (r *Reader) hidden(before, after map[string]string, text func(before, after
 				if was != nil {
 					check("undone", was)
 				}
-				if other := is.other(); other != nil && (was == nil || !same(other, was)) {
-					check("set", other)
+				for _, other := range is.others(roots["goHeap"].keys) {
+					if was == nil || !same(other, was) {
+						check("set", other)
+					}
 				}
 				return
 			}
@@ -200,17 +202,25 @@ func entries(like *node, keys []string, items []*node) *node {
 	return &node{kind: like.kind, keys: keys, items: items}
 }
 
-// other gives a value of the same kind as a leaf's.
-func (n *node) other() *node {
+// others gives values of the same kind as a leaf's. For the identity of an
+// object they include every other object of its kind, equal or not.
+func (n *node) others(ids []string) (other []*node) {
 	switch {
 	case n.text == "TRUE":
-		return &node{text: "FALSE"}
+		return []*node{{text: "FALSE"}}
 	case n.text == "FALSE":
-		return &node{text: "TRUE"}
+		return []*node{{text: "TRUE"}}
 	case digits.MatchString(n.text):
-		return &node{text: "77"}
+		return []*node{{text: "77"}}
 	case strings.HasPrefix(n.text, `"`):
-		return &node{text: `"zq"`}
+		other = append(other, &node{text: `"zq"`})
+		if kind, _, ok := strings.Cut(n.text, "@"); ok {
+			for _, id := range ids {
+				if id != n.text && strings.HasPrefix(id, kind+"@") {
+					other = append(other, &node{text: id})
+				}
+			}
+		}
 	}
-	return nil
+	return other
 }

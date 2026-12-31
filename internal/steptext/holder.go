@@ -40,8 +40,17 @@ func (r *Reader) references(in state) map[string][]reference {
 			}
 			return
 		}
+		if n.kind == tuple && len(n.items) > 0 {
+			if _, ok := tla.Unquote(n.items[0].text); ok {
+				// An interface or a function value, whose parts Go does not
+				// index. What it holds is held in a place of no name.
+				path = ""
+			}
+		}
 		for i, item := range n.items {
 			switch {
+			case n.kind == tuple && path == "":
+				walk("", local, item)
 			case n.kind == tuple:
 				walk(fmt.Sprintf("%s[%d]", path, i), local, item)
 			default:
@@ -135,16 +144,17 @@ func (s *step) held(id string) string {
 	return p.path
 }
 
-// holder names an element of an array by a slice that has it in a state.
-func (s *step) holder(array string, index int, in state) (string, bool) {
+// holder names an element of an array by a slice that has it in a state, or
+// gives "" where no slice with a name does.
+func (s *step) holder(array string, index int, in state) string {
 	all := s.places(in)[array]
 	p, ok := choose(slices.DeleteFunc(slices.Clone(all), func(p reference) bool { return index < p.from || index >= p.from+p.size }))
 	if !ok {
-		return "", slices.ContainsFunc(all, func(p reference) bool { return index >= p.from && index < p.from+p.size })
+		return ""
 	}
 	path := fmt.Sprintf("%s[%d]", p.path, index-p.from)
 	if len(all) > 1 {
 		path += " (" + s.names[array] + ")"
 	}
-	return path, true
+	return path
 }

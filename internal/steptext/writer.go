@@ -20,9 +20,9 @@ type writer struct {
 	heap state
 	// shown gets each element of an array the text shows.
 	shown map[cellOf]bool
-	// made reports an array the step made. plain is set for a slice whose
-	// line says itself which array it is part of.
-	made  func(array string) bool
+	// own reports an array that needs no name beside the slice that has it.
+	// plain is set for a slice whose line says itself which array it has.
+	own   func(array, size string) bool
 	plain bool
 	// depth counts the slices around the value: one can hold itself.
 	depth int
@@ -239,16 +239,16 @@ func (w *writer) slice(n *node, u *types.Slice) (string, bool) {
 		w.shown[cellOf{id, from + i}] = true
 	}
 	if !w.plain {
-		shown += w.of(f[0], f[1])
+		shown += w.of(f[0], f[1], f[2])
 	}
 	return shown, true
 }
 
-// of names the array a slice is part of, unless the step made it and the
-// slice starts where it does.
-func (w *writer) of(array, from *node) string {
+// of names the array a slice is part of, unless it is the slice's own and the
+// slice shows all of it.
+func (w *writer) of(array, from, size *node) string {
 	id, _ := tla.Unquote(array.text)
-	if from.text == "0" && w.made != nil && w.made(id) {
+	if from.text == "0" && w.own != nil && w.own(id, size.text) {
 		return ""
 	}
 	return " of " + w.part(array, from)

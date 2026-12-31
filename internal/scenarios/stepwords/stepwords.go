@@ -30,6 +30,7 @@ type desk struct {
 	ids   []int
 	old   []int
 	count map[string]int
+	named map[string][]int
 	byID  map[int]*job
 	calls chan int
 	first *job
@@ -160,5 +161,79 @@ func (d *desk) rename() {
 	d.mu.Unlock()
 	d.mu.Lock()
 	d.in.name = long + "two"
+	d.mu.Unlock()
+}
+
+// labels is a table the package only reads.
+var labels = map[string]string{"s": "small"}
+
+// share gives two fields one new array, and own gives each its own.
+func (d *desk) share() {
+	ids := []int{1}
+	d.mu.Lock()
+	d.old, d.ids = ids, ids
+	d.mu.Unlock()
+}
+
+func (d *desk) own() {
+	d.mu.Lock()
+	d.old, d.ids = []int{1}, []int{1}
+	d.mu.Unlock()
+}
+
+// bump changes its parameter before its first synchronization point.
+func (d *desk) bump(n int) (sum int) {
+	n++
+	sum = n + 1
+	d.mu.Lock()
+	d.in.pair[0] = sum
+	d.mu.Unlock()
+	return sum
+}
+
+func (d *desk) bumps() { d.bump(1) }
+
+func (d *desk) inMap() {
+	d.mu.Lock()
+	d.named = map[string][]int{"a": {1}}
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.named["a"][0]++
+	d.mu.Unlock()
+}
+
+// shift moves a slice on and writes what it had into the new place.
+func (d *desk) shift() {
+	d.mu.Lock()
+	d.ids = []int{1, 2}[:1]
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.ids = d.ids[1:2]
+	d.ids[0] = 1
+	d.mu.Unlock()
+}
+
+func (d *desk) captureTwo() {
+	a, b := 1, 2
+	add := func() { a++; b += 2 }
+	d.mu.Lock()
+	add()
+	d.mu.Unlock()
+}
+
+func (d *desk) label() {
+	d.mu.Lock()
+	d.in.name = labels["s"]
+	d.mu.Unlock()
+}
+
+// boxed keeps a slice in an interface and in a variable.
+func (d *desk) boxed() {
+	ids := []int{1}
+	d.mu.Lock()
+	d.any = ids
+	d.mu.Unlock()
+	d.mu.Lock()
+	ids[0] = 2
 	d.mu.Unlock()
 }

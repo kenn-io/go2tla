@@ -44,6 +44,7 @@ type desk struct {
 	rate  float64
 	first *job
 	ids   []int
+	old   []int
 	jobs  []*job
 	count map[string]int
 	calls chan int
@@ -189,6 +190,7 @@ func (d draw) desk() map[string]string {
 		"rate":  d.from(`"0"`, `"1.5"`, `"{made up}"`),
 		"first": d.job(),
 		"ids":   d.slice(idsID, moreID),
+		"old":   d.slice(idsID, moreID),
 		"jobs":  d.slice(jobsID),
 		"count": d.from(`""`, fmt.Sprintf("%q", countID)),
 		"calls": d.from(`""`, fmt.Sprintf("%q", callsID)),
@@ -249,6 +251,15 @@ func (d draw) step(w world) world {
 	return next
 }
 
+// unmade takes the two arrays of integers out of a world, so that a step from
+// it makes them.
+func (w world) unmade() {
+	delete(w.heap, idsID)
+	delete(w.heap, moreID)
+	none := `[a |-> "", o |-> 0, n |-> 0]`
+	w.desk["ids"], w.desk["old"], w.locals["1.ids"] = none, none, none
+}
+
 func (d draw) text(w world) map[string]string {
 	heap := []string{fmt.Sprintf("%q :> %s", deskID, d.fields(w.desk))}
 	for _, id := range slices.Sorted(maps.Keys(w.heap)) {
@@ -281,7 +292,11 @@ func TestAStepHidesNoChange(t *testing.T) {
 	hegel.Test(t, func(ht *hegel.T) {
 		d := draw{ht}
 		w := d.world()
-		before, after := d.text(w), d.text(d.step(w))
+		next := d.step(w)
+		if hegel.Draw(ht, hegel.Booleans()) {
+			w.unmade()
+		}
+		before, after := d.text(w), d.text(next)
 		r := New(p, []map[string]string{before, after}, times)
 		if hidden, _ := r.hidden(before, after, func(a, b map[string]string) string { return joined(r.Changes(a, b)) }); len(hidden) > 0 {
 			ht.Fatalf("the text does not depend on %q:\n%s", hidden[0], joined(r.Changes(before, after)))

@@ -24,8 +24,9 @@ type Slot struct {
 	// function called.
 	Frame int
 	Func  string
-	// Given is set for a receiver, a parameter and a named result.
-	Given bool
+	// Given is set for a receiver and a parameter, and Assigned for one that
+	// the function may have given another value since.
+	Given, Assigned bool
 	// Shared is set for a variable that lives in an object of its own. The
 	// slot then holds that object and not the value.
 	Shared bool
@@ -59,14 +60,14 @@ func (p *Program) Slots(actor string, pc int) []Slot {
 		labels, reads := r.variableNames(), r.readsFrom(pc)
 		var slots []Slot
 		for f := r.activeFrame(pc); f != nil; f = f.parent {
-			slots = append(p.frameSlots(f, lay.nested, labels, reads), slots...)
+			slots = append(p.frameSlots(r, f, lay.nested, labels, reads), slots...)
 		}
 		return slots
 	}
 	return nil
 }
 
-func (p *Program) frameSlots(f *frame, nested bool, labels map[*types.Var]string, reads map[string]bool) []Slot {
+func (p *Program) frameSlots(r *routine, f *frame, nested bool, labels map[*types.Var]string, reads map[string]bool) []Slot {
 	vars := map[string]*types.Var{}
 	for v, key := range f.vars {
 		if key != "" && v.Name() != "" && v.Name() != "_" {
@@ -80,7 +81,8 @@ func (p *Program) frameSlots(f *frame, nested bool, labels map[*types.Var]string
 			s.Index = i + firstSlot
 		}
 		if v := vars[k.key]; v != nil {
-			s.Var, s.Name, s.Given, s.Shared = labels[v], v.Name(), beforeBody(f.node, v.Pos()), p.shared[v]
+			s.Var, s.Name, s.Given, s.Shared = labels[v], v.Name(), isParameter(f.node, v.Pos()), p.shared[v]
+			s.Assigned = s.Given && !s.Shared && r.assigns(f, k.key)
 		}
 		for _, d := range f.deferrals {
 			for e, key := range d.copies {
@@ -177,13 +179,30 @@ func (r *routine) variableNames() map[*types.Var]string {
 	return labels
 }
 
-// beforeBody reports a position in what comes before a function's body.
-func beforeBody(fn ast.Node, pos token.Pos) bool {
+// isParameter reports the position of a function's receiver or parameter, and
+// not that of a named result.
+func isParameter(fn ast.Node, pos token.Pos) bool {
+	within := func(list *ast.FieldList) bool { return list != nil && list.Pos() <= pos && pos < list.End() }
 	switch fn := fn.(type) {
 	case *ast.FuncDecl:
-		return fn.Body != nil && pos < fn.Body.Pos()
+		return within(fn.Recv) || within(fn.Type.Params)
 	case *ast.FuncLit:
-		return pos < fn.Body.Pos()
+		return within(fn.Type.Params)
+	}
+	return false
+}
+
+// assigns reports a slot of a call that an instruction after the one that
+// starts the call writes.
+func (r *routine) assigns(f *frame, key string) bool {
+	last := f.endPC
+	if last < 1 || last > len(r.instrs) {
+		last = len(r.instrs)
+	}
+	for _, in := range r.instrs[min(max(f.startPC, 1), last):last] {
+		if strings.Contains(in.body, write(key)) {
+			return true
+		}
 	}
 	return false
 }
@@ -260,7 +279,7 @@ func (p *Program) Object(id string) (Object, bool) {
 	case o.Type == nil:
 	case strings.HasPrefix(pool.typ, varSite):
 		o.Kind, o.Name = CellObject, short(o.Type)
-		if pool.variable != "" {
+		if pool.variable != "" && pool.variable != severalVariables {
 			o.Name = "variable " + pool.variable
 		}
 		if _, ok := o.Type.Underlying().(*types.Struct); ok && !waitGroupType(o.Type) {
@@ -278,8 +297,14 @@ func (p *Program) Object(id string) (Object, bool) {
 
 // globalObject looks up an object made before Setup for a package variable.
 func (p *Program) globalObject(id string) (Object, bool) {
+	if p.home == nil {
+		return Object{}, false
+	}
+	if name, ok := Sentinel(id); ok {
+		return p.table(name)
+	}
 	name, ok := GlobalName(id)
-	if _, made := p.globals[quote(id)]; !ok || !made || p.home == nil {
+	if _, made := p.globals[quote(id)]; !ok || !made {
 		return Object{}, false
 	}
 	name, isMap := strings.CutSuffix(name, " map")
@@ -293,6 +318,23 @@ func (p *Program) globalObject(id string) (Object, bool) {
 	}
 	if isMap {
 		o.Kind, o.Name = MapObject, name+"'s map"
+	}
+	return o, true
+}
+
+// table looks up a value that a variable of the scenario's package holds and
+// nothing changes. A map has its keys, and an error has a text.
+func (p *Program) table(name string) (Object, bool) {
+	v, ok := p.home.Scope().Lookup(name).(*types.Var)
+	if !ok {
+		return Object{}, false
+	}
+	o := Object{Name: name, Type: v.Type()}
+	switch v.Type().Underlying().(type) {
+	case *types.Map:
+		o.Kind = MapObject
+	case *types.Interface:
+		o.Kind = ErrorObject
 	}
 	return o, true
 }
@@ -312,8 +354,8 @@ func (p *Program) FuncName(name string) string {
 	return strings.ReplaceAll(name, p.homePrefix(), "")
 }
 
-// Sentinel gives the package variable that holds an error made once, from the
-// error's identity.
+// Sentinel gives the package variable that holds a value made once, as an
+// error or a table, from the value's identity.
 func Sentinel(id string) (string, bool) {
 	name, ok := strings.CutPrefix(id, globalSite+" ")
 	return name, ok && !strings.HasPrefix(name, "&")
