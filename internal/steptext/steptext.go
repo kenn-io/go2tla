@@ -45,6 +45,7 @@ type Reader struct {
 	names    map[string]string
 	slots    map[at][]extract.Slot
 	states   []state
+	parsed   parsed
 	// paths has the ways through each step, where the checker told them.
 	paths map[int]ways
 	// ran names the caller whose step led to each state, where it is one.
@@ -86,7 +87,7 @@ const indent = "\n          "
 // all of its steps. readable writes the times and the large integers in the
 // checker's text of one value.
 func New(p Program, states []map[string]string, readable func(string) string) *Reader {
-	r := &Reader{p: p, readable: readable, names: map[string]string{}, slots: map[at][]extract.Slot{}}
+	r := &Reader{p: p, readable: readable, names: map[string]string{}, slots: map[at][]extract.Slot{}, parsed: parsed{}}
 	for _, text := range states {
 		r.states = append(r.states, r.state(text))
 	}
@@ -160,6 +161,7 @@ func (r *Reader) changes(header, by string, ways ways, was, is state) ([]string,
 	s.takesLock()
 	s.wakes()
 	s.locals()
+	s.shorten()
 	s.arrays()
 	for _, name := range slices.Sorted(maps.Keys(is.rest)) {
 		if old, ok := was.rest[name]; ok {
@@ -365,7 +367,7 @@ type state struct {
 }
 
 func (r *Reader) state(text map[string]string) state {
-	s := state{heap: parse(text["goHeap"]), locals: parse(text["goLocals"]), pcs: parse(text["goPC"]), wake: parse(text["goWake"]), rest: maps.Clone(text)}
+	s := state{heap: r.parsed.parse(text["goHeap"]), locals: r.parsed.parse(text["goLocals"]), pcs: r.parsed.parse(text["goPC"]), wake: r.parsed.parse(text["goWake"]), rest: maps.Clone(text)}
 	for _, name := range []string{
 		"goHeap", "goLocals", "goPC", "goWake",
 		// goRoot never changes. Why a run stopped is the result itself, and
@@ -520,11 +522,18 @@ type step struct {
 	// others it changed.
 	fresh   []string
 	written []element
+	// returned has the lines about a value that a caller is about to return.
+	returned []returned
 	// unsure is set while the lines are about a call that may be another one than
 	// before the step.
 	unsure bool
 	// seen keeps the references of a state, by its text.
 	seen map[string]map[string][]reference
+}
+
+type returned struct {
+	line  int
+	value string
 }
 
 // cellOf is one element of an array of the heap.
@@ -1240,7 +1249,9 @@ func (s *step) keeps(actor string, slot extract.Slot, is *node) {
 	case !slot.Returns && slot.From == "":
 		s.left.working++
 	case slot.Returns:
-		s.say("%s is about to return %s from %s", actor, s.after().value(is, slot.Type), slot.Func)
+		value := s.after().value(is, slot.Type)
+		s.say("%s is about to return %s from %s", actor, value, slot.Func)
+		s.returned = append(s.returned, returned{len(s.parts[s.part]) - 1, value})
 	default:
 		used, known := s.used(actor, slot)
 		switch {
@@ -1250,6 +1261,29 @@ func (s *step) keeps(actor string, slot extract.Slot, is *node) {
 			s.left.working++
 		default:
 			s.say("%s has the result of %s, not used yet: %s", actor, slot.From, s.after().value(is, slot.Type))
+		}
+	}
+}
+
+// shorten names the variable whose line shows a long value that is about to be
+// returned, in place of the value.
+func (s *step) shorten() {
+	for _, r := range s.returned {
+		if len(r.value) <= 40 {
+			continue
+		}
+		for i, line := range s.parts[own] {
+			body, _, _ := strings.Cut(line, "  (")
+			of, ok := strings.CutSuffix(body, " -> "+r.value)
+			if !ok {
+				of, ok = strings.CutSuffix(body, " is "+r.value)
+			} else {
+				of, _, _ = strings.Cut(of, ": ")
+			}
+			if ok && i != r.line {
+				s.parts[own][r.line] = strings.Replace(s.parts[own][r.line], r.value, "what "+of+" is", 1)
+				break
+			}
 		}
 	}
 }

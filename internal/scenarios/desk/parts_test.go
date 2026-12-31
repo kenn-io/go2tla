@@ -86,3 +86,34 @@ func TestAUsedResultIsNotCalledUnused(t *testing.T) {
 		t.Errorf("want the variable and no unused result:\n%s", text)
 	}
 }
+
+// Each kind of object names the line that made it, those too that the model has a
+// form of its own for.
+func TestEveryNewObjectNamesItsLine(t *testing.T) {
+	v := scenariotest.Printed(t, go2tla.Scenario[*Store]{
+		Setup: emptyStore, Actors: map[string]func(*Store){"Ann": (*Store).Fill},
+		Rules: map[string]func(*Store) bool{"Rule": func(*Store) bool { return !go2tla.Done("Ann") }},
+	}, "Rule")
+	text := strings.Join(v.Steps, "\n")
+	for _, want := range []string{
+		"new sync.OnceFunc: not run  (kinds.go:30)", "new sync.OnceValue: not run, results {checker: <<0>>}  (kinds.go:37)", "characters}  (kinds.go:40)",
+		"new chan int#Ann.1 {buffer: [], capacity: 1}  (kinds.go:44)", `new error "no store: gone" wrapping errGone  (kinds.go:45)`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the text has no %q:\n%s", want, text)
+		}
+	}
+}
+
+// A long value that is about to be returned stands once in a step.
+func TestAReturnedValueIsNotRepeated(t *testing.T) {
+	v := scenariotest.Printed(t, go2tla.Scenario[*Office]{
+		Setup: newOffice, Actors: map[string]func(*Office){"Ann": (*Office).Tell},
+		Rules: map[string]func(*Office) bool{"Rule": func(*Office) bool { return !go2tla.Done("Ann") }},
+	}, "Rule")
+	text := strings.Join(v.Steps, "\n")
+	if value := `{title: "the office at noon", seats: 2, taken: 7, last: 12}`; strings.Count(text, value) != 1 ||
+		!strings.Contains(text, "Ann is about to return what Ann's r is from Office.report") {
+		t.Errorf("want the value once, and its variable where it is returned:\n%s", text)
+	}
+}

@@ -21,8 +21,6 @@ const retraceLimit = 5 * time.Second
 func retrace(ctx context.Context, bin string, p *extract.Program, actions []string, states []map[string]string) (steps map[int][]extract.Ran, why string) {
 	ctx, span := telemetry.Start(ctx, "go2tla.retrace")
 	defer span.End()
-	ctx, cancel := context.WithTimeout(ctx, retraceLimit)
-	defer cancel()
 	source := p.Replay(actions, states)
 	if source == "" {
 		return nil, ""
@@ -38,9 +36,13 @@ func retrace(ctx context.Context, bin string, p *extract.Program, actions []stri
 	}
 	// What it printed is good also where it failed or had no more time.
 	// Replayed reads the lines in the order of one worker.
-	out := invokeChecker(ctx, bin, "-json", "-workers", "1", "-config", cfg, root)
+	limited, cancel := context.WithTimeout(ctx, retraceLimit)
+	defer cancel()
+	out := invokeChecker(limited, bin, "-json", "-workers", "1", "-config", cfg, root)
 	switch {
 	case ctx.Err() != nil:
+		why = "the check was ended: " + ctx.Err().Error()
+	case limited.Err() != nil:
 		why = fmt.Sprintf("the checker had %v for it", retraceLimit)
 	case out.err != nil:
 		why = "the checker stopped: " + oneLine(out.err.Error())

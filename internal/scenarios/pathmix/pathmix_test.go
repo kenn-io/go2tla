@@ -17,17 +17,19 @@ import (
 
 var (
 	placed   = regexp.MustCompile(`^(.*?)(?:  \((?:programs\.go:([\d, .]+)|(line not known))\))?$`)
-	variable = regexp.MustCompile(`^(?:([AB]'s (?:v\d+|by))(?: in [\w.]+)?|(?:new )?(variable v\d+)(?:#[\w.]+)?)(: | = | is )(.*)$`)
+	variable = regexp.MustCompile(`^(?:([AB]'s (?:v\d+|by))(?: in [\w.]+)?|(?:new )?(variable (?:v\d+|by))(?:#[\w.]+)?)(: | = | is )(.*)$`)
 	place    = regexp.MustCompile(`^(desk(?:\.\w+)+(?:\[[^\]]*\]){0,2})(?: \(\[\]int[^)]*\))?(: | = | deleted, was )(.*)$`)
 	fresh    = regexp.MustCompile(`^new \[\]int\S* (\[.*\])$`)
 	inSlice  = regexp.MustCompile(`^(desk\.list|desk\.rows\["a"\])\[(\d+)\]$`)
 	// part is a slice whose elements the text does not show, as the step wrote to
 	// some of them later, and hasArray says which array one had before.
 	part     = regexp.MustCompile(`^(\[\]int\S*?)\[(\d+):(\d+)\]$`)
-	hasArray = regexp.MustCompile(` of (\[\]int\S*)$`)
+	hasArray = regexp.MustCompile(` of (\[\]int\S*)(?: from element \d+)?$`)
+	movedTo  = regexp.MustCompile(` \(\[\]int[^()]* -> \[\]int[^()]*\)$`)
 	element  = regexp.MustCompile(`^(\[\]int\S*?)(\[\d+\])(?:: (\S+) -> | = )(\S+)$`)
 	enters   = regexp.MustCompile(`^[AB] enters desk\.((?:help|work)\w+)\(`)
-	object   = regexp.MustCompile(`^new (?:variable (v\d+)|(?:int|bool)(?:@[^\s#]+)?)(?:#\S+)? = (\S+)$`)
+	object   = regexp.MustCompile(`^new (?:variable (v\d+|by)|(?:int|bool)(?:@[^\s#]+)?)(?:#\S+)? = (\S+)$`)
+	alike    = regexp.MustCompile(`^new (?:int|bool)\S*\.(\d+) to (\d+) = (\S+)$`)
 	numbered = regexp.MustCompile(`\]?(?:int|bool)(?:@[^\s#]+)?#[\w.]+`)
 	inName   = regexp.MustCompile(`[@ ]programs\.go:(\d+)`)
 	// array is what the text says of the array a slice has.
@@ -38,7 +40,7 @@ var (
 // have in the code: where a program has several, the text numbers them.
 func objects(text string) map[string]string {
 	names := map[string]string{}
-	for _, m := range regexp.MustCompile(`([AB]'s v\d+)(?: in [\w.]+)? is ((?:int|bool)(?:@[^\s#]+)?#[\w.]+)`).FindAllStringSubmatch(text, -1) {
+	for _, m := range regexp.MustCompile(`([AB]'s (?:v\d+|by))(?: in [\w.]+)? is ((?:int|bool)(?:@[^\s#]+)?#[\w.]+)`).FindAllStringSubmatch(text, -1) {
 		names[m[2]] = m[1]
 	}
 	return names
@@ -65,7 +67,7 @@ type judgement struct {
 	// doubt is set where the run did what may be in the state and not in the
 	// text: it read the clock, or gave a value to a variable whose block ended in
 	// the same step. This may be another run than the one the text is about.
-	doubt bool
+	doubt int
 }
 
 func (j *judgement) bad(value bool, line, format string, args ...any) {
@@ -92,6 +94,20 @@ func (j *judgement) judge(text []string, step noted) {
 			// A name or a reading of the clock may have the place in it.
 			at = lines(in[len(in)-1][1])
 		}
+		if m := alike.FindStringSubmatch(said); m != nil {
+			// Several objects that one line made share a line.
+			first, _ := strconv.Atoi(m[1])
+			last, _ := strconv.Atoi(m[2])
+			for i, one := range objects {
+				if g := one[len(one)-1]; first <= last && !shown[i] && g.value == m[3] && one[0].line == at[max(0, len(at)-1)] {
+					shown[i], first = true, first+1
+				}
+			}
+			if first <= last {
+				j.bad(true, line, "Go made fewer")
+			}
+			continue
+		}
 		said = numbered.ReplaceAllStringFunc(said, func(name string) string {
 			// An array of integers has a name of the same kind.
 			if of, ok := j.names[strings.TrimPrefix(name, "]")]; ok && name[0] != ']' {
@@ -114,11 +130,11 @@ func (j *judgement) judge(text []string, step noted) {
 			for _, n := range at {
 				if !slices.Contains(changed, n) {
 					// A reading of the clock is another one on another line.
-					j.bad(name == "desk.seen", line, "line %d did not change it, but %v", n, changed)
+					j.bad(mine(name), line, "line %d did not change it, but %v", n, changed)
 				}
 			}
 			if len(changed) == 0 || len(at) == 0 || at[len(at)-1] != changed[len(changed)-1] && !noNews {
-				j.bad(name == "desk.seen", line, "lines %v changed it, the last one last", changed)
+				j.bad(mine(name), line, "lines %v changed it, the last one last", changed)
 			}
 		}
 		if m := enters.FindStringSubmatch(said); m != nil {
@@ -143,6 +159,10 @@ func (j *judgement) judge(text []string, step noted) {
 				covered[name] = true
 				continue
 			}
+			if fit < 0 && m[1] == "by" {
+				// The twin notes a parameter only where the function assigns it.
+				continue
+			}
 			if fit < 0 {
 				j.bad(true, line, "Go made no variable with this value")
 				continue
@@ -153,7 +173,7 @@ func (j *judgement) judge(text []string, step noted) {
 		}
 		if m := variable.FindStringSubmatch(strings.TrimPrefix(said, "new ")); m != nil {
 			value := m[4]
-			if strings.Contains(value, "'s v") || strings.Contains(value, "variable v") || strings.Contains(value, "func literal") {
+			if strings.Contains(value, "'s v") || strings.Contains(value, "'s by") || strings.HasPrefix(value, "variable ") || strings.Contains(value, "func literal") {
 				// It lives in an object, or is no value the twin notes.
 				continue
 			}
@@ -192,7 +212,18 @@ func (j *judgement) judge(text []string, step noted) {
 				}
 			}
 			if len(fit) == 0 && len(other) > 0 {
-				fit, j.doubt = other, true
+				fit = other
+				j.doubt++
+			}
+			grew := false
+			for name := range after {
+				grew = grew || name[0] == '#' && step.before[name] == ""
+			}
+			if len(fit) == 0 && (grew || len(j.arrays["open"]) > 0) {
+				// An append of this run of Go may have taken another array where
+				// that of the check had room.
+				j.doubt++
+				continue
 			}
 			if len(fit) == 0 {
 				j.bad(true, line, "no array of Go has this")
@@ -269,7 +300,7 @@ func (j *judgement) judge(text []string, step noted) {
 		j.bad(true, "", "desk.seen, which was zero, has no line")
 	}
 	if len(seen) > 1 || len(seen) == 1 && !covered["desk.seen"] {
-		j.doubt = true
+		j.doubt++
 	}
 	for name, value := range after {
 		if step.before[name] == value || name == "desk.seen" {
@@ -280,7 +311,7 @@ func (j *judgement) judge(text []string, step noted) {
 			// an array that no slice has any more has a line of its own, unless the
 			// check kept that array where this run of Go took another.
 			if !had(after, name) && step.before[name] != "" && !covered[name] {
-				j.doubt = true
+				j.doubt++
 			}
 			continue
 		}
@@ -315,7 +346,7 @@ func (j *judgement) judge(text []string, step noted) {
 	}
 	for _, g := range step.vars {
 		if _, kept := step.kept[g.name]; !kept && !covered[g.name] && slices.Contains(step.calls, g.call) && step.was(g.name, g) != g.value {
-			j.doubt = true
+			j.doubt++
 		}
 	}
 	for name, g := range step.kept {
@@ -332,8 +363,9 @@ func (j *judgement) judge(text []string, step noted) {
 // slice its array and its length. The elements it shows are those from then to the
 // end of the step, and those that another line wrote need a line of their own.
 func (j *judgement) slice(line, name, value string, at []int, step noted, after map[string]string, covered map[string]bool, made func(string, []int, bool)) {
-	was, is, _ := strings.Cut(array.ReplaceAllString(value, ""), " -> ")
-	moved := strings.Contains(value, ") ") || strings.Contains(value, " -> []int") && strings.HasSuffix(value, ")")
+	text := movedTo.ReplaceAllString(value, "")
+	moved := text != value
+	was, is, _ := strings.Cut(text, " -> ")
 	if m := part.FindStringSubmatch(is); m != nil {
 		from, _ := strconv.Atoi(m[2])
 		to, _ := strconv.Atoi(m[3])
@@ -342,7 +374,7 @@ func (j *judgement) slice(line, name, value string, at []int, step noted, after 
 		}
 		before := hasArray.FindStringSubmatch(was)
 		moved = before == nil || before[1] != m[1]
-	} else if is != after[name] {
+	} else if is = hasArray.ReplaceAllString(is, ""); is != after[name] {
 		j.bad(true, line, "it is %s", after[name])
 	}
 	if was = hasArray.ReplaceAllString(was, ""); was != step.before[name] {
@@ -351,21 +383,25 @@ func (j *judgement) slice(line, name, value string, at []int, step noted, after 
 	had, _, _ := strings.Cut(step.before[name+"#"], " ")
 	has, _, _ := strings.Cut(after[name+"#"], " ")
 	if (had != has) != moved {
+		j.arrays["open"] = []string{name}
 		// Go does not say how much room an append or a clone leaves, so the check
 		// may keep an array where this run of Go does not.
-		j.doubt = true
+		j.doubt++
 	}
-	made(name, changes(step, name+"#"), false)
+	// It has one part, so what gave it another array or length before the last
+	// time says nothing.
+	set := changes(step, name+"#")
+	made(name, set[max(0, len(set)-1):], false)
 	covered[name] = true
 	if part.MatchString(is) {
 		return
 	}
-	set, _ := step.lastChange(name + "#")
+	header, _ := step.lastChange(name + "#")
 	for i := range after {
 		if m := inSlice.FindStringSubmatch(i); m != nil && m[1] == name {
 			// What a line wrote to the array that the slice had before shows with
 			// that array.
-			if gave, line := step.lastChange(i); gave == set || had != has && gave < set || line == at[max(0, len(at)-1)] {
+			if gave, line := step.lastChange(i); gave == header || had != has && gave < header || len(at) > 0 && line == at[len(at)-1] {
 				covered[i] = true
 			}
 		}
@@ -433,7 +469,8 @@ func (j *judgement) made(line, value string, step noted, after map[string]string
 	if !found || len(j.problems) > before && len(arrays) > 1 {
 		// This run of Go may have kept an array where the check took another, or
 		// the other way around.
-		j.problems, j.doubt = j.problems[:before], true
+		j.problems = j.problems[:before]
+		j.doubt++
 	}
 }
 
@@ -495,7 +532,7 @@ func (j *judgement) variable(line, name, value string, step noted, at []int, mad
 		if g.call != last.call || g.made {
 			changed, again, found = nil, nil, false
 		}
-		if !found || g.value != last.value || strings.HasSuffix(name, " by") {
+		if !found || g.value != last.value || strings.HasSuffix(name, " by") && !strings.Contains(line, "variable by") {
 			changed, again = append(slices.DeleteFunc(changed, func(n int) bool { return n == g.line }), g.line), nil
 		} else {
 			again = append(again, g.line)
@@ -518,6 +555,13 @@ func (j *judgement) variable(line, name, value string, step noted, at []int, mad
 		changed = append(changed, at[len(at)-1])
 	}
 	made(name, changed, false)
+}
+
+// mine reports a place whose value has the line in it that gave it, in the state
+// if not in the text: a reading of the clock, or the array of a slice. On another
+// line it is another value.
+func mine(name string) bool {
+	return name == "desk.seen" || name == "desk.list" || name == `desk.rows["a"]`
 }
 
 func lines(text string) (all []int) {
@@ -589,7 +633,7 @@ func (p pair) held(steps []told, names map[string]string, choices []int) (w *wat
 		one := &judgement{names: names, arrays: j.arrays, unknown: map[string]string{}}
 		one.judge(step.changed, *w.last())
 		j.named += one.named
-		j.doubt = j.doubt || one.doubt
+		j.doubt += one.doubt
 		for _, p := range one.problems {
 			p.text = fmt.Sprintf("step %d: %s", n+1, p.text)
 			j.problems = append(j.problems, p)
@@ -647,7 +691,7 @@ func TestTheTextIsWhatGoDid(t *testing.T) {
 				ways := map[string]map[string]bool{}
 				for choices := []int{}; choices != nil; tried++ {
 					if tried == 20000 {
-						if far == len(steps) && !best.doubt && len(best.problems) > 0 {
+						if far == len(steps) && best.doubt == 0 && len(best.problems) > 0 {
 							t.Errorf("%s\n%s", best.problems[0].text, v)
 						}
 						mu.Lock()
@@ -658,7 +702,7 @@ func TestTheTextIsWhatGoDid(t *testing.T) {
 					w, j, fit := p.held(steps, names, choices)
 					choices = w.following()
 					// Without doubt is better, and then the worst that Go may do.
-					switch better := best == nil || best.doubt && !j.doubt; {
+					switch better := best == nil || best.doubt > j.doubt; {
 					case fit > far, fit == len(steps) && better, fit == len(steps) && best.doubt == j.doubt && len(j.problems) > len(best.problems):
 						best, ran, far = j, w, fit
 					}
@@ -675,7 +719,7 @@ func TestTheTextIsWhatGoDid(t *testing.T) {
 					t.Errorf("%s\n%s", wrong.text, v)
 				}
 				for name, by := range ways {
-					if len(by) < 2 {
+					if len(by) < 2 && !strings.HasSuffix(name, "desk.seen") {
 						t.Errorf("%s: the line is known: %v\n%s", name, slices.Collect(maps.Keys(by)), v)
 					}
 				}
@@ -688,7 +732,7 @@ func TestTheTextIsWhatGoDid(t *testing.T) {
 					against := func(text []string, step noted) int {
 						j := &judgement{names: names, arrays: map[string][]string{}, unknown: map[string]string{}}
 						j.judge(text, step)
-						if j.doubt && len(j.problems) == 0 {
+						if j.doubt > 0 && len(j.problems) == 0 {
 							return 1
 						}
 						return len(j.problems)

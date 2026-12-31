@@ -29,33 +29,50 @@ const (
 	tuple
 )
 
+// parsed keeps the values read so far by their texts. Most of a state is as it was
+// in the one before it. A value from there does not change.
+type parsed map[string]*node
+
 // parse reads a value. What it does not know is a leaf, which is shown as the
 // checker prints it.
-func parse(text string) *node {
+func parse(text string) *node { return parsed(nil).parse(text) }
+
+func (p parsed) parse(text string) *node {
 	text = strings.TrimSpace(text)
+	if n, ok := p[text]; ok {
+		return n
+	}
+	n := p.read(text)
+	if p != nil && n.kind != leaf {
+		p[text] = n
+	}
+	return n
+}
+
+func (p parsed) read(text string) *node {
 	n := &node{text: text}
 	whole := func(open int) bool { return tla.Closing(text, open) == len(text)-1 }
 	switch {
 	case strings.HasPrefix(text, "<<") && whole(0):
 		if body := strings.TrimSpace(text[2 : len(text)-2]); body != "" {
 			for item := range tla.Split(body, ",") {
-				n.items = append(n.items, parse(item))
+				n.items = append(n.items, p.parse(item))
 			}
 		}
 		n.kind = tuple
 	case strings.HasPrefix(text, "[") && whole(0):
-		if n.entries(text[1:len(text)-1], ",", "|->", strconv.Quote) {
+		if n.entries(p, text[1:len(text)-1], ",", "|->", strconv.Quote) {
 			n.kind = record
 		}
 	case strings.HasPrefix(text, "(") && whole(0):
-		if n.entries(text[1:len(text)-1], "@@", ":>", nil) {
+		if n.entries(p, text[1:len(text)-1], "@@", ":>", nil) {
 			n.kind = function
 		}
 	}
 	return n
 }
 
-func (n *node) entries(body, between, arrow string, spell func(string) string) bool {
+func (n *node) entries(p parsed, body, between, arrow string, spell func(string) string) bool {
 	for item := range tla.Split(body, between) {
 		key, value, ok := tla.Cut(item, arrow)
 		if !ok {
@@ -67,7 +84,7 @@ func (n *node) entries(body, between, arrow string, spell func(string) string) b
 			key = spell(key)
 		}
 		n.keys = append(n.keys, key)
-		n.items = append(n.items, parse(value))
+		n.items = append(n.items, p.parse(value))
 	}
 	return true
 }
@@ -127,6 +144,9 @@ func (n *node) fields(names ...string) ([]*node, bool) {
 // same compares two values. The checker may order the fields of one record
 // in two ways.
 func same(a, b *node) bool {
+	if a == b {
+		return true
+	}
 	if a == nil || b == nil {
 		return a == b
 	}

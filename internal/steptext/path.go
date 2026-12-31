@@ -50,9 +50,9 @@ func (r *Reader) Paths(steps map[int][]extract.Ran, why string) {
 	for n, step := range steps {
 		all := ways{from: map[int][]ran{}}
 		for _, in := range step {
-			one := ran{from: in.From, to: in.To, actor: in.Actor, pc: in.PC, heap: parse(in.Heap)}
+			one := ran{from: in.From, to: in.To, actor: in.Actor, pc: in.PC, heap: r.parsed.parse(in.Heap)}
 			for _, slot := range in.Locals {
-				one.locals = append(one.locals, ranSlot{slot, parse(slot.Value)})
+				one.locals = append(one.locals, ranSlot{slot, r.parsed.parse(slot.Value)})
 			}
 			all.from[in.From] = append(all.from[in.From], one)
 		}
@@ -189,7 +189,8 @@ func part(n *node, key string) *node {
 // ofObject follows what an object of the heap holds.
 func (s *step) ofObject(id string) followed {
 	first, _ := s.was.object(id)
-	return followed{first: first, after: func(in ran) (*node, bool) { return in.heap.at(id) }}
+	key := strconv.Quote(id)
+	return followed{first: first, after: func(in ran) (*node, bool) { return in.heap.entry(key) }}
 }
 
 // variable follows a slot of a caller. old is what it held before the step, or
@@ -279,9 +280,9 @@ func (s *step) writtenAfter(id string) bool {
 	if len(s.ways.one) == 0 {
 		return !same(was, is)
 	}
-	touched := false
+	touched, key := false, strconv.Quote(id)
 	for _, runs := range s.ways.from {
-		touched = touched || slices.ContainsFunc(runs, func(in ran) bool { _, ok := in.heap.at(id); return ok })
+		touched = touched || slices.ContainsFunc(runs, func(in ran) bool { _, ok := in.heap.entry(key); return ok })
 	}
 	if !touched {
 		return false
@@ -308,7 +309,7 @@ func (s *step) writtenAfter(id string) bool {
 			}
 		}
 		// One line of Go may give the elements after the slice.
-		if array, ok := in.heap.at(id); ok && !same(k.array, array) {
+		if array, ok := in.heap.entry(key); ok && !same(k.array, array) {
 			k.array, k.written = array, k.written || !k.at.IsValid() || !sameLine(k.at, at)
 		}
 		return k
@@ -401,20 +402,24 @@ func (s *step) shows(f followed, t types.Type) *shown {
 // ofWhole is shows for an object a step made, which is all in one line.
 func (s *step) ofWhole(id string) *shown {
 	f, o := s.ofObject(id), s.Reader.object(id)
+	key := strconv.Quote(id)
 	all := &shown{always: true, followed: followed{after: func(in ran) (*node, bool) {
-		_, there := in.heap.at(id)
+		_, there := in.heap.entry(key)
 		return &node{text: strconv.FormatBool(there)}, there
 	}}}
 	switch o.Kind {
 	case extract.StructObject, extract.MapObject:
 		all.parts = []*shown{s.shows(f, o.Type)}
 	case extract.CellObject:
-		if value := s.ending(f); value != nil {
-			if _, array := value.at("e"); array {
-				return s.shows(f.part(`"e"`), o.Type)
+		// One that holds neither is of a kind the model has a form of its own for,
+		// as what sync.OnceFunc makes.
+		for _, field := range []string{"v", "e"} {
+			if value := s.ending(f); value != nil {
+				if _, ok := value.at(field); ok {
+					return s.shows(f.part(strconv.Quote(field)), o.Type)
+				}
 			}
 		}
-		return s.shows(f.part(`"v"`), o.Type)
 	case extract.ArrayObject:
 		all.parts = []*shown{s.shows(f.part(`"e"`), types.NewArray(o.Type, 0))}
 	}
@@ -566,6 +571,11 @@ func (s *step) givers() (places []token.Position, known bool) {
 			of = s.shows(*s.on, s.on.typ)
 		}
 		places, known = s.makers(of)
+	}
+	if s.on.whole != "" && known && len(places) == 0 && len(s.ways.one) > 0 {
+		// Something made the object. Without a place the text would say that it
+		// was the line of the step.
+		known = false
 	}
 	if len(places) == 0 && s.on.at.IsValid() && (s.on.after == nil || len(s.ways.one) > 0) {
 		places = []token.Position{s.on.at}

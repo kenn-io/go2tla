@@ -74,3 +74,19 @@ func (o *Office) finish() {
 	o.mu.Lock()
 	o.mu.Unlock()
 }
+
+type report struct {
+	title        string
+	seats, taken int
+	last         int64
+}
+
+// Tell returns a value of many parts from under a lock.
+func (o *Office) Tell() { _ = o.report() }
+
+func (o *Office) report() report {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	r := report{title: "the office at noon", seats: o.seats, taken: 7, last: 12}
+	return r
+}
