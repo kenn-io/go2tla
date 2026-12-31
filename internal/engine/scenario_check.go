@@ -213,8 +213,15 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 			return r
 		}
 		steps := reader()
+		// The checker is that of the search, whatever the environment names when
+		// somebody prints the text.
+		bin, missing := checker(ctx)
 		tell := func(ctx context.Context, r *steptext.Reader) (told []string, final []string) {
-			r.Paths(retrace(ctx, p, actions, states))
+			if missing != nil {
+				r.Paths(nil, oneLine(missing.Error()))
+			} else {
+				r.Paths(retrace(ctx, bin, p, actions, states))
+			}
 			return r.Text(labels)
 		}
 		if check.unprinted {

@@ -33,6 +33,7 @@ type Program interface {
 	StopAt(actor string, pc int) (extract.Stop, bool)
 	RanAt(actor string, pc int) token.Position
 	Uses(actor string, pc int, key string) (reads, sets bool)
+	MayRun(actor string, from, to int) []int
 	WaitsFor(actor string, pc int) (extract.LockPlace, bool)
 	Variable(name string) string
 }
@@ -57,6 +58,8 @@ type leftOut struct {
 	working int
 	// untraced counts the steps whose instructions the checker did not tell.
 	untraced int
+	// why says what kept the check from following them, where it knows.
+	why string
 	// unprinted is set where nobody asked for the lines yet.
 	unprinted bool
 }
@@ -187,6 +190,7 @@ func (r *Reader) Final() []string {
 	}
 	last := r.states[len(r.states)-1]
 	s := r.step(state{}, last)
+	s.final = true
 	var lines []string
 	still, held := 0, r.errorsHeld(last)
 	for i, id := range last.heap.keys {
@@ -258,14 +262,14 @@ func (r *Reader) Holder(actor string) string {
 	switch stop, _ := r.p.StopAt(holder, pc); {
 	case holder == "":
 		return ""
+	case stop.Part == 2 && asks && first == lock && holder != actor:
+		return ", which " + holder + " has asked for"
 	case holder == extract.SetupOwner:
 		// A caller may have that name too, and the state does not tell the two
 		// apart.
 		return ", held by " + holder
 	case holder == actor:
 		return ", which " + actor + " itself holds"
-	case stop.Part == 2 && asks && first == lock:
-		return ", which " + holder + " has asked for"
 	case pc == 0:
 		return ", held by " + holder + ", which has returned"
 	}
@@ -333,14 +337,18 @@ func (r *Reader) touched(key string) bool {
 // text says what is left out, or nothing.
 func (l leftOut) text() []string {
 	var lines []string
-	switch {
-	case l.unprinted && l.untraced > 0:
-		lines = append(lines, "(Steps and Final name no lines of Go for the changes: the text of Error does)")
-	case l.untraced > 0:
-		lines = append(lines, fmt.Sprintf("(the check could not follow %d of the steps line by line, so their changes name no line)", l.untraced))
-	}
 	if l.working > 0 {
 		lines = append(lines, fmt.Sprintf("(the steps leave out %d values the check keeps for itself, for an expression or a loop)", l.working))
+	}
+	switch {
+	case l.unprinted && l.untraced > 0:
+		lines = append(lines, `(these steps leave out what takes another run of the checker: the Go line of each change, reads of false, 0 and "", and calls entered again. The text of Error has them)`)
+	case l.untraced > 0:
+		why := ""
+		if l.why != "" {
+			why = " (" + l.why + ")"
+		}
+		lines = append(lines, fmt.Sprintf(`(the check could not follow %d of the steps line by line%s: their changes name no line, their reads of false, 0 and "" are missing, and a second call of a function is not told from the first)`, l.untraced, why))
 	}
 	return lines
 }
@@ -502,11 +510,19 @@ type step struct {
 	object bool
 	// shown holds the elements of arrays that the lines so far show as they
 	// are after the step, and past those they show as they were before it.
-	shown, past map[cellOf]bool
+	// opened holds those of the line that is written now.
+	shown, past, opened map[cellOf]bool
+	// final is set for the last state, which has no step before it.
+	final bool
+	// mayRun has the instructions a caller may have run where no way is known.
+	mayRun map[string][]int
 	// fresh lists the arrays the step made, and written the elements of
 	// others it changed.
 	fresh   []string
 	written []element
+	// unsure is set while the lines are about a call that may be another one than
+	// before the step.
+	unsure bool
 	// seen keeps the references of a state, by its text.
 	seen map[string]map[string][]reference
 }
@@ -526,12 +542,20 @@ type element struct {
 }
 
 func (r *Reader) step(was, is state) *step {
-	return &step{Reader: r, was: was, is: is, shown: map[cellOf]bool{}, past: map[cellOf]bool{}}
+	return &step{Reader: r, was: was, is: is, shown: map[cellOf]bool{}, past: map[cellOf]bool{}, opened: map[cellOf]bool{}, mayRun: map[string][]int{}}
 }
 
 func (s *step) say(format string, args ...any) {
 	line := fmt.Sprintf(format, args...)
-	s.parts[s.part] = append(s.parts[s.part], line+s.where(line))
+	places, known := s.givers()
+	s.parts[s.part] = append(s.parts[s.part], line+s.where(line, places, known))
+	for cell := range s.opened {
+		// An element that another line of Go gave keeps a line of its own.
+		if at, ok := s.gave(cell); ok && (!at.IsValid() || known && slices.ContainsFunc(places, func(p token.Position) bool { return sameLine(p, at) })) {
+			s.shown[cell] = true
+		}
+	}
+	clear(s.opened)
 }
 
 // sayOf is say for a line that shows a value of a Go type.
@@ -663,9 +687,13 @@ func (s *step) pair(t types.Type, was, is *node, said bool) (string, string) {
 	// The elements count as shown only where this text is the one used.
 	old.shown, now.shown = map[cellOf]bool{}, map[cellOf]bool{}
 	before, after := old.value(was, t), now.value(is, t)
+	if id, _, _, ok := sliceOf(is); ok && plain && s.writtenAfter(id) {
+		// The text after names the array.
+		before, said = s.before().value(was, t), true
+	}
 	if before != after || said {
 		maps.Copy(s.past, old.shown)
-		maps.Copy(s.shown, now.shown)
+		maps.Copy(s.opened, now.shown)
 		return before, after
 	}
 	return s.rawPair(was.text, is.text)
@@ -682,6 +710,11 @@ func (s *step) moved(t types.Type, was, is *node) string {
 	switch {
 	case !ok1 || !ok2 || b[0].text == `""` || a[0].text == b[0].text && a[1].text == b[1].text:
 		return ""
+	}
+	if id, _ := tla.Unquote(b[0].text); s.writtenAfter(id) {
+		return ""
+	}
+	switch {
 	case a[0].text == `""`:
 		return s.after().of(b[0], b[1], b[2])
 	}
@@ -702,7 +735,7 @@ func (s *step) before() *writer {
 }
 
 func (s *step) after() *writer {
-	return &writer{Reader: s.Reader, heap: s.is, shown: s.shown, own: s.owned}
+	return &writer{Reader: s.Reader, heap: s.is, shown: s.opened, own: s.owned, later: s.writtenAfter}
 }
 
 // owned reports an array the step made that one slice alone has, all of it.
@@ -906,12 +939,14 @@ func (s *step) changeChan(id string, t types.Type, was, is *node) bool {
 		if same(a[i], b[i]) {
 			continue
 		}
-		before := s.before().queue(part, a[i], list)
-		after := s.after().queue(part, b[i], list)
-		if before == after {
-			before, after = a[i].text, b[i].text
-		}
-		s.into(strconv.Quote(keys[i]), func() { s.say("%s %s: %s -> %s", name, part, before, after) })
+		s.into(strconv.Quote(keys[i]), func() {
+			before := s.before().queue(part, a[i], list)
+			after := s.after().queue(part, b[i], list)
+			if before == after {
+				before, after = a[i].text, b[i].text
+			}
+			s.say("%s %s: %s -> %s", name, part, before, after)
+		})
 	}
 	return true
 }
@@ -946,7 +981,11 @@ func (s *step) woken(n *node, in state) string {
 	if len(n.items) != 4 {
 		return s.raw(n.text, 0)
 	}
-	value := (&writer{Reader: s.Reader, heap: in, shown: map[cellOf]bool{}}).value(n.items[1], nil)
+	w := &writer{Reader: s.Reader, heap: in, shown: map[cellOf]bool{}}
+	if in.heap == s.is.heap {
+		w.later = s.writtenAfter
+	}
+	value := w.value(n.items[1], nil)
 	text := "case " + n.items[0].text + ": " + value
 	if n.items[2].text != "TRUE" {
 		text += ", which is no value the channel gave"
@@ -990,16 +1029,18 @@ func (s *step) locals() {
 		}
 		// A caller at 1 has not begun. A goroutine at 1 has what the go
 		// statement gave it.
-		live, readable := map[int]bool{}, map[string]bool{}
+		live := map[int]bool{}
 		if from > 1 || from == 1 && !s.p.Caller(actor) {
 			for _, slot := range s.calls(actor, from) {
 				live[slot.Frame] = true
-				readable[slot.Key] = slot.Live
 			}
 		}
 		// A call the step entered is another one than any that stood there
 		// before, as in the next turn of a loop.
-		alive := func(slot extract.Slot) bool { return live[slot.Frame] && !s.entered(actor, slot) }
+		alive := func(slot extract.Slot) bool {
+			entered, known := s.entered(actor, slot)
+			return live[slot.Frame] && !(entered && known)
+		}
 		if to == 1 && s.p.Caller(actor) {
 			continue
 		}
@@ -1036,12 +1077,19 @@ func (s *step) locals() {
 					s.follow(at, func() { s.keeps(actor, slot, now) })
 				}
 				continue
-			case same(old, now) && slot.Var != "" && !slot.Shared && !slot.Beside && !(readable[slot.Key] && alive(slot)) && !noNews(slot.Type, now):
-				// No code could read the variable before the step.
+			case same(old, now) && slot.Var != "" && !slot.Shared && !slot.Beside && !noNews(slot.Type, now):
+				// Nothing shows that the step gave it the value it had, as a second
+				// look that finds the same.
 				if at, ok := s.givenAgain(actor, slot, old); ok {
 					s.follow(at, func() { s.say("%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after())) })
 				}
 				continue
+			}
+			// Where nobody knows whether the call is still the one that stood there
+			// before the step, a value from then may be of another variable.
+			s.unsure = false
+			if _, known := s.entered(actor, slot); !known && live[slot.Frame] {
+				s.unsure = true
 			}
 			s.follow(given, func() { s.local(actor, slot, old, now, func() string { return s.kept(slot, slots, is) }) })
 		}
@@ -1165,13 +1213,17 @@ func (s *step) local(actor string, slot extract.Slot, was, is *node, kept func()
 		}
 	case slot.Shared:
 		before, after := s.slotValue(slot, was, s.before()), s.slotValue(slot, is, s.after())
-		if before == `""` {
+		if before == `""` || s.unsure {
 			s.say("%s's %s is %s", actor, slot.Var, after)
 			return
 		}
 		s.say("%s's %s: %s -> %s", actor, slot.Var, before, after)
+	case slot.Var != "" && s.unsure:
+		s.sayOf(slot.Type, "%s's %s is %s", actor, slot.Var, s.after().value(is, slot.Type))
 	case slot.Var != "":
 		s.add(actor+"'s "+slot.Var, slot.Type, was, is)
+	case slot.Part != "" && s.unsure:
+		s.sayOf(slot.Type, "%s keeps for a deferred call %s: %s", actor, slot.Part, s.after().value(is, slot.Type))
 	case slot.Part != "":
 		s.add(actor+" keeps for a deferred call "+slot.Part, slot.Type, was, is)
 	case slot.Live:
@@ -1190,7 +1242,15 @@ func (s *step) keeps(actor string, slot extract.Slot, is *node) {
 	case slot.Returns:
 		s.say("%s is about to return %s from %s", actor, s.after().value(is, slot.Type), slot.Func)
 	default:
-		s.say("%s has the result of %s, not used yet: %s", actor, slot.From, s.after().value(is, slot.Type))
+		used, known := s.used(actor, slot)
+		switch {
+		case !known:
+			s.say("%s has the result of %s: %s", actor, slot.From, s.after().value(is, slot.Type))
+		case used:
+			s.left.working++
+		default:
+			s.say("%s has the result of %s, not used yet: %s", actor, slot.From, s.after().value(is, slot.Type))
+		}
 	}
 }
 

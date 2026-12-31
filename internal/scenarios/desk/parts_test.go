@@ -1,0 +1,88 @@
+package desk
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/scenariotest"
+)
+
+// A line shows the elements of a slice only where nothing wrote to its array
+// after that line in the step. Otherwise it names the part of the array, and the
+// elements have lines of their own: what a line shows was so when it ran.
+func TestALineShowsNoLaterElement(t *testing.T) {
+	for name, test := range map[string]struct {
+		run  func(*Shelf)
+		want []string
+		not  string
+	}{
+		"the same slice again": {(*Shelf).Again, []string{
+			"Ann's xs: nil -> []int#1[0:1]  (parts.go:31)", "Shelf.items[0] ([]int#1): 3 -> 4  (parts.go:32)", "Ann's xs is []int#1[0:1]  (parts.go:31)"}, "xs is [4]"},
+		"a slice sent twice": {(*Shelf).Sends, []string{
+			"Shelf.line buffer: [[2] of []int#1] -> [[]int#1[0:1], []int#1[0:1]]", "Shelf.items[0] ([]int#1): 2 -> 5  (parts.go:43)"}, "[5]"},
+		"a slice in structs": {(*Shelf).Deep, []string{
+			"Shelf.deep: {} -> {a: {b: {c: {d: {e: []int#1[0:1]}}}}}  (parts.go:49)", "[]int#1[0]: 2 -> 6  (parts.go:50)"}, "[6]"},
+		"written before": {(*Shelf).Before, []string{
+			"Shelf.deep: {} -> {a: {b: {c: {d: {e: [7] of []int#1}}}}}  (parts.go:57)", "[]int#1[0]: 2 -> 7  (parts.go:56)"}, "[0:1]"},
+		"an array of its own": {(*Shelf).Makes, []string{
+			"Shelf.items: [2] -> [8, 9, 1] ([]int#1 -> []int@parts.go:67#Ann.1)", "Ann's xs: nil -> []int@parts.go:63#Ann.1[0:2]", "new []int@parts.go:63#Ann.1 [8, 9]  (parts.go:63, 64, 66)"}, "xs: nil -> [8"},
+		"made in one line": {(*Shelf).Lists, []string{"Shelf.items: [2] -> [4, 5] ([]int#1 -> []int#Ann.1)  (parts.go:73)"}, "new []int"},
+		"a slice in a context": {(*Shelf).Carries, []string{
+			`Shelf.ctx: nil -> context with "k" = []int([]int#Ann.1[0:1])  (parts.go:92)`, "new []int#Ann.1 [9]  (parts.go:91, 93)"}, "([9]"},
+		"a second look that finds the same": {(*Shelf).Looks, []string{
+			"Ann's ok is false  (parts.go:102)"}, ""},
+		"a parameter given its value again": {(*Shelf).Takes, []string{
+			"Ann's n is 0  (parts.go:117)"}, "(parts.go:113)\n          Shelf"},
+		"a lock below a field called v": {(*Shelf).Write, []string{
+			"Shelf.row.v.mu: unlocked -> Ann waits to write", "Shelf.row.v.mu: Ann waits to write -> locked by Ann"}, "Shelf.row.mu"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			v := scenariotest.Printed(t, go2tla.Scenario[*Shelf]{
+				Setup: newShelf, Actors: map[string]func(*Shelf){"Ann": test.run},
+				Rules: map[string]func(*Shelf) bool{"Rule": func(*Shelf) bool { return !go2tla.Done("Ann") }},
+			}, "Rule")
+			text := strings.Join(v.Steps, "\n") + "\n"
+			for _, want := range test.want {
+				if !strings.Contains(text, " "+want+"\n") {
+					t.Errorf("the text has no %q:\n%s", want, text)
+				}
+			}
+			if test.not != "" && strings.Contains(text, test.not) {
+				t.Errorf("the text has %q:\n%s", test.not, text)
+			}
+		})
+	}
+}
+
+// The text of a violation that nobody printed compares two states. Those do not
+// say whether a call is the one that stood there before, so it claims no change
+// of what may be another call's variable.
+func TestStatesAloneClaimNoChangeInAnotherCall(t *testing.T) {
+	v := go2tla.Scenario[*Hall]{
+		Setup: newHall, Actors: map[string]func(*Hall){"Ann": (*Hall).Rounds},
+		Rules: map[string]func(*Hall) bool{"Rule": func(*Hall) bool { return !go2tla.Done("Ann") }},
+	}.ExpectViolation(t, "Rule")
+	text := strings.Join(slices.Concat(v.Steps, v.Final), "\n")
+	for _, want := range []string{"Ann's n in Hall.Rounds: 1 -> 2", "Ann's n in Hall.round is 2", "Ann's ok is false", "Ann's ok: false -> true", "calls entered again"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the text has no %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "true -> false") || strings.Contains(text, "Hall.round: 1 -> 2") {
+		t.Errorf("a variable of one call changes to that of another:\n%s", text)
+	}
+}
+
+// A result that the step has read is not one that waits to be used, also where
+// the code may come by there again.
+func TestAUsedResultIsNotCalledUnused(t *testing.T) {
+	v := scenariotest.Printed(t, go2tla.Scenario[*Office]{
+		Setup: newOffice, Actors: map[string]func(*Office){"Ann": (*Office).Work},
+		Rules: map[string]func(*Office) bool{"Rule": func(o *Office) bool { return o.seats > 0 }},
+	}, "Rule")
+	if text := strings.Join(v.Steps, "\n"); strings.Contains(text, "has the result of") || !strings.Contains(text, "Ann's raw: nil -> paper#Ann.1  (tickets.go:63)") {
+		t.Errorf("want the variable and no unused result:\n%s", text)
+	}
+}

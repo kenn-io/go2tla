@@ -303,7 +303,7 @@ func TestAnExpectedViolationIsToldWhenPrinted(t *testing.T) {
 	steps, final := slices.Clone(v.Steps), slices.Clone(v.Final)
 	placed := regexp.MustCompile(` -> .*  \(seats\.go:`)
 	if text := strings.Join(slices.Concat(steps, final), "\n"); placed.MatchString(text) ||
-		!strings.Contains(text, " -> ") || !strings.Contains(text, "the text of Error does") {
+		!strings.Contains(text, " -> ") || !strings.Contains(text, "The text of Error has them") {
 		t.Errorf("want the changes, no line, and where to find those:\n%s", text)
 	}
 	var texts [4]string

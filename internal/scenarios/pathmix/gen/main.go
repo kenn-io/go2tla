@@ -74,6 +74,8 @@ type program struct {
 	ints, flags []string
 	// own has the variables each block around the statement declares.
 	own [][]string
+	// assigns is set in a function that gives its parameter other values.
+	assigns bool
 }
 
 func (p *program) pick(of ...string) string { return of[p.r.IntN(len(of))] }
@@ -187,8 +189,15 @@ func (p *program) write() {
 	for i := range 2 {
 		name := fmt.Sprintf("help%d_%d", p.id, i)
 		p.plain("\nfunc (d *desk) %s(by int) {", name)
-		p.twin("\nfunc (d *desk) seen%s(by int, w *watch) {\n\tw.enter(%q)\n\tdefer w.leave()", name, name)
+		p.twin("\nfunc (d *desk) seen%s(by, line int, w *watch) {\n\tw.enter(%q)\n\tdefer w.leave()", name, name)
+		if p.assigns = p.r.IntN(2) == 0; p.assigns {
+			p.twin("\tw.set(line, \"by\", by)")
+			p.depth++
+			p.gives("by")
+			p.depth--
+		}
 		p.block(2, false, "by")
+		p.assigns = false
 		p.plain("}")
 		p.twin("}")
 	}
@@ -229,8 +238,8 @@ func (p *program) section(size int, calls bool, caller int) {
 
 func (p *program) calls(prefix string, i int) {
 	n := p.number()
-	p.plain("%s%sd.help%d_%d(%s)", p.tabs(), prefix, p.id, i, n)
-	p.twin("%s%sd.seenhelp%d_%d(%s, w)", p.tabs(), prefix, p.id, i, n)
+	at := p.plain("%s%sd.help%d_%d(%s)", p.tabs(), prefix, p.id, i, n)
+	p.twin("%s%sd.seenhelp%d_%d(%s, %d, w)", p.tabs(), prefix, p.id, i, n, at)
 }
 
 // block writes some statements. calls says whether they may call a method, and
@@ -256,13 +265,17 @@ func (p *program) block(size int, calls bool, given ...string) {
 }
 
 func (p *program) statement(size int, calls bool) {
-	switch k := p.r.IntN(32); {
+	switch k := p.r.IntN(34); {
 	case k == 24 && calls, k == 25 && calls:
 		p.repeats()
 	case k == 29, k == 30:
 		p.chooses(size)
 	case k == 31:
 		p.empties()
+	case k == 32:
+		p.looks()
+	case k == 33 && p.assigns:
+		p.gives("by")
 	case k == 26:
 		// Writes to a slice before and after it gets another array or length.
 		p.line("d.list[0] = %s", p.number())
@@ -340,6 +353,32 @@ func (p *program) assign(to, value string) {
 		}
 	}
 	p.line("%s = %s", to, value)
+}
+
+// gives assigns a variable, but not itself, which vet reports.
+func (p *program) gives(name string) {
+	value := p.number()
+	if value == name {
+		value = "0"
+	}
+	p.set(p.line("%s = %s", name, value), name)
+}
+
+// looks reads a flag, and looks again where it was not set.
+func (p *program) looks() {
+	v := p.variable()
+	p.set(p.line("%s := %s", v, p.flag()), v)
+	p.open("if !%s {", v)
+	p.depth++
+	p.set(p.line("%s = %s", v, p.pick("d.ok", "d.open")), v)
+	p.depth--
+	p.open("}")
+	p.open("if %s {", v)
+	p.depth++
+	p.line("d.n++")
+	p.depth--
+	p.open("}")
+	p.flags = append(p.flags, v)
 }
 
 // declares makes a variable, or gives one another value, and uses it.

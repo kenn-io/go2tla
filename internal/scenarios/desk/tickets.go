@@ -1,0 +1,76 @@
+package desk
+
+import (
+	"sync"
+	"sync/atomic"
+)
+
+// Office hands out tickets through an interface, and runs a function with one.
+type Office struct {
+	mu     sync.Mutex
+	issued atomic.Int64
+	seats  int
+	last   int64
+	source source
+}
+
+type source interface{ begin() (ticket, error) }
+
+type ticket interface{ number() int64 }
+
+type paper struct{ office *Office }
+
+func (p *paper) number() int64 { return 1 }
+
+func (o *Office) begin() (ticket, error) { return &paper{office: o}, nil }
+
+func newOffice() *Office {
+	o := &Office{seats: 2}
+	o.source = o
+	return o
+}
+
+type claim struct{ id, of int64 }
+
+func (o *Office) next() int64 { return o.issued.Add(1) }
+
+// Work claims in a loop.
+func (o *Office) Work() {
+	for range 2 {
+		if !o.claim() {
+			return
+		}
+	}
+}
+
+func (o *Office) claim() bool {
+	c := &claim{of: 4, id: o.next()}
+	claimed := false
+	err := o.within(o.source, func(t *paper) error {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		if o.seats > 0 {
+			o.seats--
+			o.last = c.id
+			claimed = true
+		}
+		return nil
+	})
+	return err == nil && claimed
+}
+
+func (o *Office) within(s source, run func(*paper) error) error {
+	raw, _ := s.begin()
+	p, ok := raw.(*paper)
+	if !ok {
+		panic("no ticket")
+	}
+	err := run(p)
+	p.office.finish()
+	return err
+}
+
+func (o *Office) finish() {
+	o.mu.Lock()
+	o.mu.Unlock()
+}

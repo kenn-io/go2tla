@@ -43,7 +43,9 @@ type ranSlot struct {
 
 // Paths sets the instructions on the ways through each step, by the number of the
 // state after it. It comes before the first Step.
-func (r *Reader) Paths(steps map[int][]extract.Ran) {
+// why says what kept the check from finding them all, or is "".
+func (r *Reader) Paths(steps map[int][]extract.Ran, why string) {
+	r.left.why = why
 	r.paths = map[int]ways{}
 	for n, step := range steps {
 		all := ways{from: map[int][]ran{}}
@@ -135,7 +137,13 @@ type followed struct {
 	whole string
 	first *node
 	after func(in ran) (value *node, touched bool)
+	// again reports an instruction that gives the value once more, also where it
+	// is the one it was. It is set for a parameter: nothing but an assignment in
+	// the code gives one a value after the call did.
+	again func(in ran) bool
 }
+
+func (f followed) given(in ran) bool { return f.again != nil && f.again(in) }
 
 // begins reports the instruction that enters the call a variable is of, which is
 // another one than any before it.
@@ -161,7 +169,7 @@ func (s *step) into(key string, do func()) {
 
 // part follows a part of a value.
 func (f followed) part(key string) followed {
-	return followed{actor: f.actor, start: f.start, first: part(f.first, key), after: func(in ran) (*node, bool) {
+	return followed{actor: f.actor, start: f.start, again: f.again, first: part(f.first, key), after: func(in ran) (*node, bool) {
 		value, touched := f.after(in)
 		return part(value, key), touched
 	}}
@@ -188,7 +196,14 @@ func (s *step) ofObject(id string) followed {
 // the zero value where the step entered the call.
 func (s *step) variable(actor string, slot extract.Slot, old *node) followed {
 	zero := parse(slot.Zero)
-	return followed{typ: slot.Type, actor: actor, start: slot.Start, first: old, after: func(in ran) (*node, bool) {
+	var again func(in ran) bool
+	if slot.Given {
+		again = func(in ran) bool {
+			_, sets := s.p.Uses(actor, in.pc, slot.Key)
+			return sets && in.actor == actor && in.pc != slot.Start
+		}
+	}
+	return followed{typ: slot.Type, again: again, actor: actor, start: slot.Start, first: old, after: func(in ran) (*node, bool) {
 		if in.actor != actor {
 			return nil, false
 		}
@@ -206,14 +221,110 @@ func (s *step) variable(actor string, slot extract.Slot, old *node) followed {
 }
 
 // entered reports that the step entered the call a slot is of, whichever way it
-// went.
-func (s *step) entered(actor string, slot extract.Slot) bool {
+// went. known is false where some ways did and others did not, or where the way is
+// not known and may have.
+func (s *step) entered(actor string, slot extract.Slot) (entered, known bool) {
 	if slot.Start < 1 {
-		return false
+		return false, true
+	}
+	if len(s.ways.one) == 0 {
+		may, ok := s.mayRun[actor]
+		if !ok {
+			may = s.p.MayRun(actor, s.was.pc(actor), s.is.pc(actor))
+			s.mayRun[actor] = may
+		}
+		return false, !slices.Contains(may, slot.Start)
 	}
 	call := followed{actor: actor, start: slot.Start}
-	ends, ok := along(s, false, strconv.FormatBool, func(entered bool, in ran) bool { return entered || call.begins(in) })
-	return ok && len(ends) > 0 && !slices.Contains(ends, false)
+	return s.agreed(func(entered bool, in ran) bool { return entered || call.begins(in) })
+}
+
+// agreed goes every way with one question. known is false where the answer
+// depends on the way.
+func (s *step) agreed(next func(bool, ran) bool) (answer, known bool) {
+	ends, ok := along(s, false, strconv.FormatBool, next)
+	return ok && len(ends) > 0 && ends[0], ok && len(ends) == 1
+}
+
+// used reports that the step read what it gave a slot.
+func (s *step) used(actor string, slot extract.Slot) (used, known bool) {
+	f := s.variable(actor, slot, nil)
+	type held struct {
+		value *node
+		used  bool
+	}
+	ends, ok := along(s, held{}, func(k held) string { return strconv.FormatBool(k.used) }, func(k held, in ran) held {
+		if in.actor != actor {
+			return k
+		}
+		reads, sets := s.p.Uses(actor, in.pc, slot.Key)
+		k.used = k.used || reads
+		if value, touched := f.after(in); sets || touched && !same(k.value, value) {
+			return held{value: value}
+		}
+		return k
+	})
+	return ok && len(ends) > 0 && ends[0].used, ok && len(ends) == 1
+}
+
+// writtenAfter reports that the step may have written to an array after it gave
+// the value the lines are about. What the array holds after the step is then not
+// what it held there.
+func (s *step) writtenAfter(id string) bool {
+	if s.final {
+		return false
+	}
+	was, _ := s.was.object(id)
+	is, _ := s.is.object(id)
+	if len(s.ways.one) == 0 {
+		return !same(was, is)
+	}
+	touched := false
+	for _, runs := range s.ways.from {
+		touched = touched || slices.ContainsFunc(runs, func(in ran) bool { _, ok := in.heap.at(id); return ok })
+	}
+	if !touched {
+		return false
+	}
+	type known struct {
+		value, array *node
+		// at is where the value was given last.
+		at      token.Position
+		written bool
+	}
+	start := known{array: was}
+	if s.on != nil {
+		start.value = s.on.first
+	}
+	ends, ok := along(s, start, func(k known) string { return fmt.Sprint(k.at, k.written) }, func(k known, in ran) known {
+		at := s.p.RanAt(in.actor, in.pc)
+		if s.on != nil && s.on.after != nil {
+			value, touched := s.on.after(in)
+			if s.on.begins(in) {
+				k = known{value: s.on.first, array: k.array, at: at}
+			}
+			if touched && !same(k.value, value) || s.on.given(in) {
+				k = known{value: value, array: k.array, at: at}
+			}
+		}
+		// One line of Go may give the elements after the slice.
+		if array, ok := in.heap.at(id); ok && !same(k.array, array) {
+			k.array, k.written = array, k.written || !k.at.IsValid() || !sameLine(k.at, at)
+		}
+		return k
+	})
+	return !ok || slices.ContainsFunc(ends, func(k known) bool { return k.written })
+}
+
+// gave finds the line that gave an element of an array its value. It is not
+// valid where the step did not.
+func (s *step) gave(cell cellOf) (at token.Position, ok bool) {
+	f := s.ofObject(cell.array).part(`"e"`).part(strconv.Itoa(cell.index + 1))
+	places, ok := s.makers(&shown{followed: f})
+	if !ok || len(places) == 0 {
+		return token.Position{}, ok
+	}
+	return places[len(places)-1], true
 }
 
 // ending gives a value after the step. All ways end with one.
@@ -239,29 +350,16 @@ type shown struct {
 }
 
 // shows finds the parts of a value that a line shows what they are after the
-// step. A line shows the elements of a slice as a part of it, and one instruction
-// may have set the slice and others those.
-func (s *step) shows(f followed, t types.Type, depth int) *shown {
+// step. The elements of a slice are none of them: they are in an array, which has
+// lines of its own.
+func (s *step) shows(f followed, t types.Type) *shown {
 	all := &shown{followed: f}
 	value := s.ending(f)
-	if value == nil || depth >= 5 || t == nil || generic(t) || special(t) {
+	if value == nil || t == nil || generic(t) || special(t) {
 		return all
 	}
-	add := func(f followed, t types.Type) { all.parts = append(all.parts, s.shows(f, t, depth+1)) }
+	add := func(f followed, t types.Type) { all.parts = append(all.parts, s.shows(f, t)) }
 	switch u := t.Underlying().(type) {
-	case *types.Slice:
-		all.always = true
-		a, ok := value.fields("a", "o", "n")
-		if !ok {
-			break
-		}
-		id, _ := tla.Unquote(a[0].text)
-		from, _ := strconv.Atoi(a[1].text)
-		size, _ := strconv.Atoi(a[2].text)
-		elements := s.ofObject(id).part(`"e"`)
-		for i := range size {
-			add(elements.part(strconv.Itoa(from+i+1)), u.Elem())
-		}
 	case *types.Struct:
 		for field := range u.Fields() {
 			if _, ok := value.at(field.Name()); ok {
@@ -309,16 +407,16 @@ func (s *step) ofWhole(id string) *shown {
 	}}}
 	switch o.Kind {
 	case extract.StructObject, extract.MapObject:
-		all.parts = []*shown{s.shows(f, o.Type, 0)}
+		all.parts = []*shown{s.shows(f, o.Type)}
 	case extract.CellObject:
 		if value := s.ending(f); value != nil {
 			if _, array := value.at("e"); array {
-				return s.shows(f.part(`"e"`), o.Type, 0)
+				return s.shows(f.part(`"e"`), o.Type)
 			}
 		}
-		return s.shows(f.part(`"v"`), o.Type, 0)
+		return s.shows(f.part(`"v"`), o.Type)
 	case extract.ArrayObject:
-		all.parts = []*shown{s.shows(f.part(`"e"`), types.NewArray(o.Type, 0), 0)}
+		all.parts = []*shown{s.shows(f.part(`"e"`), types.NewArray(o.Type, 0))}
 	}
 	return all
 }
@@ -395,8 +493,11 @@ func (s *step) makers(of *shown) (places []token.Position, ok bool) {
 				begun = append(begun, i)
 				now[i] = v.first
 			}
-			if value, touched := v.after(in); touched && !same(now[i], value) {
+			value, touched := v.after(in)
+			if touched && !same(now[i], value) || v.given(in) {
 				given = append(given, i)
+			}
+			if touched {
 				now[i] = value
 			}
 		}
@@ -451,29 +552,32 @@ func (s *step) makers(of *shown) (places []token.Position, ok bool) {
 // the line.
 const notKnown = "  (line not known)"
 
-// where names the lines of Go that gave the value of a line, the last one last.
-// The step starts at the place of its header, which needs no second mention, and
-// neither does a place that the line has in a name.
-func (s *step) where(line string) string {
+// givers finds the lines of Go that gave the value of a line, the last one last.
+func (s *step) givers() (places []token.Position, known bool) {
 	if s.on == nil {
-		return ""
+		return nil, true
 	}
-	var places []token.Position
-	known := !s.on.unclear
+	known = !s.on.unclear
 	if s.on.after != nil {
 		of := (*shown)(nil)
 		if s.on.whole != "" {
 			of = s.ofWhole(s.on.whole)
 		} else {
-			of = s.shows(*s.on, s.on.typ, 0)
+			of = s.shows(*s.on, s.on.typ)
 		}
 		places, known = s.makers(of)
 	}
-	if !known {
-		return notKnown
-	}
 	if len(places) == 0 && s.on.at.IsValid() && (s.on.after == nil || len(s.ways.one) > 0) {
 		places = []token.Position{s.on.at}
+	}
+	return places, known
+}
+
+// where names them. The step starts at the place of its header, which needs no
+// second mention, and neither does a place that the line has in a name.
+func (s *step) where(line string, places []token.Position, known bool) string {
+	if !known {
+		return notKnown
 	}
 	if len(places) == 0 {
 		return ""
@@ -619,9 +723,11 @@ func (s *step) takesLock() {
 		is, ok2 = s.is.object(id)
 		name = s.names[id]
 	}
-	for _, field := range at.Fields[:max(0, len(at.Fields)-1)] {
+	// An object that holds one value has it in a field of the model's own.
+	wrapped := !at.Local && s.Reader.object(s.lockedObject(s.was, s.by)).Kind != extract.StructObject
+	for i, field := range at.Fields[:max(0, len(at.Fields)-1)] {
 		is, _ = is.at(field)
-		if field != "v" {
+		if i > 0 || !wrapped || field != "v" {
 			name += "." + field
 		}
 	}
@@ -649,4 +755,16 @@ func (r *Reader) lockedObject(in state, actor string) string {
 	}
 	id, _ := tla.Unquote(v.text)
 	return id
+}
+
+// sliceOf reads a slice: its array, and where in it the slice is.
+func sliceOf(n *node) (array string, from, size int, ok bool) {
+	f, ok := n.fields("a", "o", "n")
+	if !ok {
+		return "", 0, 0, false
+	}
+	array, ok = tla.Unquote(f[0].text)
+	from, err1 := strconv.Atoi(f[1].text)
+	size, err2 := strconv.Atoi(f[2].text)
+	return array, from, size, ok && array != "" && err1 == nil && err2 == nil
 }

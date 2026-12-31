@@ -2,6 +2,7 @@ package steptext
 
 import (
 	"cmp"
+	"fmt"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -28,6 +29,9 @@ type writer struct {
 	// contents, where it is not nil, is set once the text shows elements of an
 	// array, which are those of the state and no part of the value itself.
 	contents *bool
+	// later, where it is set, reports an array that the step wrote to after the
+	// place the text is about. Its elements were others there.
+	later func(array string) bool
 	// depth counts the slices around the value: one can hold itself.
 	depth int
 }
@@ -195,6 +199,9 @@ func (w *writer) rwMutex(n *node) (string, bool) {
 	stop, _ := w.p.StopAt(writer, w.heap.pc(writer))
 	lock, _, known := w.awaits(w.heap, writer)
 	if stop.Part == 2 && !known {
+		if f[1].text == "0" {
+			return writer + " has it or waits to write", true
+		}
 		return readers + ", " + writer + " has it or waits to write", true
 	}
 	waits := stop.Part == 2 && lock == n
@@ -291,6 +298,11 @@ func (w *writer) slice(n *node, u *types.Slice) (string, bool) {
 	}
 	if w.contents != nil {
 		*w.contents = true
+	}
+	if w.later != nil && w.later(id) && w.names[id] != "" && digits.MatchString(f[1].text) && digits.MatchString(f[2].text) {
+		from, _ := strconv.Atoi(f[1].text)
+		size, _ := strconv.Atoi(f[2].text)
+		return fmt.Sprintf("%s[%d:%d]", w.names[id], from, from+size), true
 	}
 	from, err1 := strconv.Atoi(f[1].text)
 	size, err2 := strconv.Atoi(f[2].text)

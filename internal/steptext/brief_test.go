@@ -142,7 +142,7 @@ func TestAStepWithoutAPathIsCounted(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := New(p, []map[string]string{state(test.from), state("0")}, times)
 			r.Ran(test.by)
-			r.Paths(test.path)
+			r.Paths(test.path, "")
 			r.Step(1, "")
 			if final := joined(r.Final()); strings.Contains(final, "could not follow 1 of the steps") != test.says {
 				t.Errorf("want it said: %v\n%s", test.says, final)
@@ -182,7 +182,7 @@ func TestAParameterNamesItsCallOnlyWhereTheStepWasFollowed(t *testing.T) {
 		r := New(p, []map[string]string{state("1", "0"), state("2", "0")}, times)
 		r.Ran([]string{"", "A"})
 		if followed {
-			r.Paths(map[int][]extract.Ran{1: {{To: extract.WayEnd, Actor: "A", PC: 1, Heap: "<<>>"}}})
+			r.Paths(map[int][]extract.Ran{1: {{To: extract.WayEnd, Actor: "A", PC: 1, Heap: "<<>>"}}}, "")
 		}
 		if got := r.Step(1, ""); !strings.HasSuffix(got, want) {
 			t.Errorf("followed %v: got %q, want %q", followed, got, want)

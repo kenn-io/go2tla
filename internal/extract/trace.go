@@ -248,6 +248,16 @@ func (p *Program) Uses(actor string, pc int, key string) (reads, sets bool) {
 	return slices.Contains(step.reads, key), slices.Contains(step.sets, key)
 }
 
+// MayRun lists the instructions that some way from one program counter of a caller
+// to another runs, without a synchronization point in between.
+func (p *Program) MayRun(actor string, from, to int) []int {
+	r := p.routineOf(actor)
+	if r == nil || from < 1 || from > len(r.instrs) {
+		return nil
+	}
+	return p.between(r, from, to)
+}
+
 // underCheck gives the place in the code under check for one in a test: a
 // write in a test's fake belongs to the call the code makes of it. A place that
 // only tests lead to stays.

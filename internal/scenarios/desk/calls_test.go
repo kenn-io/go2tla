@@ -92,8 +92,10 @@ Ann  calls.go:41:8  h.mu.Unlock
 Ann  calls.go:47:1  starts
           Ann enters Hall.Rewrite(h: Hall)
 Ann  calls.go:48:2  h.mu.Lock
-          Hall.items: [1, 2, 3] -> [8, 9]  (calls.go:49, 50, 51)
+          Hall.items: [1, 2, 3] of []int#1 -> []int#1[0:2]  (calls.go:50)
           Hall.word: {} -> {a: 4, b: 7}  (calls.go:52, 53)
+          Hall.items[0]: 1 -> 8  (calls.go:49)
+          Hall.items[1]: 2 -> 9  (calls.go:51)
           Hall.mu: unlocked -> locked by Ann
 Ann  calls.go:54:2  h.mu.Unlock
           Hall.mu: locked by Ann -> unlocked
@@ -182,16 +184,19 @@ func TestAnUnusedReadShows(t *testing.T) {
 // A writer that waits for the readers has not got the lock, also where it reaches
 // it through a struct of its own.
 func TestAWaitingWriterHasNoLock(t *testing.T) {
-	v := scenariotest.Printed(t, go2tla.Scenario[*vault]{
-		Setup: func() *vault { return &vault{} }, Actors: map[string]func(*vault){"Reader": (*vault).Look, "Writer": (*vault).Store},
-		Rules: map[string]func(*vault) bool{"Rule": func(v *vault) bool { return v.gold < 2 }},
-	}, "")
-	want := "Reader waits at calls.go:159:2  v.mu.RLock, which Writer has asked for\nWriter waits at calls.go:145:2  k.to.mu.Lock, for the readers to leave"
-	if got := strings.Join(v.Waiting, "\n"); got != want {
-		t.Errorf("got\n%s\nwant\n%s", got, want)
-	}
-	if text := strings.Join(v.Steps, "\n"); strings.Contains(text, "locked by Writer") {
-		t.Errorf("the writer has the lock too early:\n%s", text)
+	// A caller may be called what the model calls Setup.
+	for _, writer := range []string{"Writer", "Setup"} {
+		v := scenariotest.Printed(t, go2tla.Scenario[*vault]{
+			Setup: func() *vault { return &vault{} }, Actors: map[string]func(*vault){"Reader": (*vault).Look, writer: (*vault).Store},
+			Rules: map[string]func(*vault) bool{"Rule": func(v *vault) bool { return v.gold < 2 }},
+		}, "")
+		want := "Reader waits at calls.go:159:2  v.mu.RLock, which " + writer + " has asked for\n" + writer + " waits at calls.go:145:2  k.to.mu.Lock, for the readers to leave"
+		if got := strings.Join(v.Waiting, "\n"); got != want {
+			t.Errorf("got\n%s\nwant\n%s", got, want)
+		}
+		if text := strings.Join(v.Steps, "\n"); strings.Contains(text, "locked by "+writer) {
+			t.Errorf("the writer has the lock too early:\n%s", text)
+		}
 	}
 }
 

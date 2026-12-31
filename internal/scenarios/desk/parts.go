@@ -1,0 +1,122 @@
+package desk
+
+import (
+	"context"
+	"sync"
+)
+
+// Shelf has slices that others reach as well.
+type Shelf struct {
+	mu    sync.Mutex
+	items []int
+	count int
+	deep  struct {
+		a struct {
+			b struct{ c struct{ d struct{ e []int } } }
+		}
+	}
+	line chan []int
+	ctx  context.Context
+	flag bool
+	row  struct {
+		v struct{ mu sync.RWMutex }
+	}
+}
+
+func newShelf() *Shelf { return &Shelf{items: []int{2}, line: make(chan []int, 2)} }
+
+// Again gives a variable the same slice in each turn, and changes it after that.
+func (s *Shelf) Again() {
+	for i := range 2 {
+		xs := s.items
+		s.items[0] = i + 3
+		s.mu.Lock()
+		s.count += xs[0]
+		s.mu.Unlock()
+	}
+}
+
+// Sends sends one slice twice, and changes it after that.
+func (s *Shelf) Sends() {
+	s.line <- s.items
+	s.line <- s.items
+	s.items[0] = 5
+	s.pause()
+}
+
+// Deep does the same to a slice in a struct in a struct.
+func (s *Shelf) Deep() {
+	s.deep.a.b.c.d.e = s.items
+	s.items[0] = 6
+	s.pause()
+}
+
+// Before changes a slice first, and hands it on then.
+func (s *Shelf) Before() {
+	s.items[0] = 7
+	s.deep.a.b.c.d.e = s.items
+	s.pause()
+}
+
+// Makes fills an array of its own.
+func (s *Shelf) Makes() {
+	xs := make([]int, 2)
+	xs[0] = 8
+	s.items = xs
+	xs[1] = 9
+	s.items = append(s.items, 1)
+	s.pause()
+}
+
+// Lists makes a slice in one line.
+func (s *Shelf) Lists() {
+	s.items = []int{4, 5}
+	s.pause()
+}
+
+func (s *Shelf) pause() {
+	s.mu.Lock()
+	s.mu.Unlock()
+}
+
+// Write takes a lock whose place has a field called v.
+func (s *Shelf) Write() {
+	s.row.v.mu.Lock()
+	s.count++
+	s.row.v.mu.Unlock()
+}
+
+// Carries puts a slice in a context, and changes it after that.
+func (s *Shelf) Carries() {
+	items := []int{1}
+	s.ctx = context.WithValue(context.Background(), "k", items)
+	items[0] = 9
+	s.pause()
+}
+
+// Looks looks twice, and acts on the second look.
+func (s *Shelf) Looks() {
+	ok := false
+	s.mu.Lock()
+	if !ok {
+		ok = s.flag
+	}
+	s.mu.Unlock()
+	if !ok {
+		s.count = 1
+	}
+}
+
+// Takes gives a parameter a zero, which the function reads again from the shelf.
+func (s *Shelf) Takes() {
+	s.mu.Lock()
+	s.take(0)
+}
+
+func (s *Shelf) take(n int) {
+	n = s.count
+	s.mu.Unlock()
+	if n == 0 {
+		s.pause()
+	}
+}

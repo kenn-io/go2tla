@@ -65,7 +65,7 @@ type watch struct {
 	// choices says which way the run takes where Go may take any, and ways how
 	// many there were at each choice so far.
 	choices, ways []int
-	// arrays has each array a slice of the desk had.
+	// arrays has each array a slice of the desk had, as far as one reached.
 	arrays [][]int
 }
 
@@ -289,11 +289,13 @@ func (w *watch) array(list []int) string {
 	if cap(list) == 0 {
 		return ""
 	}
-	list = list[:cap(list)]
-	i := slices.IndexFunc(w.arrays, func(a []int) bool { return &a[0] == &list[0] })
-	if i < 0 {
+	i := slices.IndexFunc(w.arrays, func(a []int) bool { return &a[:1][0] == &list[:1][0] })
+	switch {
+	case i < 0:
 		i = len(w.arrays)
 		w.arrays = append(w.arrays, list)
+	case len(list) > len(w.arrays[i]):
+		w.arrays[i] = list
 	}
 	return strconv.Itoa(i)
 }

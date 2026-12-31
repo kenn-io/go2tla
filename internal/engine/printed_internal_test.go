@@ -46,3 +46,22 @@ func TestTheLinesOfAnExpectedViolationAreFoundOnce(t *testing.T) {
 		t.Errorf("want one run for the lines, got %d", count("lines"))
 	}
 }
+
+// Where the checker cannot look for the lines when the text is printed, the text
+// says why, and what it does not have for that reason.
+func TestATextWithoutLinesSaysWhy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the wrapper around the checker is a shell script")
+	}
+	found, err := everystate.Find(t.Context(), os.Stderr)
+	Report(t, err)
+	wrapper := filepath.Join(t.TempDir(), "everystate")
+	WriteTestFile(t, wrapper, "#!/bin/sh\ncase \"$*\" in *go2tla-steps-*) exit 9 ;; esac\nexec '"+found.Path+"' \"$@\"\n", 0o700)
+	t.Setenv("EVERYSTATE_BIN", wrapper)
+	broken := recorder("anyTimer", map[string]string{"AllOrAFailure": "allOrAFailure"})
+	broken.Actors["Recorder"] = "playTurnsAlone"
+	text := expectScenarioViolation(t, broken, "", "AllOrAFailure", nil).Error()
+	if !strings.Contains(text, "(the checker stopped: exit status 9): their changes name no line, their reads of false, 0 and \"\" are missing") {
+		t.Errorf("the text does not say why it has no lines:\n%s", text)
+	}
+}
