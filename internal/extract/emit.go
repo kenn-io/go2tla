@@ -332,7 +332,10 @@ func (p *Program) Flow(contract, rules string) string {
 	}
 	initState := fmt.Sprintf("[h |-> %s, l |-> GoLocals0, pc |-> 1, a |-> GoAlloc0, w |-> %s, f |-> \"\", x |-> \"\", k |-> GoAwake, me |-> \"\", n |-> <<>>, y |-> {}]", function(globals), function(marks))
 	var initExec string
-	if setup.fused(1) && initFlow.acyclicFused(initFlow.body(1)) {
+	if p.replaying != nil {
+		// A replay starts from the states of a trace and takes no action. It
+		// needs what the instructions name, which Flow writes for it alone.
+	} else if setup.fused(1) && initFlow.acyclicFused(initFlow.body(1)) {
 		initFlow.steps[1].root = true
 		initExec = initFlow.keyed(fmt.Sprintf("GoFrom0_1(%s)", initState))
 	} else {
@@ -340,7 +343,9 @@ func (p *Program) Flow(contract, rules string) string {
 		initExec = fmt.Sprintf("GoRun0(%s, {}, GoDepth)", initFlow.keyed("{"+initState+"}"))
 	}
 
-	initFlow.write(&bodyBuf)
+	if p.replaying == nil {
+		initFlow.write(&bodyBuf)
+	}
 	rootAccess := "t.l" + initFlow.lay.slotIndex(setup.result)
 
 	var startsBuf, actionsBuf strings.Builder
@@ -352,7 +357,7 @@ func (p *Program) Flow(contract, rules string) string {
 		flow.wides = p.wides
 		lay := flow.lay
 		joins := r.joins()
-		if joins {
+		if joins && p.replaying == nil {
 			callers = append(callers, r)
 			fmt.Fprintf(&startsBuf, "GoBegin%d(t) == LET s == [t EXCEPT !.l = goLocals[%[2]s], !.pc = 1, !.a = goAlloc[%[2]s], !.me = %[2]s] IN\n  IF s.f # \"\" \\/ s.x # \"\" THEN %s ELSE %s\n", r.index, quote(r.actor), flow.keyed("{s}"), flow.effect(1))
 		}
@@ -365,7 +370,7 @@ func (p *Program) Flow(contract, rules string) string {
 		var indirect []pcAction
 		for i, in := range r.instrs {
 			// The start of a caller that joins the others is in GoStarts.
-			if in.stop == nil || i == 0 && joins {
+			if in.stop == nil || i == 0 && joins || p.replaying != nil {
 				continue
 			}
 			// Check whether every runner can compile directly; if so, emit
@@ -442,9 +447,9 @@ func (p *Program) Flow(contract, rules string) string {
 		emitStepOperators(&bodyBuf, false)
 	}
 	fmt.Fprintf(&bodyBuf, "GoAwake == [a \\in GoAll |-> %s]\n", awake)
-	fmt.Fprintf(&bodyBuf, "GoInit == %s\n", p.outcome("t", initExec))
-	fmt.Fprintf(&bodyBuf, "  /\\ goHeap = t.h\n  /\\ goRoot = %s\n  /\\ goLocals = %s\n  /\\ goPC = %s\n  /\\ goAlloc = %s\n  /\\ goRanged = t.w\n  /\\ goFatal = t.f\n  /\\ goStop = t.x\n  /\\ goWake = t.k\n",
-		rootAccess, function(locals), function(pcs), function(counts))
+	if p.replaying == nil {
+		p.writeInit(&bodyBuf, initExec, rootAccess, function(locals), function(pcs), function(counts))
+	}
 	if len(callers) > 0 {
 		p.writeStarts(&startsBuf, callers)
 		actions = slices.Insert(actions, 0, StartStep)
@@ -457,18 +462,20 @@ func (p *Program) Flow(contract, rules string) string {
 	bodyBuf.WriteString(actionsBuf.String())
 	// A channel a Done method gave may close at any step. A program that
 	// makes none has no such step.
-	if len(done) > 0 {
+	if len(done) > 0 && p.replaying == nil {
 		bodyBuf.WriteString(closeDone(p.doneZero))
 		actions = append(actions, CloseDone)
 	}
-	actions = append(actions, "(("+strings.Join(allDone, " /\\ ")+") /\\ goFatal = \"\" /\\ goStop = \"\" /\\ UNCHANGED goData)")
-	fmt.Fprintf(&bodyBuf, "GoNext ==\n  \\/ %s\n", strings.Join(actions, "\n  \\/ "))
-	fmt.Fprintf(&bodyBuf, "\\* False once a step stopped because the model could not go on.\n%s == goStop = \"\"\n", Follows)
-	// Setup did not end when the run has stopped and no caller has taken its
-	// first step. What Setup returned does not say: a result with a name
-	// holds an object before Setup ends, and a Setup that ended may return
-	// nil, or a number.
-	fmt.Fprintf(&bodyBuf, "\\* False where Setup stopped before its end: the run has stopped and no caller has started.\n%s == (goFatal = \"\" /\\ goStop = \"\") \\/ (\\E a \\in GoActors : goPC[a] # 1)\n", SetUp)
+	if p.replaying == nil {
+		actions = append(actions, "(("+strings.Join(allDone, " /\\ ")+") /\\ goFatal = \"\" /\\ goStop = \"\" /\\ UNCHANGED goData)")
+		fmt.Fprintf(&bodyBuf, "GoNext ==\n  \\/ %s\n", strings.Join(actions, "\n  \\/ "))
+		fmt.Fprintf(&bodyBuf, "\\* False once a step stopped because the model could not go on.\n%s == goStop = \"\"\n", Follows)
+		// Setup did not end when the run has stopped and no caller has taken its
+		// first step. What Setup returned does not say: a result with a name
+		// holds an object before Setup ends, and a Setup that ended may return
+		// nil, or a number.
+		fmt.Fprintf(&bodyBuf, "\\* False where Setup stopped before its end: the run has stopped and no caller has started.\n%s == (goFatal = \"\" /\\ goStop = \"\") \\/ (\\E a \\in GoActors : goPC[a] # 1)\n", SetUp)
+	}
 
 	// Prepend only the runtime helpers referenced by bodyBuf.
 	body := bodyBuf.String()
@@ -512,7 +519,7 @@ func (p *Program) Flow(contract, rules string) string {
 			// program does.
 			made = "µ"
 		}
-		b.WriteString(textDefinitions(body, rules, made))
+		b.WriteString(textDefinitions(body, rules, made, p.replayedText))
 	}
 	if strings.Contains(body, "GoPanic(") {
 		b.WriteString("GoPanic(s, message) == {[s EXCEPT !.f = message]}\n")
@@ -570,7 +577,7 @@ func (p *Program) Flow(contract, rules string) string {
 	if strings.Contains(body, "GoTimers") {
 		fmt.Fprintf(&b, "\\* The timers time.AfterFunc made.\nGoTimers == {%s}\n", strings.Join(timers, ", "))
 	}
-	if needUnwait || strings.Contains(body, "GoChannels") {
+	if needUnwait || strings.Contains(body, "GoChannels") || strings.Contains(body, "GoDoneChannels") {
 		fmt.Fprintf(&b, "\\* The channels the callers may make.\nGoChannels == {%s}\n", strings.Join(channels, ", "))
 		if strings.Contains(body, "GoDoneChannels") {
 			fmt.Fprintf(&b, "\\* The channels Done methods gave, which the model may close at any step.\nGoDoneChannels == {%s}\n", strings.Join(done, ", "))
@@ -690,6 +697,13 @@ GoAsAll(h, es, name) == IF es = <<>> THEN [r |-> "no", e |-> %[5]s]
 `)
 	}
 	return tla.Order(b.String()+body+rules) + "====\n"
+}
+
+// writeInit writes the state Setup leaves, with the callers at their starts.
+func (p *Program) writeInit(b *strings.Builder, exec, root, locals, pcs, counts string) {
+	fmt.Fprintf(b, "GoInit == %s\n", p.outcome("t", exec))
+	fmt.Fprintf(b, "  /\\ goHeap = t.h\n  /\\ goRoot = %s\n  /\\ goLocals = %s\n  /\\ goPC = %s\n  /\\ goAlloc = %s\n  /\\ goRanged = t.w\n  /\\ goFatal = t.f\n  /\\ goStop = t.x\n  /\\ goWake = t.k\n",
+		root, locals, pcs, counts)
 }
 
 func stepOperatorNames(spawns bool) (state, commit string) {

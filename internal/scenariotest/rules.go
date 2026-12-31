@@ -42,7 +42,9 @@ func Breaks[T any](t *testing.T, setup func() T, run func(T), name string, rule 
 func Followed(t testing.TB, v *go2tla.Violation) {
 	t.Helper()
 	for _, step := range v.Steps {
-		if strings.HasPrefix(step, "Go") || strings.HasPrefix(step, "Actor") {
+		// A name of the model stands alone. Who took a step is followed by where.
+		name, _, _ := strings.Cut(step, "\n")
+		if !strings.Contains(name, " ") {
 			t.Errorf("a step has the name it has in the model: %s", step)
 		}
 	}

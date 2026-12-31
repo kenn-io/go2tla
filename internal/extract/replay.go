@@ -16,13 +16,24 @@ import (
 // up from the code could be wrong. So the checker is asked: it takes each step
 // of the trace again, one instruction at a time, and prints what each changed.
 
-// Ran is one instruction that a step of a trace ran, with the objects and the
-// locals it changed, each as the checker prints a function from their names to
-// what they hold after it.
+// Ran is one instruction that a step of a trace ran. Heap has the objects it
+// changed, as the checker prints a function from their names to what they hold
+// after it. Locals has the slots it may have written.
 type Ran struct {
-	Actor        string
-	PC           int
-	Heap, Locals string
+	Actor  string
+	PC     int
+	Heap   string
+	Locals []RanSlot
+}
+
+// RanSlot is a slot after an instruction. Where locals are one map, Key names
+// it. Where they are one sequence for each call, Depth and Index say where it is
+// and Call which call it is of, as Slot has them. Index is 0 where Value is the
+// whole sequence of a call, and Depth is 0 too where it is all of the locals.
+type RanSlot struct {
+	Key          string
+	Depth, Index int
+	Call, Value  string
 }
 
 const (
@@ -80,13 +91,17 @@ func (p *Program) Replay(actions []string, states []map[string]string) string {
 	if len(steps) == 0 {
 		return ""
 	}
-	p.replaying = needed
-	defer func() { p.replaying = nil }()
+	var text strings.Builder
+	for _, state := range states {
+		text.WriteString(state[variables[heapVar]] + state[variables[localsVar]])
+	}
+	p.replaying, p.replayedText = needed, text.String()
+	defer func() { p.replaying, p.replayedText = nil, "" }()
 	module := strings.TrimSuffix(p.Flow("", ""), "====\n")
 
 	var b strings.Builder
 	b.WriteString(module)
-	var stops, dispatch, ones, writes []string
+	var stops, dispatch, ones, writes, touched []string
 	for _, index := range slices.Sorted(maps.Keys(needed)) {
 		r := p.routines[index]
 		at := []string{"0"}
@@ -102,37 +117,49 @@ func (p *Program) Replay(actions []string, states []map[string]string) string {
 		among := "s.me \\in {" + strings.Join(names, ", ") + "}"
 		stops = append(stops, among+" -> s.pc \\in {"+strings.Join(at, ", ")+"}")
 		dispatch = append(dispatch, among+" -> "+replayName(index)+"(s)")
-		var one, write []string
+		var one, write, slots []string
+		lay := buildLocalLayout(r)
 		for _, pc := range slices.Sorted(maps.Keys(needed[index])) {
 			body := r.instrs[pc-1].body
 			if oneOutcome(body) {
 				one = append(one, strconv.Itoa(pc))
 			}
+			slots = append(slots, strconv.Itoa(pc)+" :> "+touchedSlots(lay.text(pc).body))
 			if strings.Contains(body, "!.h") || strings.Contains(body, "GoTimerRestart(") {
 				write = append(write, strconv.Itoa(pc))
 			}
 		}
+		fmt.Fprintf(&b, "GoReplaySlots%d == %s\n", index, function(slots))
+		touched = append(touched, among+" -> GoReplaySlots"+strconv.Itoa(index)+"[s.pc]")
 		ones = append(ones, among+" -> s.pc \\in {"+strings.Join(one, ", ")+"}")
 		writes = append(writes, among+" -> s.pc \\in {"+strings.Join(write, ", ")+"}")
 	}
 	fmt.Fprintf(&b, "GoReplayStop(s) == s.f # \"\" \\/ s.x # \"\" \\/ (CASE %s)\n", strings.Join(stops, " [] "))
 	fmt.Fprintf(&b, "GoReplayRun(s) == CASE %s\n", strings.Join(dispatch, " [] "))
+	same := "a = b"
+	if p.wides || p.unknowns {
+		same = "GoReplaySame(a, b)"
+	}
+	fmt.Fprintf(&b, "GoReplaySame(a, b) == ToString(a) = ToString(b)\nGoReplaySameHeap(a, b) == %s\n", same)
 	b.WriteString("\\* The instructions with one outcome, and those that may write an object.\n")
+	fmt.Fprintf(&b, "GoReplayTouched(s) == CASE %s\n", strings.Join(touched, " [] "))
 	fmt.Fprintf(&b, "GoReplayOne(s) == CASE %s\nGoReplayWrites(s) == CASE %s\n", strings.Join(ones, " [] "), strings.Join(writes, " [] "))
 	// The checker goes through the states the steps start in. An instruction may
 	// read the state itself, as one that compares times asks where the other
 	// callers are.
-	b.WriteString("VARIABLE goReplayAt\nGoReplayStates == <<")
-	for i, state := range states {
-		if i > 0 {
-			b.WriteString(",\n  ")
-		}
+	// A step changes little, and the checker takes long to read a value. So
+	// each value is written once, and so is each part of one.
+	b.WriteString("VARIABLE goReplayAt\n")
+	values := shared{names: map[string]string{}, out: &b}
+	var lines []string
+	for _, state := range states {
 		var fields []string
 		for _, v := range variables {
-			fields = append(fields, v+" |-> "+state[v])
+			fields = append(fields, v+" |-> "+values.name(state[v]))
 		}
-		b.WriteString(readable("[" + strings.Join(fields, ", ") + "]"))
+		lines = append(lines, "["+strings.Join(fields, ", ")+"]")
 	}
+	b.WriteString("GoReplayStates == <<" + strings.Join(lines, ",\n  "))
 	b.WriteString(">>\nGoReplaySteps == <<")
 	for i, step := range steps {
 		if i > 0 {
@@ -164,6 +191,55 @@ GoReplayNext ==
 	return b.String()
 }
 
+// shared writes a definition for each value, by its text.
+type shared struct {
+	names map[string]string
+	out   *strings.Builder
+}
+
+// name gives the text that stands for a value: its own where that is short, or
+// the name of a definition made of its parts.
+func (d shared) name(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) < 24 || value[0] == '"' {
+		return readable(value)
+	}
+	if name, ok := d.names[value]; ok {
+		return name
+	}
+	text := readable(value)
+	for _, form := range []struct{ open, end, between, arrow string }{{"<<", ">>", ",", ""}, {"[", "]", ",", "|->"}, {"(", ")", "@@", ":>"}} {
+		body, ok := strings.CutPrefix(value, form.open)
+		if !ok || !strings.HasSuffix(body, form.end) || tla.Closing(value, 0) != len(value)-1 {
+			continue
+		}
+		var parts []string
+		for part := range tla.Split(strings.TrimSuffix(body, form.end), form.between) {
+			if form.arrow == "" {
+				parts = append(parts, d.name(part))
+				continue
+			}
+			key, holds, ok := tla.Cut(part, form.arrow)
+			if !ok {
+				parts = nil
+				break
+			}
+			parts = append(parts, readable(strings.TrimSpace(key))+" "+form.arrow+" "+d.name(holds))
+		}
+		if parts != nil {
+			separator := form.between + " "
+			if form.between == "@@" {
+				separator = " @@ "
+			}
+			text = form.open + strings.Join(parts, separator) + form.end
+		}
+	}
+	name := "GoReplayValue" + strconv.Itoa(len(d.names)+1)
+	d.names[value] = name
+	fmt.Fprintf(d.out, "%s == %s\n", name, text)
+	return name
+}
+
 // readable writes the least integer of the checker, which it prints and cannot
 // read, as a difference. A text that has the same digits stays.
 func readable(state string) string {
@@ -189,16 +265,18 @@ func readable(state string) string {
 // The front of the search is every state the instructions so far can lead to,
 // and the path is read back from the state the step ended in. Each is kept
 // behind its text, and texts are compared: the checker fails where it has to
-// compare or order a number and a text, and one slot may hold either. The text
+// compare or order a number and a text, and one slot may hold either. An object
+// holds values of one kind in one place, unless the program has integers past 32
+// bits or values the check does not know, so objects are otherwise compared as
+// they are. The text
 // of a state takes long to write, so a state that is alone, as most are, goes
 // without.
-const replayOperators = `GoReplaySame(a, b) == ToString(a) = ToString(b)
-GoReplayKeyed(states) == {<<ToString(t), t>> : t \in states}
+const replayOperators = `GoReplayKeyed(states) == {<<ToString(t), t>> : t \in states}
 GoReplayBegin(from, s, actor) == [s EXCEPT !.l = from.goLocals[actor], !.pc = from.goPC[actor], !.a = from.goAlloc[actor], !.me = actor]
 GoReplayMet(to, s) == s.pc = to.goPC[s.me] /\ GoReplaySame(s.l, to.goLocals[s.me])
 GoReplayRest(t) == ~t.go /\ GoReplayStop(t.s)
 GoReplayLast(t) == t.left = <<>> \/ t.s.f # "" \/ t.s.x # ""
-GoReplayDone(to, t) == GoReplayRest(t) /\ GoReplayLast(t) /\ GoReplayMet(to, t.s) /\ GoReplaySame(t.s.h, to.goHeap)
+GoReplayDone(to, t) == GoReplayRest(t) /\ GoReplayLast(t) /\ GoReplayMet(to, t.s) /\ GoReplaySameHeap(t.s.h, to.goHeap)
 GoReplayNexts(from, to, t, alone) ==
   IF ~GoReplayRest(t) THEN
     IF alone /\ GoReplayOne(t.s) THEN {<<"", [s |-> CHOOSE s \in GoReplayRun(t.s) : TRUE, left |-> t.left, go |-> FALSE]>>}
@@ -214,9 +292,16 @@ GoReplayWalk(from, to, front, fuel) ==
     IF rest = <<>> THEN <<>>
     ELSE <<IF Cardinality(front) = 1 THEN CHOOSE e \in front : TRUE
            ELSE CHOOSE e \in front : \E n \in GoReplayNexts(from, to, e[2], FALSE) : n[1] = Head(rest)[1]>> \o rest
-GoReplayChanged(old, new) == LET keys == {k \in DOMAIN new : k \notin DOMAIN old \/ ~GoReplaySame(old[k], new[k])} IN [k \in keys |-> new[k]]
+GoReplaySlot(l, at) ==
+  IF Len(at) = 1 THEN <<at[1], IF at[1] \in DOMAIN l THEN l[at[1]] ELSE "">>
+  ELSE IF at[1] = 0 THEN <<0, 0, "", l>>
+  ELSE IF at[1] \notin DOMAIN l THEN <<at[1], at[2], "", <<>>>>
+  ELSE IF at[2] = 0 THEN <<at[1], 0, "", l[at[1]]>>
+  ELSE IF at[2] \notin DOMAIN l[at[1]] THEN <<at[1], at[2], "", <<>>>>
+  ELSE <<at[1], at[2], l[at[1]][1], l[at[1]][at[2]]>>
+GoReplayObjects(old, new) == LET keys == {k \in DOMAIN new : k \notin DOMAIN old \/ ~GoReplaySameHeap(old[k], new[k])} IN [k \in keys |-> new[k]]
 GoReplayTold(path, i) == LET t == path[i - 1][2].s u == path[i][2].s IN
-  <<t.me, t.pc, IF GoReplayWrites(t) THEN GoReplayChanged(t.h, u.h) ELSE <<>>, IF t.me = u.me THEN GoReplayChanged(t.l, u.l) ELSE <<>>>>
+  <<t.me, t.pc, IF GoReplayWrites(t) THEN GoReplayObjects(t.h, u.h) ELSE <<>>, IF t.me = u.me THEN LET at == GoReplayTouched(t) IN [n \in 1..Len(at) |-> GoReplaySlot(u.l, at[n])] ELSE <<>>>>
 GoReplayStep(from, to, actors) ==
   LET first == [h |-> from.goHeap, l |-> from.goLocals[actors[1]], pc |-> from.goPC[actors[1]], a |-> from.goAlloc[actors[1]], w |-> from.goRanged, f |-> from.goFatal, x |-> from.goStop, k |-> from.goWake,
                 me |-> actors[1], n |-> <<>>, y |-> {a \in DOMAIN from.goPC : from.goPC[a] # -1}]
@@ -239,6 +324,36 @@ func oneOutcome(body string) bool {
 	}
 	_, ok := tla.SingleState(body)
 	return ok
+}
+
+// touchedSlots lists the slots that an instruction may write: a key where locals
+// are one map, a depth and an index where they are a sequence for each call.
+func touchedSlots(body string) string {
+	var slots []string
+	add := func(slot string) {
+		if !slices.Contains(slots, slot) {
+			slots = append(slots, slot)
+		}
+	}
+	for i := 0; i < len(body); i++ {
+		if body[i] == '"' {
+			i = tla.SkipString(body, i)
+			continue
+		}
+		if !strings.HasPrefix(body[i:], "!.l") {
+			continue
+		}
+		at := i + len("!.l")
+		if key, _, ok := flatIndexAt(body, at); ok {
+			add("<<" + quote(key) + ">>")
+		} else if depth, next, ok := numericIndexAt(body, at); ok {
+			index, _, _ := numericIndexAt(body, next)
+			add(fmt.Sprintf("<<%d, %d>>", depth, index))
+		} else {
+			add("<<0, 0>>")
+		}
+	}
+	return "<<" + strings.Join(slots, ", ") + ">>"
 }
 
 func replayName(routine int) string { return "GoReplay" + strconv.Itoa(routine) }
@@ -299,13 +414,30 @@ func Replayed(printed []byte) map[int][]Ran {
 				ran = nil
 				break
 			}
-			ran = append(ran, Ran{Actor: actor, PC: pc, Heap: fields[2], Locals: fields[3]})
+			in := Ran{Actor: actor, PC: pc, Heap: fields[2]}
+			for _, slot := range elements(fields[3]) {
+				in.Locals = append(in.Locals, ranSlot(elements(slot)))
+			}
+			ran = append(ran, in)
 		}
 		if ran != nil {
 			steps[number] = ran
 		}
 	}
 	return steps
+}
+
+func ranSlot(told []string) RanSlot {
+	switch len(told) {
+	case 2:
+		key, _ := tla.Unquote(told[0])
+		return RanSlot{Key: key, Value: told[1]}
+	case 4:
+		depth, _ := strconv.Atoi(told[0])
+		index, _ := strconv.Atoi(told[1])
+		return RanSlot{Depth: depth, Index: index, Call: told[2], Value: told[3]}
+	}
+	return RanSlot{}
 }
 
 // elements splits a tuple.

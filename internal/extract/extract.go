@@ -125,6 +125,9 @@ type Program struct {
 	// replaying lists, while Replay writes its module, the instructions of
 	// each routine it needs.
 	replaying map[int]map[int]bool
+	// replayedText is the text of the states then, whose characters may come
+	// from code the module leaves out.
+	replayedText string
 	// makers names the calls that made values up, as in receiverSet.
 	makers map[string]bool
 	// madeMaps is receiverSet's, for the rules.

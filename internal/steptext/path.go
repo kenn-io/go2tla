@@ -15,9 +15,15 @@ import (
 
 // ran is one instruction of a step.
 type ran struct {
-	actor        string
-	pc           int
-	heap, locals *node
+	actor  string
+	pc     int
+	heap   *node
+	locals []ranSlot
+}
+
+type ranSlot struct {
+	extract.RanSlot
+	value *node
 }
 
 // Path sets the instructions each step ran, by the number of the state after
@@ -26,7 +32,11 @@ func (r *Reader) Path(steps map[int][]extract.Ran) {
 	r.paths = map[int][]ran{}
 	for n, step := range steps {
 		for _, in := range step {
-			r.paths[n] = append(r.paths[n], ran{in.Actor, in.PC, parse(in.Heap), parse(in.Locals)})
+			one := ran{actor: in.Actor, pc: in.PC, heap: parse(in.Heap)}
+			for _, slot := range in.Locals {
+				one.locals = append(one.locals, ranSlot{slot, parse(slot.Value)})
+			}
+			r.paths[n] = append(r.paths[n], one)
 		}
 	}
 }
@@ -85,17 +95,16 @@ func (s *step) variable(actor string, slot extract.Slot, old *node) followed {
 		if in.actor != actor {
 			return nil, false
 		}
-		if slot.Index == 0 {
-			return in.locals.at(slot.Key)
+		for _, told := range in.locals {
+			if v, ok := told.of(slot); ok {
+				if v == nil {
+					// The call is not the one the slot is of.
+					v = zero
+				}
+				return v, true
+			}
 		}
-		frame := part(in.locals, strconv.Itoa(slot.Depth))
-		if frame == nil {
-			return nil, false
-		}
-		if v, ok := slotIn(frame, slot); ok {
-			return v, true
-		}
-		return zero, true
+		return nil, false
 	}}
 }
 
@@ -145,10 +154,35 @@ func (s *step) givenAgain(actor string, slot extract.Slot, old *node) (at token.
 	return at, ok
 }
 
+// of gives what the instruction left in a slot, or nil where the slot's call is
+// not there. ok says that the instruction may have written the slot.
+func (t ranSlot) of(slot extract.Slot) (value *node, ok bool) {
+	switch {
+	case t.Key != "":
+		return t.value, slot.Index == 0 && t.Key == slot.Key
+	case t.Depth == 0:
+		v, _ := find(t.value, slot)
+		return v, true
+	case t.Depth != slot.Depth || slot.Index == 0:
+		return nil, false
+	case t.Index == 0:
+		v, _ := slotIn(t.value, slot)
+		return v, true
+	case t.Index != slot.Index || t.Call != callOf(slot):
+		return nil, false
+	}
+	return t.value, true
+}
+
+// callOf writes the call a slot is of as the first of its call's sequence does.
+func callOf(slot extract.Slot) string {
+	return strconv.Quote(strconv.Itoa(slot.Frame) + "." + slot.Func)
+}
+
 // slotIn reads a slot in the sequence of its call, which starts with the call it
 // is of.
 func slotIn(frame *node, slot extract.Slot) (*node, bool) {
-	if len(frame.items) == 0 || frame.items[0].text != strconv.Quote(strconv.Itoa(slot.Frame)+"."+slot.Func) {
+	if len(frame.items) == 0 || frame.items[0].text != callOf(slot) {
 		return nil, false
 	}
 	return frame.nth(slot.Index)

@@ -126,7 +126,7 @@ func TestAStepWithoutAPathIsCounted(t *testing.T) {
 	state := func(pc string) map[string]string {
 		return map[string]string{"goHeap": "<<>>", "goLocals": "[A |-> <<>>]", "goPC": "[A |-> " + pc + "]", "goWake": "[A |-> <<>>]"}
 	}
-	path := map[int][]extract.Ran{1: {{Actor: "A", PC: 1, Heap: "<<>>", Locals: "<<>>"}}}
+	path := map[int][]extract.Ran{1: {{Actor: "A", PC: 1, Heap: "<<>>"}}}
 	for name, test := range map[string]struct {
 		from string
 		by   []string
