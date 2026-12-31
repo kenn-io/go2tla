@@ -39,6 +39,7 @@ func TestFieldsCalledAsTheModelsOwn(t *testing.T) {
 // GoField reads a field that lives in a cell. It never takes a struct for one,
 // also where the struct has a field v or e.
 func TestAContractReadsAFieldInACell(t *testing.T) {
+	scenariotest.Checker(t)
 	for name, test := range map[string]struct{ rule, why string }{
 		"value":                 {`GoField(goRoot, "p.v") = 1 /\ GoField(goRoot, "p.e") = 2`, ""},
 		"array":                 {`GoField(goRoot, "list") = <<0, 9>>`, ""},
