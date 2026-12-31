@@ -120,3 +120,20 @@ func (s *Shelf) take(n int) {
 		s.pause()
 	}
 }
+
+// Drop takes the second item out, in the array that others may hold.
+func (s *Shelf) Drop() {
+	s.mu.Lock()
+	s.items = append(s.items[:1], s.items[2:]...)
+	s.mu.Unlock()
+}
+
+// Send reads the items under the lock, and sends one of them later.
+func (s *Shelf) Send() {
+	s.mu.Lock()
+	all := s.items
+	s.mu.Unlock()
+	s.mu.Lock()
+	s.count = all[1]
+	s.mu.Unlock()
+}

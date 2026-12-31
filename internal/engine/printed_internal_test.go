@@ -1,12 +1,14 @@
 package engine
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"go.kenn.io/go2tla/internal/everystate"
 )
@@ -63,5 +65,21 @@ func TestATextWithoutLinesSaysWhy(t *testing.T) {
 	text := expectScenarioViolation(t, broken, "", "AllOrAFailure", nil).Error()
 	if !strings.Contains(text, "(the checker stopped: exit status 9): their changes name no line, their reads of false, 0 and \"\" are missing") {
 		t.Errorf("the text does not say why it has no lines:\n%s", text)
+	}
+}
+
+// The limit on a run of the checker holds for a wrapper too, whose child keeps the
+// output open after the wrapper is gone.
+func TestAWrapperCannotOutlastItsLimit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the wrapper is a shell script")
+	}
+	wrapper := filepath.Join(t.TempDir(), "everystate")
+	WriteTestFile(t, wrapper, "#!/bin/sh\nsleep 60\necho done\n", 0o700)
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if out := invokeChecker(ctx, wrapper); out.err == nil || time.Since(start) > 30*time.Second {
+		t.Errorf("want an error soon after the limit, got %v after %v", out.err, time.Since(start))
 	}
 }

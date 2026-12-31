@@ -18,6 +18,9 @@ type node struct {
 	// value: "a" in quotes for the field a. A tuple has none.
 	keys  []string
 	items []*node
+	// lock is set for a sync.RWMutex and for what holds one. The text tells two
+	// locks apart by their nodes, also where both hold the same.
+	lock bool
 }
 
 type kind byte
@@ -30,7 +33,7 @@ const (
 )
 
 // parsed keeps the values read so far by their texts. Most of a state is as it was
-// in the one before it. A value from there does not change.
+// in the one before it. A value from there does not change. A lock is read anew.
 type parsed map[string]*node
 
 // parse reads a value. What it does not know is a leaf, which is shown as the
@@ -43,7 +46,13 @@ func (p parsed) parse(text string) *node {
 		return n
 	}
 	n := p.read(text)
-	if p != nil && n.kind != leaf {
+	if n.kind == record && len(n.keys) == 2 {
+		_, _, n.lock = n.writerAndReaders()
+	}
+	for _, item := range n.items {
+		n.lock = n.lock || item.lock
+	}
+	if p != nil && n.kind != leaf && !n.lock {
 		p[text] = n
 	}
 	return n
@@ -100,6 +109,15 @@ func (n *node) entry(key string) (*node, bool) {
 		}
 	}
 	return nil, false
+}
+
+// writerAndReaders reads the two parts of a sync.RWMutex.
+func (n *node) writerAndReaders() (writer, readers *node, ok bool) {
+	f, ok := n.fields("w", "r")
+	if !ok {
+		return nil, nil, false
+	}
+	return f[0], f[1], true
 }
 
 // nth gives an element of a tuple, counted from 1.

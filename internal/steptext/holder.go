@@ -17,26 +17,28 @@ import (
 type reference struct {
 	path       string
 	from, size int
-	// local is set for a variable, which a field is named before.
-	local bool
+	// local is set for a variable, which a field is named before, and dead for one
+	// that no code reads any more.
+	local, dead bool
 }
 
 // references lists the places in a state that hold an object, each with its path.
 func (r *Reader) references(in state) map[string][]reference {
 	found := map[string][]reference{}
+	dead := false
 	var walk func(path string, local bool, n *node)
 	walk = func(path string, local bool, n *node) {
 		if f, ok := n.fields("a", "o", "n"); ok {
 			from, err1 := strconv.Atoi(f[1].text)
 			size, err2 := strconv.Atoi(f[2].text)
 			if id, ok := tla.Unquote(f[0].text); ok && err1 == nil && err2 == nil && r.names[id] != "" {
-				found[id] = append(found[id], reference{path, from, size, local})
+				found[id] = append(found[id], reference{path, from, size, local, dead})
 			}
 			return
 		}
 		if id, ok := tla.Unquote(n.text); ok {
 			if _, ok := r.names[id]; ok {
-				found[id] = append(found[id], reference{path: path, local: local})
+				found[id] = append(found[id], reference{path: path, local: local, dead: dead})
 			}
 			return
 		}
@@ -89,6 +91,7 @@ func (r *Reader) references(in state) map[string][]reference {
 		}
 		for _, slot := range r.calls(actor, in.pc(actor)) {
 			v, ok := find(locals, slot)
+			dead = !slot.Live
 			switch {
 			case !ok || slot.Shared:
 			case slot.Var != "":
@@ -139,7 +142,9 @@ func choose(places []reference) (reference, bool) {
 // holds it after. Where others hold it too, its own name stands beside.
 func (s *step) held(id string) string {
 	was, is := s.places(s.was)[id], s.places(s.is)[id]
-	both := slices.DeleteFunc(slices.Clone(is), func(p reference) bool { return !slices.Contains(was, p) })
+	both := slices.DeleteFunc(slices.Clone(is), func(p reference) bool {
+		return !slices.ContainsFunc(was, func(q reference) bool { q.dead = p.dead; return p == q })
+	})
 	p, ok := choose(both)
 	if !ok {
 		return s.names[id]
@@ -163,4 +168,15 @@ func (s *step) holder(array string, index int, in state) string {
 		path += " (" + s.names[array] + ")"
 	}
 	return path
+}
+
+// holders counts the places that hold an element of an array after the step and
+// that some code may read.
+func (s *step) holders(cell cellOf) (n int) {
+	for _, p := range s.places(s.is)[cell.array] {
+		if !p.dead && cell.index >= p.from && cell.index < p.from+p.size {
+			n++
+		}
+	}
+	return n
 }

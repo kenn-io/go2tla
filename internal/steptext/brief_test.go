@@ -189,3 +189,24 @@ func TestAParameterNamesItsCallOnlyWhereTheStepWasFollowed(t *testing.T) {
 		}
 	}
 }
+
+// Equal values are read once. Two locks that hold the same stay two: the text
+// says of a writer which of them it has and which it waits for.
+func TestEqualLocksStayApart(t *testing.T) {
+	read := func(text string) (*node, *node) {
+		p := parsed{}
+		n := p.parse("[front |-> " + text + ", back |-> " + text + "]")
+		return n.items[0], n.items[1]
+	}
+	for text, one := range map[string]bool{
+		`[w |-> "A", r |-> 0]`:                   false,
+		`[mu |-> [w |-> "A", r |-> 0], n |-> 1]`: false,
+		`<<[w |-> "", r |-> 0]>>`:                false,
+		`[n |-> 1, m |-> 2]`:                     true,
+		`<<1, 2>>`:                               true,
+	} {
+		if a, b := read(text); (a == b) != one || !same(a, b) {
+			t.Errorf("%s: read as one: %v, want %v", text, a == b, one)
+		}
+	}
+}

@@ -99,8 +99,11 @@ func (j *judgement) judge(text []string, step noted) {
 			first, _ := strconv.Atoi(m[1])
 			last, _ := strconv.Atoi(m[2])
 			for i, one := range objects {
-				if g := one[len(one)-1]; first <= last && !shown[i] && g.value == m[3] && one[0].line == at[max(0, len(at)-1)] {
+				if g := one[len(one)-1]; first <= last && !shown[i] && g.value == m[3] && (unknown || len(at) > 0 && one[0].line == at[len(at)-1]) {
 					shown[i], first = true, first+1
+					if unknown {
+						j.unknown[said] += fmt.Sprint(" ", g.line)
+					}
 				}
 			}
 			if first <= last {
@@ -121,7 +124,9 @@ func (j *judgement) judge(text []string, step noted) {
 				// What came before the last change says nothing of a value that
 				// is not made of parts.
 				value := said[max(strings.Index(said, ": "), strings.Index(said, " = "), strings.Index(said, " deleted, was "), 0):]
-				if n := len(changed); n > 0 && !strings.ContainsAny(value, "[{") {
+				// All readings of the clock are one value where the code compares none,
+				// so there the first of a step may count and not the last.
+				if n := len(changed); n > 0 && !strings.ContainsAny(value, "[{") && name != "desk.seen" {
 					changed = changed[n-1:]
 				}
 				j.unknown[name] = fmt.Sprint(changed)
@@ -130,11 +135,11 @@ func (j *judgement) judge(text []string, step noted) {
 			for _, n := range at {
 				if !slices.Contains(changed, n) {
 					// A reading of the clock is another one on another line.
-					j.bad(mine(name), line, "line %d did not change it, but %v", n, changed)
+					j.bad(j.mine(name, step, after), line, "line %d did not change it, but %v", n, changed)
 				}
 			}
 			if len(changed) == 0 || len(at) == 0 || at[len(at)-1] != changed[len(changed)-1] && !noNews {
-				j.bad(mine(name), line, "lines %v changed it, the last one last", changed)
+				j.bad(j.mine(name, step, after), line, "lines %v changed it, the last one last", changed)
 			}
 		}
 		if m := enters.FindStringSubmatch(said); m != nil {
@@ -558,10 +563,12 @@ func (j *judgement) variable(line, name, value string, step noted, at []int, mad
 }
 
 // mine reports a place whose value has the line in it that gave it, in the state
-// if not in the text: a reading of the clock, or the array of a slice. On another
-// line it is another value.
-func mine(name string) bool {
-	return name == "desk.seen" || name == "desk.list" || name == `desk.rows["a"]`
+// if not in the text: a reading of the clock, or another array of a slice. On
+// another line it is another value.
+func (j *judgement) mine(name string, step noted, after map[string]string) bool {
+	had, _, _ := strings.Cut(step.before[name+"#"], " ")
+	has, _, _ := strings.Cut(after[name+"#"], " ")
+	return name == "desk.seen" || had != has
 }
 
 func lines(text string) (all []int) {
@@ -719,7 +726,7 @@ func TestTheTextIsWhatGoDid(t *testing.T) {
 					t.Errorf("%s\n%s", wrong.text, v)
 				}
 				for name, by := range ways {
-					if len(by) < 2 && !strings.HasSuffix(name, "desk.seen") {
+					if len(by) < 2 {
 						t.Errorf("%s: the line is known: %v\n%s", name, slices.Collect(maps.Keys(by)), v)
 					}
 				}

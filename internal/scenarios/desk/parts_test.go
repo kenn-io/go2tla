@@ -1,11 +1,15 @@
 package desk
 
 import (
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/everystate"
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
@@ -112,8 +116,57 @@ func TestAReturnedValueIsNotRepeated(t *testing.T) {
 		Rules: map[string]func(*Office) bool{"Rule": func(*Office) bool { return !go2tla.Done("Ann") }},
 	}, "Rule")
 	text := strings.Join(v.Steps, "\n")
-	if value := `{title: "the office at noon", seats: 2, taken: 7, last: 12}`; strings.Count(text, value) != 1 ||
+	if value := `{title: "the office  (at noon)", seats: 2, taken: 7, last: 12}`; strings.Count(text, value) != 1 ||
 		!strings.Contains(text, "Ann is about to return what Ann's r is from Office.report") {
 		t.Errorf("want the value once, and its variable where it is returned:\n%s", text)
+	}
+}
+
+// A write to an array shows for everyone who has a part of it: the line of one
+// slice does not tell the holder of another that its elements changed.
+func TestAWriteToASharedArrayShows(t *testing.T) {
+	threeItems := func() *Shelf { return &Shelf{items: []int{1, 2, 3}} }
+	for name, test := range map[string]struct {
+		actors map[string]func(*Shelf)
+		rule   func(*Shelf) bool
+		shows  bool
+	}{
+		"held by another": {map[string]func(*Shelf){"Ann": (*Shelf).Send, "Bob": (*Shelf).Drop}, func(s *Shelf) bool { return s.count != 3 }, true},
+		"held by one":     {map[string]func(*Shelf){"Bob": (*Shelf).Drop}, func(*Shelf) bool { return !go2tla.Done("Bob") }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			text := strings.Join(scenariotest.Printed(t, go2tla.Scenario[*Shelf]{
+				Setup: threeItems, Actors: test.actors, Rules: map[string]func(*Shelf) bool{"Rule": test.rule},
+			}, "Rule").Steps, "\n")
+			if !strings.Contains(text, "Shelf.items: [1, 2, 3] -> [1, 3]") || strings.Contains(text, "Shelf.items[1] ([]int#1): 2 -> 3  (parts.go:127)") != test.shows ||
+				strings.Count(text, "2 -> 3") > 1 {
+				t.Errorf("want the write to the shared array: %v\n%s", test.shows, text)
+			}
+		})
+	}
+}
+
+// The text of a step that the checker could not take again is what the states
+// show. It claims no change in what may be another call either.
+func TestATextWithoutTheWayClaimsNoChangeInAnotherCall(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the wrapper around the checker is a shell script")
+	}
+	found, err := everystate.Find(t.Context(), os.Stderr)
+	if err != nil {
+		t.Skip(err)
+	}
+	wrapper := filepath.Join(t.TempDir(), "everystate")
+	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\ncase \"$*\" in *go2tla-steps-*) exit 9 ;; esac\nexec '"+found.Path+"' \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EVERYSTATE_BIN", wrapper)
+	text := scenariotest.Printed(t, go2tla.Scenario[*Hall]{
+		Setup: newHall, Actors: map[string]func(*Hall){"Ann": (*Hall).Rounds},
+		Rules: map[string]func(*Hall) bool{"Rule": func(*Hall) bool { return !go2tla.Done("Ann") }},
+	}, "Rule").Error()
+	if !strings.Contains(text, "Ann's ok is false") || !strings.Contains(text, "a second call of a function is not told from the first") ||
+		strings.Contains(text, "true -> false") || strings.Contains(text, "Hall -> nil") {
+		t.Errorf("want values and no change:\n%s", text)
 	}
 }

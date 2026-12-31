@@ -14,6 +14,7 @@ import (
 	"go/types"
 	"maps"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -512,8 +513,10 @@ type step struct {
 	object bool
 	// shown holds the elements of arrays that the lines so far show as they
 	// are after the step, and past those they show as they were before it.
-	// opened holds those of the line that is written now.
-	shown, past, opened map[cellOf]bool
+	// opened holds those of the line that is written now, and shown counts the
+	// lines that show one.
+	shown        map[cellOf]int
+	past, opened map[cellOf]bool
 	// final is set for the last state, which has no step before it.
 	final bool
 	// mayRun has the instructions a caller may have run where no way is known.
@@ -551,7 +554,7 @@ type element struct {
 }
 
 func (r *Reader) step(was, is state) *step {
-	return &step{Reader: r, was: was, is: is, shown: map[cellOf]bool{}, past: map[cellOf]bool{}, opened: map[cellOf]bool{}, mayRun: map[string][]int{}}
+	return &step{Reader: r, was: was, is: is, shown: map[cellOf]int{}, past: map[cellOf]bool{}, opened: map[cellOf]bool{}, mayRun: map[string][]int{}}
 }
 
 func (s *step) say(format string, args ...any) {
@@ -561,7 +564,7 @@ func (s *step) say(format string, args ...any) {
 	for cell := range s.opened {
 		// An element that another line of Go gave keeps a line of its own.
 		if at, ok := s.gave(cell); ok && (!at.IsValid() || known && slices.ContainsFunc(places, func(p token.Position) bool { return sameLine(p, at) })) {
-			s.shown[cell] = true
+			s.shown[cell]++
 		}
 	}
 	clear(s.opened)
@@ -1265,6 +1268,9 @@ func (s *step) keeps(actor string, slot extract.Slot, is *node) {
 	}
 }
 
+// placeNote is what where puts after a line.
+var placeNote = regexp.MustCompile(`  \((?:[^()]*:\d+(?:, [^()]*)?|line not known)\)$`)
+
 // shorten names the variable whose line shows a long value that is about to be
 // returned, in place of the value.
 func (s *step) shorten() {
@@ -1273,7 +1279,7 @@ func (s *step) shorten() {
 			continue
 		}
 		for i, line := range s.parts[own] {
-			body, _, _ := strings.Cut(line, "  (")
+			body := placeNote.ReplaceAllString(line, "")
 			of, ok := strings.CutSuffix(body, " -> "+r.value)
 			if !ok {
 				of, ok = strings.CutSuffix(body, " is "+r.value)
@@ -1298,7 +1304,7 @@ func (s *step) arrays() {
 		all := ok && parts[0].kind == tuple
 		if all {
 			for i := range parts[0].items {
-				all = all && s.shown[cellOf{id, i}]
+				all = all && s.shown[cellOf{id, i}] > 0
 			}
 			all = all && capacity(parts) == ""
 		}
@@ -1308,8 +1314,9 @@ func (s *step) arrays() {
 	}
 	s.part = shared
 	for _, e := range s.written {
-		if at := (cellOf{e.array, e.index}); s.shown[at] && (s.past[at] || e.was == nil) {
-			// The line of a slice shows what the element was and is.
+		if at := (cellOf{e.array, e.index}); s.shown[at] > 0 && s.shown[at] >= s.holders(at) && (s.past[at] || e.was == nil) {
+			// The line of a slice shows what the element was and is, and nobody
+			// else has it without a line of its own.
 			continue
 		}
 		path := s.holder(e.array, e.index, s.is)
