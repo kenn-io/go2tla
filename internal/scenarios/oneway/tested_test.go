@@ -237,6 +237,73 @@ func TestLoopsOverDifferentObjectsDoNotShareALine(t *testing.T) {
 	}
 }
 
+// Two branches read one count by two names. What the log records in one may not
+// use the variable of the other.
+func TestAVariableOfOneBranch(t *testing.T) {
+	check := shops(twoLeft, (*shop).sellAndRefund, func(s *shop) bool {
+		if s.open {
+			p := s
+			return p.sold <= 2
+		} else {
+			return s.sold <= 2
+		}
+	})
+	check.Actors["b"] = func(s *shop) {
+		s.mu.Lock()
+		s.open = true
+		s.mu.Unlock()
+	}
+	want := untested + "  p.sold  is 0 wherever the rule reads it, though the code writes it at  X, X:  R (p.sold <= 2, s.sold <= 2)\n"
+	if got := text(t, check); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
+// Each condition keeps the value that explains it.
+func TestEachConditionHasItsOwnCause(t *testing.T) {
+	check := jobs((*pool).run, func(p *pool) bool { return !p.paused && !p.closed })
+	want := untested + "  p.paused  is false wherever the rule reads it, and no caller sets it:  R (p.paused)\n" +
+		"  p.closed  is false wherever the rule reads it, and no caller sets it:  R (p.closed)\n"
+	if got := text(t, check); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
+func anyDeskBelow(p *pool) bool {
+	if p.closed {
+		return true
+	} else if p.limit == 2 {
+		return true
+	}
+	for _, c := range go2tla.All[*pool]() {
+		if c.running < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// The rule never comes to the loop, so the log does not say that the loop has
+// no object. There is one.
+func TestALoopBehindAnElseIsNotEmpty(t *testing.T) {
+	if got := text(t, jobs((*pool).run, anyDeskBelow)); strings.Contains(got, "always empty") {
+		t.Errorf("got %s", got)
+	}
+}
+
+// A variable that holds a comparison is no flag. Where the shop is wrong the
+// rule fails at its first condition.
+func TestAComparisonInAVariableIsNoFlag(t *testing.T) {
+	rule := func(s *shop) bool {
+		over := s.sold > 0
+		return !(over && s.open)
+	}
+	if got := text(t, shops(oneLeft, (*shop).sellAndRefund, rule)); got != "" {
+		t.Errorf("got %s", got)
+	}
+	shops(oneLeft, (*shop).tryAndKeep, rule).ExpectViolation(t, "R")
+}
+
 // A rule the check refuses says so once.
 func TestARefusalIsSaidOnce(t *testing.T) {
 	shared := &pool{}

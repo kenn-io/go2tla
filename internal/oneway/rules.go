@@ -151,12 +151,12 @@ func (r *Rule) untested(open map[int]bool, known facts) []cause {
 	var causes []cause
 	add := func(c cause, p part, came bool) {
 		for i := range causes {
-			if causes[i].key == c.key {
+			if causes[i].key == c.key && causes[i].is == c.is {
 				causes[i].rules[0].add(p.Text, came)
 				return
 			}
 		}
-		c.rules = []named{{name: r.name, is: c.is}}
+		c.rules = []named{{name: r.name, is: c.is, text: c.text}}
 		c.rules[0].add(p.Text, came)
 		causes = append(causes, c)
 	}
@@ -281,8 +281,8 @@ type cause struct {
 // named is a rule in a line, with the conditions that had only fixed values
 // and those it never came to.
 type named struct {
-	name, is      string
-	read, missing []string
+	name, is, text string
+	read, missing  []string
 }
 
 func (n *named) add(text string, came bool) {
@@ -325,7 +325,7 @@ func nobody(unset []watch, known facts) cause {
 }
 
 // lines puts the causes in the order of the rules, and the rules of one cause
-// on one line.
+// on one line. One rule alone has a line for each cause.
 func lines(causes []cause) []string {
 	var order []string
 	by := map[string]*cause{}
@@ -340,17 +340,20 @@ func lines(causes []cause) []string {
 	var out []string
 	for _, k := range order {
 		c := by[k]
-		text, names := c.texts, make([]string, len(c.rules))
+		if !slices.ContainsFunc(c.rules, func(r named) bool { return r.name != c.rules[0].name }) {
+			for _, r := range c.rules {
+				out = append(out, r.text+":  "+r.String())
+			}
+			continue
+		}
+		names := make([]string, len(c.rules))
 		for i, r := range c.rules {
 			names[i] = r.String()
 			if r.is != "" {
 				names[i] += ", where  " + r.is
 			}
 		}
-		if len(c.rules) == 1 {
-			text, names[0] = c.text, c.rules[0].String()
-		}
-		out = append(out, text+":  "+strings.Join(names, ";  "))
+		out = append(out, c.texts+":  "+strings.Join(names, ";  "))
 	}
 	return out
 }

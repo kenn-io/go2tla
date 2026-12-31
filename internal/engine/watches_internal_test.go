@@ -164,7 +164,13 @@ func (r *ruleWriter) rule(name string) string {
 	fmt.Fprintf(&out, "\nfunc %s(w *world) bool {\n", name)
 	from := ""
 	for range r.IntN(4) {
-		switch r.IntN(8) {
+		switch r.IntN(10) {
+		case 8, 9:
+			// A variable of one branch, for what the rest of the rule reads by
+			// another name.
+			r.vars++
+			v, p := fmt.Sprintf("v%d", r.vars), r.pick("w.a", "w.b")
+			fmt.Fprintf(&out, "\tif %s {\n\t\t%s := %s\n\t\treturn %[2]s == nil || %[4]s\n\t} else if %[3]s != nil && !(%[3]s.n >= 0 && %[3]s.n <= 9) {\n\t\treturn false\n\t}\n", r.about("", 0), v, p, r.about(v, 1))
 		case 6, 7:
 			// Loops in loops, whose conditions the checker may read in
 			// another order than Go. The log must not change which.

@@ -22,9 +22,9 @@ type watch struct {
 	// value, whatever they call what they read it from.
 	way string
 	Value
-	// spot is set for a number in an object: the object and the way to the
-	// number there, in the model. In a loop it is another one for each object.
-	spot string
+	// counts is set for a number in an object, for which each read gives the
+	// spot it is from.
+	counts bool
 }
 
 // Value says what a value is, for what the log may say of it.
@@ -49,18 +49,20 @@ type facts struct {
 }
 
 // Watch adds a value of the rule and returns its number.
-func (r *Rule) Watch(c Condition, fields []any, way string, v Value, spot string) int {
-	r.watches = append(r.watches, watch{mark: r.marks.next(mark{Condition: c, rule: true}), Condition: c, fields: fields, way: way, Value: v, spot: spot})
+func (r *Rule) Watch(c Condition, fields []any, way string, v Value, counts bool) int {
+	r.watches = append(r.watches, watch{mark: r.marks.next(mark{Condition: c, rule: true}), Condition: c, fields: fields, way: way, Value: v, counts: counts})
 	return len(r.watches) - 1
 }
 
 // Read returns a condition that is always true and records value, a name in
-// the model for what the rule just read.
-func (r *Rule) Read(w int, value string) string {
-	n, spot := r.watches[w].mark, r.watches[w].spot
+// the model for what the rule just read. spot is the object a number is in and
+// the way to it there, as the model writes them at this place of the rule. In a
+// loop it is another one for each object.
+func (r *Rule) Read(w int, value, spot string) string {
+	n := r.watches[w].mark
 	begin := fmt.Sprintf("TLCSet(%d, TRUE) /\\ TLCSet(%d, %s)", n, n-first+values, value)
 	again := fmt.Sprintf("(%s = TLCGet(%d) \\/ TLCSet(%d, TRUE))", value, n-first+values, n+1)
-	if spot != "" {
+	if r.watches[w].counts {
 		at := n - first + spots
 		begin += fmt.Sprintf(" /\\ TLCSet(%d, {%s}) /\\ TLCSet(%d, TLCGet(\"level\") = 1)", at, spot, n-first+starts)
 		again = fmt.Sprintf("(%[2]s \\in TLCGet(%[1]d) \\/ TLCSet(%[1]d, TLCGet(%[1]d) \\cup {%[2]s})) /\\ ", at, spot) + again
@@ -159,7 +161,7 @@ func (m *Marks) asked(value func(watch), change func(w watch, c int)) {
 			if !w.Pointer && !w.Hidden {
 				value(w)
 			}
-			if w.spot == "" {
+			if !w.counts {
 				continue
 			}
 			for i, k := range m.all {

@@ -98,25 +98,26 @@ func (w *watcher) read(e ast.Expr, value string, from int) string {
 	for _, l := range w.loops {
 		key += " " + l.objects
 	}
+	at := ""
+	if found != nil && numberField(info, e) != nil {
+		at = spot(*found)
+	}
+	if at != "" {
+		key += " in an object"
+	}
 	n, ok := w.known[key]
 	if !ok {
-		at := ""
-		if found != nil {
-			// A pointer to the field alone may be written through.
-			alias = alias || found.base != ""
-			if numberField(info, e) != nil {
-				at = spot(*found)
-			}
-		}
+		// A pointer to the field alone may be written through.
+		alias = alias || found != nil && found.base != ""
 		c := oneway.Condition{Pos: w.t.model.position(e.Pos()), Text: types.ExprString(e)}
 		n = w.rule.Watch(c, fields, way, oneway.Value{
 			Pointer: isPointer(typ), Hidden: isString(typ), Alias: alias || strings.Contains(way, "["),
-		}, at)
+		}, at != "")
 		w.known[key] = n
 	}
 	w.log = append(w.log[:from], n)
 	name := w.t.fresh("read")
-	return "(LET " + name + " == " + value + " IN IF " + w.rule.Read(n, name) + " THEN " + name + " ELSE " + name + ")"
+	return "(LET " + name + " == " + value + " IN IF " + w.rule.Read(n, name, at) + " THEN " + name + " ELSE " + name + ")"
 }
 
 // fields gives the fields a value is read from, outermost first, or nil where
@@ -181,6 +182,16 @@ func (w *watcher) resolve(e ast.Expr) ast.Expr {
 		}
 		e = w.given[w.t.info.Uses[id]]
 	}
+}
+
+// flag reports a boolean of the program, directly or by a variable of the rule.
+// A variable that holds a comparison is none.
+func (w *watcher) flag(e ast.Expr) bool {
+	switch w.resolve(e).(type) {
+	case *ast.SelectorExpr, *ast.IndexExpr, *ast.CallExpr:
+		return true
+	}
+	return false
 }
 
 // room gives how far a comparison is from making the rule fail, or false for

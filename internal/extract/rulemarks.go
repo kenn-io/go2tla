@@ -118,7 +118,11 @@ func (m *ruleMarks) block(stmts []ast.Stmt, next leadsTo, in where) {
 			return
 		}
 		from = m.count
-		m.block(rest, next, where{n, !way})
+		in = where{n, !way}
+		if s.Else != nil && returnsTrue(m.t.info, s.Else) {
+			in = where{part: unsure}
+		}
+		m.block(rest, next, in)
 		m.rule.Guard(n, !way, m.since(from), true)
 		return
 	case *ast.RangeStmt:

@@ -168,6 +168,20 @@ type ask struct {
 	op   string
 	x, y *ask
 	text string
+	// from is what a variable of the rule was given, for a condition that is
+	// this variable.
+	from string
+}
+
+// declared gives the variables in the condition.
+func (a *ask) declared() string {
+	if a == nil {
+		return ""
+	}
+	if a.from != "" {
+		return a.text + " := " + a.from + "\n"
+	}
+	return a.x.declared() + a.y.declared()
 }
 
 // watching notes what a rule reads and comes to in the states it is run in,
@@ -213,6 +227,14 @@ func (a *ask) is(s partsState, w *watching, object string) bool {
 	}
 	x := w.value(s, a.x.text, object)
 	if a.op == "flag" {
+		if a.from != "" {
+			// The log may call the flag by the variable. It may not for a
+			// comparison, which is no value of the program.
+			if w.reads[a.text] == nil {
+				w.reads[a.text] = map[int]bool{}
+			}
+			w.reads[a.text][x] = true
+		}
 		return x == 1
 	}
 	y := w.value(s, a.y.text, object)
@@ -230,11 +252,12 @@ func (a *ask) String() string {
 }
 
 // clause is a statement of a rule: if cond { return gives }, with an if around
-// it, or in a loop over the objects of a type.
+// it, or in a loop over the objects of a type, or with an else that returns
+// too.
 type clause struct {
-	around, cond *ask
-	gives        bool
-	over         string
+	around, cond, other *ask
+	gives, otherGives   bool
+	over                string
 }
 
 type partsRule struct {
@@ -246,7 +269,12 @@ func (r partsRule) source(i int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "\nfunc rule%d(w *world) bool {\n", i)
 	for _, c := range r.clauses {
-		text := fmt.Sprintf("if %s {\nreturn %v\n}\n", c.cond, c.gives)
+		b.WriteString(c.around.declared() + c.cond.declared() + c.other.declared())
+		text := fmt.Sprintf("if %s {\nreturn %v\n}", c.cond, c.gives)
+		if c.other != nil {
+			text += fmt.Sprintf(" else if %s {\nreturn %v\n}", c.other, c.otherGives)
+		}
+		text += "\n"
 		if c.around != nil {
 			text = fmt.Sprintf("if %s {\n%s}\n", c.around, text)
 		}
@@ -255,7 +283,7 @@ func (r partsRule) source(i int) string {
 		}
 		b.WriteString(text)
 	}
-	fmt.Fprintf(&b, "return %s\n}\n", r.end)
+	fmt.Fprintf(&b, "%sreturn %s\n}\n", r.end.declared(), r.end)
 	return b.String()
 }
 
@@ -269,8 +297,14 @@ func (r partsRule) holds(s partsState, w *watching) bool {
 			objects = nil
 		}
 		for _, o := range objects {
-			if (c.around == nil || c.around.is(s, w, o)) && c.cond.is(s, w, o) {
+			if c.around != nil && !c.around.is(s, w, o) {
+				continue
+			}
+			if c.cond.is(s, w, o) {
 				return c.gives
+			}
+			if c.other != nil && c.other.is(s, w, o) {
+				return c.otherGives
 			}
 		}
 	}
@@ -349,6 +383,9 @@ func (r *partsWriter) ask(depth int, over string) *ask {
 		}
 		if !r.asked[a.text] {
 			r.asked[a.text] = true
+			if over == "" && r.IntN(5) == 0 {
+				a.from, a.text = a.text, fmt.Sprintf("v%d", len(r.asked))
+			}
 			return a
 		}
 	}
@@ -363,6 +400,9 @@ func (r *partsWriter) rule() partsRule {
 			c.around = r.ask(0, c.over)
 		}
 		c.cond = r.ask(1, c.over)
+		if c.over == "" && r.IntN(3) == 0 {
+			c.other, c.otherGives = r.ask(0, ""), r.IntN(2) == 0
+		}
 		rule.clauses = append(rule.clauses, c)
 	}
 	rule.end = r.ask(2, "")
