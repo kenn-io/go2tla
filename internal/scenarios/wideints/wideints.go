@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"os"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -157,6 +158,23 @@ func (b *box) switches() {
 	}
 }
 
+// oneStepTwoLimits may end its one step with a small limit or a large one, and
+// nothing else in the state tells the two apart.
+func (b *box) oneStepTwoLimits() {
+	b.limit = limitOf("limit")
+	b.count.Load()
+	if b.limit == 3 || b.limit == math.MaxInt64 {
+		b.out = 42
+	}
+}
+
+func limitOf(name string) int64 {
+	if os.Remove(name) != nil {
+		return math.MaxInt64
+	}
+	return 3
+}
+
 // What the model does not follow.
 
 func (b *box) index() {
@@ -192,4 +210,12 @@ func (b *box) computedPast() {
 	n := int64(math.MaxInt32)
 	n++
 	b.out = n
+}
+
+// unknownInARow compares an array of arrays that holds a reading of the clock.
+func (b *box) unknownInARow() {
+	grid := [2][2]int64{{0, time.Now().Unix()}}
+	if grid == [2][2]int64{} {
+		b.out = 1
+	}
 }

@@ -115,9 +115,10 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		if at := unknownValue.FindStringSubmatch(v.message); v.status == "error" && at != nil {
 			return unfinished("the code or a rule reads " + at[1] + p.UnknownRead() + ".")
 		}
-		// A rule uses an integer past 32 bits for more than a comparison.
+		// A contract, or an operator with no form for it, read an integer past 32
+		// bits.
 		if at := wideNumber.FindString(v.message); v.status == "error" && at != "" {
-			return unfinished("a rule reads " + at + extract.WideRead + ".")
+			return unfinished("the code or a rule reads " + at + extract.WideRead + ".")
 		}
 		// A rule missed in a map of a type a library gave.
 		if v.status == "error" && strings.Contains(v.message, extract.UnknownEntry) {

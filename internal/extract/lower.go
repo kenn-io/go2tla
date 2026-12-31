@@ -27,6 +27,8 @@ type lowerer struct {
 	// contract is set where the scenario has no rules in Go: a TLA+ contract
 	// reads the model.
 	contract bool
+	// minMaxes counts the calls of min and max, for the names in them.
+	minMaxes int
 	// keptOperands, holderEdges and holderWrites say what library objects
 	// keep and which calls write through them (see effects.go).
 	keptOperands []keptOperand

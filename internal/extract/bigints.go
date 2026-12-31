@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -115,10 +116,14 @@ func (l *lowerer) above(e ast.Expr) (ast.Expr, bool) {
 // operand can win. Its subtraction still runs, in source order.
 func (l *lowerer) minMax(call *ast.CallExpr, minimum bool) string {
 	args, t := call.Args, l.info.TypeOf(call)
-	first := l.before(t, "a", "b")
+	// min(x, max(y, z)) has the names of the one inside the scope of the other,
+	// and TLA+ refuses a name there that is in use.
+	l.minMaxes++
+	a, b := "a"+strconv.Itoa(l.minMaxes), "b"+strconv.Itoa(l.minMaxes)
+	first := l.before(t, a, b)
 	skipLarge := false
 	if minimum {
-		first = l.before(t, "b", "a")
+		first = l.before(t, b, a)
 		// If all arguments are too large, read them to report the error.
 		skipLarge = slices.ContainsFunc(args, func(arg ast.Expr) bool {
 			_, past := l.above(arg)
@@ -144,10 +149,10 @@ func (l *lowerer) minMax(call *ast.CallExpr, minimum bool) string {
 	if len(values) == 1 {
 		return values[0]
 	}
-	const start, middle = "(LET a == ", " b == "
-	end := " IN IF " + first + " THEN b ELSE a)"
+	start, middle := "(LET "+a+" == ", " "+b+" == "
+	end := " IN IF " + first + " THEN " + b + " ELSE " + a + ")"
 	if isDuration(t) && l.elapses() {
-		end = " IN IF ~GoGapKnown(a) \\/ ~GoGapKnown(b) THEN GoGapAny ELSE IF " + first + " THEN b ELSE a)"
+		end = " IN IF ~GoGapKnown(" + a + ") \\/ ~GoGapKnown(" + b + ") THEN GoGapAny ELSE IF " + first + " THEN " + b + " ELSE " + a + ")"
 	}
 	size := (len(values) - 1) * (len(start) + len(middle) + len(end))
 	for _, value := range values {

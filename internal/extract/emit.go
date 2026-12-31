@@ -320,6 +320,7 @@ func (p *Program) Flow(contract, rules string) string {
 	// a goroutine Setup started waits at its own.
 	setup := p.routines[0]
 	initFlow := planRoutine(setup)
+	initFlow.wides = p.wides
 	var globals []string
 	for _, id := range slices.Sorted(maps.Keys(p.globals)) {
 		globals = append(globals, id+" :> "+p.globals[id])
@@ -333,10 +334,10 @@ func (p *Program) Flow(contract, rules string) string {
 	var initExec string
 	if setup.fused(1) && initFlow.acyclicFused(initFlow.body(1)) {
 		initFlow.steps[1].root = true
-		initExec = fmt.Sprintf("GoFrom0_1(%s)", initState)
+		initExec = initFlow.keyed(fmt.Sprintf("GoFrom0_1(%s)", initState))
 	} else {
 		initFlow.needRun = true
-		initExec = fmt.Sprintf("GoRun0({%s}, {}, GoDepth)", initState)
+		initExec = fmt.Sprintf("GoRun0(%s, {}, GoDepth)", initFlow.keyed("{"+initState+"}"))
 	}
 
 	initFlow.write(&bodyBuf)
@@ -348,11 +349,12 @@ func (p *Program) Flow(contract, rules string) string {
 	usesCommit, usesCommitFast := false, false
 	for _, r := range p.routines[1:] {
 		flow := planRoutine(r)
+		flow.wides = p.wides
 		lay := flow.lay
 		joins := r.joins()
 		if joins {
 			callers = append(callers, r)
-			fmt.Fprintf(&startsBuf, "GoBegin%d(t) == LET s == [t EXCEPT !.l = goLocals[%[2]s], !.pc = 1, !.a = goAlloc[%[2]s], !.me = %[2]s] IN\n  IF s.f # \"\" \\/ s.x # \"\" THEN {s} ELSE %s\n", r.index, quote(r.actor), flow.effect(1))
+			fmt.Fprintf(&startsBuf, "GoBegin%d(t) == LET s == [t EXCEPT !.l = goLocals[%[2]s], !.pc = 1, !.a = goAlloc[%[2]s], !.me = %[2]s] IN\n  IF s.f # \"\" \\/ s.x # \"\" THEN %s ELSE %s\n", r.index, quote(r.actor), flow.keyed("{s}"), flow.effect(1))
 		}
 		// A timer's Reset starts goroutines through GoTimerRestart.
 		spawns := slices.ContainsFunc(r.instrs, func(in *instr) bool {
@@ -408,7 +410,7 @@ func (p *Program) Flow(contract, rules string) string {
 			if guard := step.guard; guard != "" {
 				fmt.Fprintf(&actionsBuf, "  /\\ %s\n", guard)
 			}
-			fmt.Fprintf(&actionsBuf, "  /\\ \\E t \\in %s : %s(self, t)\n", effect, commitOp)
+			fmt.Fprintf(&actionsBuf, "  /\\ %s %s(self, t)\n", p.outcome("t", effect), commitOp)
 			indirect = append(indirect, pcAction{pc: i + 1, name: name})
 		}
 		actions = append(actions, r.dispatch(&actionsBuf, indirect)...)
@@ -439,11 +441,11 @@ func (p *Program) Flow(contract, rules string) string {
 		emitStepOperators(&bodyBuf, false)
 	}
 	fmt.Fprintf(&bodyBuf, "GoAwake == [a \\in GoAll |-> %s]\n", awake)
-	fmt.Fprintf(&bodyBuf, "GoInit == \\E t \\in %s :\n", initExec)
+	fmt.Fprintf(&bodyBuf, "GoInit == %s\n", p.outcome("t", initExec))
 	fmt.Fprintf(&bodyBuf, "  /\\ goHeap = t.h\n  /\\ goRoot = %s\n  /\\ goLocals = %s\n  /\\ goPC = %s\n  /\\ goAlloc = %s\n  /\\ goRanged = t.w\n  /\\ goFatal = t.f\n  /\\ goStop = t.x\n  /\\ goWake = t.k\n",
 		rootAccess, function(locals), function(pcs), function(counts))
 	if len(callers) > 0 {
-		writeStarts(&startsBuf, callers)
+		p.writeStarts(&startsBuf, callers)
 		actions = slices.Insert(actions, 0, StartStep)
 	}
 	bodyBuf.WriteString(startsBuf.String())
@@ -522,6 +524,9 @@ func (p *Program) Flow(contract, rules string) string {
 	}
 	// A rule may compare with an integer past 32 bits where the code has none.
 	wides := p.wides || strings.Contains(rules, "GoIntSame(") || strings.Contains(rules, "GoIntLess(")
+	if p.wides {
+		b.WriteString("\\* The states a step may end in, each behind its text.\nGoKeyed(states) == {<<ToString(t), t>> : t \\in states}\n")
+	}
 	if wides {
 		b.WriteString(Wides)
 	}
@@ -819,7 +824,7 @@ func (r *routine) dispatch(b *strings.Builder, list []pcAction) []string {
 // state. The step stops at the first caller that stops the program or the
 // model, and the callers after it stay at their start. A caller that may
 // return in its start is not one of them: see joins.
-func writeStarts(b *strings.Builder, callers []*routine) {
+func (p *Program) writeStarts(b *strings.Builder, callers []*routine) {
 	var waiting []string
 	for _, r := range callers {
 		waiting = append(waiting, fmt.Sprintf("goPC[%s] = 1", quote(r.actor)))
@@ -829,7 +834,7 @@ func writeStarts(b *strings.Builder, callers []*routine) {
 	lead := "  /\\ "
 	var locals, pcs, counts []string
 	for _, r := range callers {
-		fmt.Fprintf(b, "%s\\E t%d \\in GoBegin%[2]d(%s) :\n", lead, r.index, t)
+		fmt.Fprintf(b, "%s%s\n", lead, p.outcome(fmt.Sprintf("t%d", r.index), fmt.Sprintf("GoBegin%d(%s)", r.index, t)))
 		lead, t = "     ", fmt.Sprintf("t%d", r.index)
 		locals = append(locals, fmt.Sprintf("%s :> %s.l", quote(r.actor), t))
 		pcs = append(pcs, fmt.Sprintf("%s :> %s.pc", quote(r.actor), t))
@@ -902,6 +907,7 @@ type routineFlow struct {
 	steps            []plannedStep
 	prefix           string
 	unknown, needRun bool
+	wides            bool
 }
 
 // GoFrom operators have the same dense, one-based numbering as the
@@ -945,10 +951,29 @@ func (f *routineFlow) effect(pc int) string {
 		}
 	}
 	if f.acyclicFused(step) {
-		return effect
+		return f.keyed(effect)
 	}
 	f.needRun = true
-	return fmt.Sprintf("GoRun%d(%s, {}, GoDepth)", r.index, effect)
+	return fmt.Sprintf("GoRun%d(%s, {}, GoDepth)", r.index, f.keyed(effect))
+}
+
+// The checker orders the states a step may end in, and stops where a place
+// has a number in one and an integer past 32 bits in another. A program that
+// has both keeps each state behind its text, which tells two apart before the
+// checker looks into them.
+func (f *routineFlow) keyed(states string) string {
+	if !f.wides {
+		return states
+	}
+	return "GoKeyed(" + states + ")"
+}
+
+// outcome names one of the states a step may end in.
+func (p *Program) outcome(name, states string) string {
+	if !p.wides {
+		return "\\E " + name + " \\in " + states + " :"
+	}
+	return "\\E " + name + "k \\in " + states + " : LET " + name + " == " + name + "k[2] IN"
 }
 
 func (f *routineFlow) write(b *strings.Builder) {
@@ -1057,6 +1082,21 @@ func (f *routineFlow) write(b *strings.Builder) {
 	}
 	b.WriteByte('\n')
 	fmt.Fprintf(b, "GoRestPC%d == {%s}\n", i, strings.Join(stops, ", "))
+	if f.wides {
+		fmt.Fprintf(b, "GoRest%d(s) == s.f # \"\" \\/ s.x # \"\" \\/ s.pc \\in GoRestPC%d\n", i, i)
+		fmt.Fprintf(b, `RECURSIVE GoRun%[1]d(_, _, _)
+GoRun%[1]d(front, out, fuel) ==
+  LET rest == {k \in front : GoRest%[1]d(k[2])}
+      live == front \ rest
+      done == out \cup rest IN
+  IF Cardinality(live) + Cardinality(done) > GoWidth
+    THEN {LET k == CHOOSE u \in (IF live = {} THEN done ELSE live) : TRUE IN <<k[1], [k[2] EXCEPT !.x = %[3]s \o ToString(k[2].pc)]>>}
+  ELSE IF live = {} THEN done
+  ELSE IF fuel = 0 THEN done \cup {<<k[1], [k[2] EXCEPT !.x = %[2]s \o ToString(k[2].pc)]>> : k \in live}
+  ELSE GoRun%[1]d(UNION {GoKeyed(GoMicro%[1]d(k[2])) : k \in live}, done, fuel - 1)
+`, i, quote(StopDeep+":"), quote(StopWide+":"))
+		return
+	}
 	fmt.Fprintf(b, "GoRest%d(s) == s.f # \"\" \\/ s.x # \"\" \\/ s.pc \\in GoRestPC%d\n", i, i)
 	fmt.Fprintf(b, `RECURSIVE GoRun%[1]d(_, _, _)
 GoRun%[1]d(front, out, fuel) ==
