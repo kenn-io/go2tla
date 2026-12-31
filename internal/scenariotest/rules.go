@@ -29,10 +29,22 @@ func Verify[T any](t *testing.T, setup func() T, run func(T), name string, rule 
 	One(setup, run, name, rule).Verify(t)
 }
 
-// Breaks requires a counterexample to the named rule.
+// Breaks requires a counterexample to the named rule, each of whose steps can
+// name the lines that made its changes.
 func Breaks[T any](t *testing.T, setup func() T, run func(T), name string, rule func(T) bool) {
 	t.Helper()
-	One(setup, run, name, rule).ExpectViolation(t, name)
+	Followed(t, One(setup, run, name, rule).ExpectViolation(t, name))
+}
+
+// Followed requires that the checker could take each step of a counterexample
+// again. One it cannot names no line of Go.
+func Followed(t testing.TB, v *go2tla.Violation) {
+	t.Helper()
+	for _, line := range v.Final {
+		if strings.Contains(line, "could not follow") {
+			t.Errorf("%s:\n%s", line, strings.Join(v.Steps, "\n"))
+		}
+	}
 }
 
 type RuleCase[T any] = struct {

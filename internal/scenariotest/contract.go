@@ -68,6 +68,7 @@ func Deadlock(t testing.TB, check interface {
 	if failure.Status != "deadlock" {
 		t.Fatalf("want a deadlock, got %v", failure)
 	}
+	Followed(t, failure)
 	return failure
 }
 

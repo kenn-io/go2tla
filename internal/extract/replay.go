@@ -29,8 +29,9 @@ const (
 	// replayMark starts each line of the checker's answer.
 	replayMark = "GoReplay "
 	// ReplayConfig is the config of the module Replay gives. The checker prints
-	// its answer while it builds the one state there is.
-	ReplayConfig = "INIT GoReplayInit\nNEXT GoReplayNext\n"
+	// its answer for a step as it goes on to the next one, and has no way on
+	// after the last.
+	ReplayConfig = "INIT GoReplayInit\nNEXT GoReplayNext\nCHECK_DEADLOCK FALSE\n"
 )
 
 // replayed is one step of a trace to take again.
@@ -104,34 +105,49 @@ func (p *Program) Replay(actions []string, states []map[string]string) string {
 	}
 	fmt.Fprintf(&b, "GoReplayStop(s) == s.f # \"\" \\/ s.x # \"\" \\/ (CASE %s)\n", strings.Join(stops, " [] "))
 	fmt.Fprintf(&b, "GoReplayRun(s) == CASE %s\n", strings.Join(dispatch, " [] "))
-	last := -1
-	for _, step := range steps {
-		for _, i := range []int{step.number - 1, step.number} {
-			if i > last {
-				fmt.Fprintf(&b, "GoReplayState%d == [h |-> %s, l |-> %s, pc |-> %s, a |-> %s, w |-> %s, f |-> %s, x |-> %s, k |-> %s]\n", i,
-					states[i]["goHeap"], states[i]["goLocals"], states[i]["goPC"], states[i]["goAlloc"], states[i]["goRanged"], states[i]["goFatal"], states[i]["goStop"], states[i]["goWake"])
-				last = i
-			}
+	// The checker goes through the states the steps start in. An instruction may
+	// read the state itself, as one that compares times asks where the other
+	// callers are.
+	b.WriteString("VARIABLE goReplayAt\nGoReplayStates == <<")
+	for i, state := range states {
+		if i > 0 {
+			b.WriteString(",\n  ")
 		}
-	}
-	b.WriteString(replayOperators)
-	// The instructions read what Setup returned from the state itself.
-	var first []string
-	for _, v := range variables {
-		value := "<<>>"
-		if v == variables[rootVar] {
-			value = states[0][v]
+		var fields []string
+		for _, v := range variables {
+			fields = append(fields, v+" |-> "+state[v])
 		}
-		first = append(first, v+" = "+value)
+		// The checker prints the least of its integers and cannot read it.
+		b.WriteString(strings.ReplaceAll("["+strings.Join(fields, ", ")+"]", "-2147483648", "(-2147483647 - 1)"))
 	}
-	for _, step := range steps {
+	b.WriteString(">>\nGoReplaySteps == <<")
+	for i, step := range steps {
+		if i > 0 {
+			b.WriteString(", ")
+		}
 		var actors []string
 		for _, actor := range step.actors {
 			actors = append(actors, quote(actor))
 		}
-		first = append(first, fmt.Sprintf("PrintT(%s \\o ToString(<<%d, GoReplayStep(GoReplayState%d, GoReplayState%d, <<%s>>)>>))", quote(replayMark), step.number, step.number-1, step.number, strings.Join(actors, ", ")))
+		fmt.Fprintf(&b, "<<%d, <<%s>>>>", step.number, strings.Join(actors, ", "))
 	}
-	fmt.Fprintf(&b, "GoReplayInit ==\n  /\\ %s\nGoReplayNext == UNCHANGED goData\n====\n", strings.Join(first, "\n  /\\ "))
+	b.WriteString(">>\n" + replayOperators)
+	var first, next []string
+	for _, v := range variables {
+		first = append(first, v+" = GoReplayStates[GoReplaySteps[1][1]]."+v)
+		next = append(next, v+"' = GoReplayStates[GoReplaySteps[goReplayAt + 1][1]]."+v)
+	}
+	fmt.Fprintf(&b, `GoReplayInit ==
+  /\ goReplayAt = 1
+  /\ %s
+GoReplayNext ==
+  /\ goReplayAt <= Len(GoReplaySteps)
+  /\ LET step == GoReplaySteps[goReplayAt] IN PrintT(%s \o ToString(<<step[1], GoReplayStep(GoReplayStates[step[1]], GoReplayStates[step[1] + 1], step[2])>>))
+  /\ goReplayAt' = goReplayAt + 1
+  /\ IF goReplayAt = Len(GoReplaySteps) THEN UNCHANGED goData ELSE
+     /\ %s
+====
+`, strings.Join(first, "\n  /\\ "), quote(replayMark), strings.Join(next, "\n     /\\ "))
 	return b.String()
 }
 
@@ -146,11 +162,11 @@ func (p *Program) Replay(actions []string, states []map[string]string) string {
 // compare or order a number and a text, and one slot may hold either.
 const replayOperators = `GoReplaySame(a, b) == ToString(a) = ToString(b)
 GoReplayKeyed(states) == {<<ToString(t), t>> : t \in states}
-GoReplayBegin(from, s, actor) == [s EXCEPT !.l = from.l[actor], !.pc = from.pc[actor], !.a = from.a[actor], !.me = actor]
-GoReplayMet(to, s) == s.pc = to.pc[s.me] /\ GoReplaySame(s.l, to.l[s.me])
+GoReplayBegin(from, s, actor) == [s EXCEPT !.l = from.goLocals[actor], !.pc = from.goPC[actor], !.a = from.goAlloc[actor], !.me = actor]
+GoReplayMet(to, s) == s.pc = to.goPC[s.me] /\ GoReplaySame(s.l, to.goLocals[s.me])
 GoReplayRest(t) == ~t.go /\ GoReplayStop(t.s)
 GoReplayLast(t) == t.left = <<>> \/ t.s.f # "" \/ t.s.x # ""
-GoReplayDone(to, t) == GoReplayRest(t) /\ GoReplayLast(t) /\ GoReplayMet(to, t.s) /\ GoReplaySame(t.s.h, to.h)
+GoReplayDone(to, t) == GoReplayRest(t) /\ GoReplayLast(t) /\ GoReplayMet(to, t.s) /\ GoReplaySame(t.s.h, to.goHeap)
 GoReplayNexts(from, to, t) ==
   IF ~GoReplayRest(t) THEN GoReplayKeyed({[s |-> s, left |-> t.left, go |-> FALSE] : s \in GoReplayRun(t.s)})
   ELSE IF GoReplayLast(t) \/ ~GoReplayMet(to, t.s) THEN {}
@@ -168,8 +184,8 @@ GoReplayChanged(old, new) == LET keys == {k \in DOMAIN new : k \notin DOMAIN old
 GoReplayTold(path, i) == LET t == path[i - 1][2].s u == path[i][2].s IN
   <<t.me, t.pc, GoReplayChanged(t.h, u.h), IF t.me = u.me THEN GoReplayChanged(t.l, u.l) ELSE <<>>>>
 GoReplayStep(from, to, actors) ==
-  LET first == [h |-> from.h, l |-> from.l[actors[1]], pc |-> from.pc[actors[1]], a |-> from.a[actors[1]], w |-> from.w, f |-> from.f, x |-> from.x, k |-> from.k,
-                me |-> actors[1], n |-> <<>>, y |-> {a \in DOMAIN from.pc : from.pc[a] # -1}]
+  LET first == [h |-> from.goHeap, l |-> from.goLocals[actors[1]], pc |-> from.goPC[actors[1]], a |-> from.goAlloc[actors[1]], w |-> from.goRanged, f |-> from.goFatal, x |-> from.goStop, k |-> from.goWake,
+                me |-> actors[1], n |-> <<>>, y |-> {a \in DOMAIN from.goPC : from.goPC[a] # -1}]
       path == GoReplayWalk(from, to, GoReplayKeyed({[s |-> first, left |-> Tail(actors), go |-> TRUE]}), 20000) IN
   [i \in 1..(IF path = <<>> THEN 0 ELSE Len(path) - 1) |-> GoReplayTold(path, i + 1)]
 `
@@ -187,6 +203,10 @@ func (f *routineFlow) replay(b *strings.Builder, pcs map[int]bool) {
 	for _, pc := range list {
 		body := f.lay.text(pc).body
 		f.markFrames(body)
+		// A goroutine's instructions name the one that runs them.
+		if len(f.lay.r.runners()) > 1 || strings.Contains(body, "self") {
+			body = "LET self == s.me IN " + body
+		}
 		fmt.Fprintf(b, "%s_%d(s) == %s\n", name, pc, body)
 	}
 	fmt.Fprintf(b, "%s(s) == ", name)

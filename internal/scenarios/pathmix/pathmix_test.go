@@ -73,8 +73,10 @@ func compare(text string, names map[string]string, step noted) (wrong []string, 
 			}
 		}
 		// The line of a slice is that of the slice, and its elements may have
-		// changed after it.
-		if at == 0 || !lines[at] || at != last.line && p[1] != "desk.list" {
+		// changed after it. Readings of the clock that the code never compares
+		// are one value to the check, so a second one changes nothing.
+		first := p[1] == "desk.list" || strings.HasSuffix(said, "-> <a clock reading>")
+		if at == 0 || !lines[at] || at != last.line && !first {
 			bad(fmt.Sprintf("Go changed it at %v, last at %d", lines, last.line))
 		}
 	}
