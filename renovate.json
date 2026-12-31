@@ -3,7 +3,7 @@
   "addLabels": ["dependencies"],
   "extends": ["config:recommended", "schedule:weekly", "github>kenn-io/actions//renovate/release-age"],
   "timezone": "America/New_York",
-  "enabledManagers": ["github-actions", "gomod", "custom.regex"],
+  "enabledManagers": ["github-actions", "gomod", "mise", "custom.regex"],
   "osvVulnerabilityAlerts": true,
   "prCreation": "not-pending",
   "constraints": {
@@ -53,6 +53,19 @@
       "matchPackageNames": ["mattzcarey/everystate"],
       "groupName": "Everystate",
       "groupSlug": "everystate"
+    },
+    {
+      "description": ["go.mod and mise.toml pin the same Go."],
+      "matchManagers": ["mise"],
+      "matchDepNames": ["go"],
+      "groupName": "Go dependencies",
+      "groupSlug": "go-dependencies"
+    },
+    {
+      "description": ["The custom managers above update the Everystate pin in mise.toml."],
+      "matchManagers": ["mise"],
+      "matchPackageNames": ["mattzcarey/everystate"],
+      "enabled": false
     },
     {
       "description": ["Group kenn-io releases. The shared release-age preset lets them skip the wait and the weekly window."],
