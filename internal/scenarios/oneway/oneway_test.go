@@ -56,6 +56,7 @@ func reserving(setup func() *sale) go2tla.Scenario[*sale] {
 
 func calling(callers ...func(*sale)) go2tla.Scenario[*sale] {
 	check := reserving(one)
+	check.Rules = map[string]func(*sale) bool{"Any": func(*sale) bool { return true }}
 	check.Actors = map[string]func(*sale){}
 	for i, call := range callers {
 		check.Actors[string(rune('A'+i))] = call
@@ -107,7 +108,7 @@ func TestWhatIsListed(t *testing.T) {
 		},
 		"an error that always comes": {
 			calling(func(s *sale) { s.checkout(500) }),
-			"  shelf.go:58:5  err != nil  is never false\n  shelf.go:50:5  price > 100  is never false\n  shelf.go:59:6  errors.Is(err, errSoldOut)  is never false\n",
+			"  shelf.go:58:5  err != nil  is never false\n  shelf.go:59:6  errors.Is(err, errSoldOut)  is never false\n  shelf.go:50:5  price > 100  is never false\n",
 		},
 		"cases of a switch": {
 			calling(func(s *sale) { s.sort(large, small) }),

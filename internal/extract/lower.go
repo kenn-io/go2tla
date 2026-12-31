@@ -33,6 +33,8 @@ type lowerer struct {
 	ruleFields map[*types.Var]bool
 	// picked is the body of the function chosen for a call through a value.
 	picked *ast.BlockStmt
+	// wrote holds the bodies markWrites has read.
+	wrote map[*ast.BlockStmt]bool
 	// contract is set where the scenario has no rules in Go: a TLA+ contract
 	// reads the model.
 	contract bool
@@ -621,6 +623,7 @@ func (l *lowerer) body(body *ast.BlockStmt) {
 	if body != l.picked {
 		l.p.marks.Entered(l.position(body.Pos()))
 	}
+	l.markWrites(body)
 	roles := l.indexBody(body)
 	graph := cfg.New(body, func(*ast.CallExpr) bool { return true })
 	defer func(outer branching) { l.branching = outer }(l.branching)
@@ -850,6 +853,7 @@ func (l *lowerer) node(n ast.Node, parent ast.Stmt, tags map[*ast.SwitchStmt]str
 			}
 			l.knownPlace(s.Pos(), p)
 			value := l.arithmetic(s.Pos(), op, p.typ, p.read(), by, one)
+			l.markChange(s.X)
 			l.update(s.Pos(), p.store(value)...)
 		}
 	case *ast.ValueSpec:

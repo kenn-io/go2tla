@@ -130,8 +130,8 @@ func TestTheListIsCut(t *testing.T) {
 		r.Conditions = append(r.Conditions, fmt.Sprintf("line %d", n))
 	}
 	short := r.Text("ask for all")
-	if !strings.Contains(short, "\n  line 7\n  and 4 more: ask for all\n  not listed (ask for all): 1 comparison") || strings.Contains(short, "line 8") {
-		t.Errorf("want two rules and eight conditions, got %s", short)
+	if !strings.Contains(short, "\n  line 9\n  and 2 more: ask for all\n  not listed (ask for all): 1 comparison") || strings.Contains(short, "line 10") {
+		t.Errorf("want two rules and ten conditions, got %s", short)
 	}
 	if long := r.Text(""); !strings.Contains(long, "line 11") || strings.Contains(long, "more") {
 		t.Errorf("want all, got %s", long)
@@ -140,7 +140,7 @@ func TestTheListIsCut(t *testing.T) {
 	if text := rules.Text("ask for all"); !strings.HasSuffix(text, "\n  and 1 more: ask for all") || strings.Contains(text, "one way") {
 		t.Errorf("want the rule that was cut under the rules, got %s", text)
 	}
-	r.Conditions = r.Conditions[:8]
+	r.Conditions = r.Conditions[:Most]
 	if whole := r.Text("ask for all"); strings.Contains(whole, "more") {
 		t.Errorf("ten lines fit, got %s", whole)
 	}

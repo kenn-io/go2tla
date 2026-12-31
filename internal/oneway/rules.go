@@ -16,6 +16,10 @@ type Rule struct {
 	marks  *Marks
 	parts  []part
 	guards []guard
+	// watches follow what the rule reads, and unwatched is set where they do
+	// not follow all of it.
+	watches   []watch
+	unwatched bool
 }
 
 // part is a condition of a rule that has a mark.
@@ -75,7 +79,7 @@ func (r *Rule) Loop(n, outer int, next []int) {
 	r.guards = append(r.guards, guard{part: n, way: true, next: next, loop: true, outer: outer})
 }
 
-// untested gives the line for a rule that was never put to the test, or "".
+// untested gives the cause of a rule that a guard kept from its test, or false.
 //
 // That is a rule in which no condition was read at which it can fail, where a
 // guard explains it. After an early return it is enough that the guard always
@@ -83,7 +87,7 @@ func (r *Rule) Loop(n, outer int, next []int) {
 //
 // What a guard did is read from its own mark. That the parts behind it were
 // not read does not show it: a loop over no objects leaves them unread too.
-func (r *Rule) untested(unset map[int]bool) string {
+func (r *Rule) untested(unset map[int]bool) (cause, bool) {
 	was := func(n int, way bool) bool {
 		if way {
 			return !unset[r.parts[n].register]
@@ -110,8 +114,9 @@ func (r *Rule) untested(unset map[int]bool) string {
 			if g.loop {
 				why = "is always empty"
 			}
-			return fmt.Sprintf("%s  %s  %s  %s, so the rule never came to  %s", r.name, at.Pos, at.Text, why, r.parts[n].Text)
+			why = at.Text + "  " + why
+			return cause{key: why, text: why, rules: []string{fmt.Sprintf("%s (%s) never came to  %s", r.name, at.Pos, r.parts[n].Text)}}, true
 		}
 	}
-	return ""
+	return cause{}, false
 }

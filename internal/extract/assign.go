@@ -132,6 +132,9 @@ func (l *lowerer) assignOp(s *ast.AssignStmt) {
 				read = l.carried
 			}
 			value = l.arithmetic(s.Pos(), op, p.typ, p.read(), read(s.Rhs[0], p.typ), s.Rhs[0])
+			if op == token.ADD || op == token.SUB {
+				l.markChange(s.Lhs[0])
+			}
 		}
 		l.update(s.Pos(), p.store(value)...)
 	}

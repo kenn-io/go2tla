@@ -8,13 +8,16 @@ type pool struct {
 	mu             sync.Mutex
 	running, limit int
 	peak           int
-	closed         bool
+	closed, paused bool
+	broken         bool
 }
 
 func (p *pool) run() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.running++
+	p.peak++
+	p.broken = p.broken || p.running > p.limit
 	p.running--
 }
 
@@ -22,6 +25,7 @@ func (p *pool) run() {
 func (p *pool) runApart() {
 	p.mu.Lock()
 	p.running++
+	p.broken = p.broken || p.running > p.limit
 	p.mu.Unlock()
 	p.mu.Lock()
 	p.running--

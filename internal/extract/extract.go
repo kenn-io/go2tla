@@ -365,7 +365,7 @@ func lowerScenario(ctx context.Context, pkg Package, s Scenario, receivers *rece
 	if s.OneWay {
 		l.p.marks = &oneway.Marks{}
 		l.behinds, l.calleeCode = map[ast.Expr]oneway.Behind{}, map[*ast.BlockStmt]oneway.Code{}
-		l.ruleFields = fieldsRead(pkg.Info, s.Rules)
+		l.ruleFields, l.wrote = fieldsRead(pkg.Info, s.Rules), map[*ast.BlockStmt]bool{}
 	}
 	if l.plan == nil && s.FollowLibrarySource && len(s.Rules) > 0 {
 		l.plan = &admission{depth: 32, instructions: 32_768}

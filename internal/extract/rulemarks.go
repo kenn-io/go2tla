@@ -19,6 +19,9 @@ type ruleMarks struct {
 	parts map[ast.Expr]int
 	loops map[*ast.RangeStmt]int
 	count int
+	// failing holds each condition at which the rule can fail, and whether it
+	// fails where that is true.
+	failing map[ast.Expr]bool
 }
 
 // of marks what the rule writes for a condition or, with TRUE, for an object
@@ -50,7 +53,7 @@ func (t *translator) markRule(name string, body *ast.BlockStmt) {
 		return
 	}
 	if r := t.model.p.marks.Rule(name); r != nil {
-		t.marks = &ruleMarks{t: t, rule: r, parts: map[ast.Expr]int{}, loops: map[*ast.RangeStmt]int{}}
+		t.marks = &ruleMarks{t: t, rule: r, parts: map[ast.Expr]int{}, loops: map[*ast.RangeStmt]int{}, failing: map[ast.Expr]bool{}}
 		t.marks.block(body.List, breaks, where{top: true, open: true, first: true, outer: -1})
 	}
 }
@@ -229,6 +232,7 @@ func (m *ruleMarks) fails(e ast.Expr, yes, no leadsTo, open bool) leadsTo {
 	}
 	if yes == breaks || no == breaks {
 		m.rule.Fails(m.parts[e])
+		m.failing[e] = yes == breaks
 	}
 	return readsOn
 }
@@ -246,8 +250,9 @@ func (m *ruleMarks) pattern(all []ast.Expr, then []int) {
 	}
 }
 
-// implications adds the guards of !a || b, x == nil || b and of n == 0 ||
-// n <= limit. Any other a || b may name two states that are both allowed.
+// implications adds the guards of !a || b, x == nil || b, n == 0 || n <= limit
+// and paid == 0 || paid == price. Any other a || b may name two states that are
+// both allowed.
 func (m *ruleMarks) implications(all []ast.Expr) {
 	for i, x := range all[:len(all)-1] {
 		behind := m.partsOf(all[i+1:]...)
@@ -257,30 +262,41 @@ func (m *ruleMarks) implications(all []ast.Expr) {
 			continue
 		}
 		c, ok := guard.(*ast.BinaryExpr)
-		if ok && (c.Op == token.NEQ || c.Op == token.EQL && (m.isNil(c.X) || m.isNil(c.Y) || m.orders(c.X, all[i+1:]))) {
+		if ok && (c.Op == token.NEQ || c.Op == token.EQL && (m.isNil(c.X) || m.isNil(c.Y) || m.compares(c, all[i+1:]))) {
 			m.guard(x, false, behind, false)
 		}
 	}
 }
 
-// orders reports a condition that asks whether x is less or more than another.
-func (m *ruleMarks) orders(x ast.Expr, in []ast.Expr) bool {
+// compares reports that x == a, for a constant a, is followed by a comparison
+// of x with something that is no constant, or by one with < or its like. With
+// constants alone the rule lists the values x may have.
+func (m *ruleMarks) compares(first *ast.BinaryExpr, in []ast.Expr) bool {
+	x, constant := first.X, m.t.info.Types[first.Y].Value != nil
+	if !constant {
+		return false
+	}
 	found := false
 	for _, e := range in {
 		operands(e, func(o ast.Expr) {
-			if c, ok := o.(*ast.BinaryExpr); ok && c.Op != token.EQL && c.Op != token.NEQ {
-				found = found || types.ExprString(c.X) == types.ExprString(x) || types.ExprString(c.Y) == types.ExprString(x)
+			c, ok := o.(*ast.BinaryExpr)
+			if !ok {
+				return
+			}
+			for _, side := range [][2]ast.Expr{{c.X, c.Y}, {c.Y, c.X}} {
+				same := types.ExprString(side[0]) == types.ExprString(x)
+				found = found || same && (c.Op != token.EQL && c.Op != token.NEQ || m.t.info.Types[side[1]].Value == nil)
 			}
 		})
 	}
 	return found
 }
 
-// alternatives reports x == a before nothing but more of x == b, a list of the
-// values x may have.
+// alternatives reports x == a before nothing but more of x == b, for constants
+// a and b, a list of the values x may have.
 func (m *ruleMarks) alternatives(cond ast.Expr, behind []int) bool {
 	of := func(e ast.Expr) string {
-		if c, ok := ast.Unparen(e).(*ast.BinaryExpr); ok && c.Op == token.EQL {
+		if c, ok := ast.Unparen(e).(*ast.BinaryExpr); ok && c.Op == token.EQL && m.t.info.Types[c.Y].Value != nil {
 			return types.ExprString(c.X)
 		}
 		return ""

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"go.kenn.io/go2tla"
@@ -24,11 +25,14 @@ func text[T any](t *testing.T, check go2tla.Scenario[T]) string {
 	if failed {
 		t.Fatalf("want a pass, got %s", got)
 	}
-	return position.ReplaceAllString(got, "")
+	return at.ReplaceAllString(position.ReplaceAllString(got, "$1"), "X")
 }
 
 // The positions change with every edit here, and oneway_test.go has some.
-var position = regexp.MustCompile(`\w+\.go:\d+:\d+  `)
+var (
+	position = regexp.MustCompile(`(?m)^  \w+\.go:\d+:\d+(  )`)
+	at       = regexp.MustCompile(`\w+\.go:\d+:\d+`)
+)
 
 func jobs(run func(*pool), rule func(*pool) bool) go2tla.Scenario[*pool] {
 	return go2tla.Scenario[*pool]{
@@ -120,46 +124,70 @@ func everyDesk(p *pool) bool {
 
 func byCase(p *pool) bool {
 	if p.running == 0 {
-		return p.peak == 0
+		return p.limit > 0
 	}
 	return p.running <= p.limit
 }
 
+func atMostNone(p *pool) bool { return p.running <= 0 }
+
+func neverPaused(p *pool) bool { return !p.paused }
+
+func neverBroken(p *pool) bool { return !p.broken }
+
+func openPool(p *pool) bool { return !p.closed && p.limit > 0 }
+
+func peakToo(p *pool) bool { return p.running <= p.limit && p.peak <= p.limit }
+
 // The pool changes and restores its count in one step, so no state has a job
-// running. A guard that always holds then keeps a rule from what it is about.
+// running. Nobody closes it.
 func TestARuleThatIsNeverPutToTheTest(t *testing.T) {
-	idle := "p.running == 0  is never false, so the rule never came to  p.running <= p.limit"
-	closed := "p.closed  is never true, so the rule never came to  p.running "
+	// What the rules read, with the places that change the count.
+	idle := "p.running  is 0 in every state, though the code changes it at  X, X:  R"
+	closed := "p.closed  is never true:  R (X) never came to  p.running "
 	for name, tc := range map[string]struct {
 		rule        func(*pool) bool
 		step, apart string
 	}{
-		"an early return": {idleFirst, idle, ""},
-		"an early return after a check of something else": {
-			afterACheck, "p.running == 0 && p.peak == 0  is never false, so the rule never came to  p.running <= p.limit", "",
-		},
-		"an early return as an or":     {idleOr, idle, ""},
+		// No guard: each condition is read and holds.
+		"a count under a limit":       {plain, idle, ""},
+		"an early return":             {idleFirst, idle, ""},
+		"an early return as an or":    {idleOr, idle, ""},
+		"a guard against nil":         {notNil, idle, ""},
+		"once a caller is done":       {onceDone, idle, ""},
+		"a rule for each case":        {byCase, idle, ""},
+		"after a check of the limit":  {afterACheck, idle, ""},
+		"a second count that changes": {peakToo, idle, ""},
+
 		"a condition that never holds": {ifClosed, closed + "== 0", closed + "== 0"},
 		"an if that is never entered":  {afterClose, closed + "> 0", closed + "> 0"},
 		"a state that never begins":    {closedAndBusy, closed + "> 0", closed + "> 0"},
 
-		// Its second operand is never false, as in every check that passes.
-		"once a caller is done": {onceDone, "", ""},
-		"no guard":              {plain, "", ""},
-		"a guard against nil":   {notNil, "", ""},
+		"a flag no caller sets": {
+			neverPaused, "p.paused  is false in every state, and no caller sets it:  R", "p.paused  is false in every state, and no caller sets it:  R",
+		},
+		"a flag and a limit no caller sets": {
+			openPool, "p.closed  is false, p.limit  is 2 in every state, and no caller sets them:  R",
+			"p.closed  is false, p.limit  is 2 in every state, and no caller sets them:  R",
+		},
+		// The code would set it if something went wrong, and nothing did.
+		"a flag that marks a fault": {neverBroken, "", ""},
+		// It is about nobody seeing a job run, and nobody does. Where the lock
+		// is let go it breaks.
+		"no job may be seen": {atMostNone, "", "breaks"},
+
 		// Always the first of the values that are allowed.
 		"a list of values":           {allowed, "", ""},
 		"a list of values, by an if": {allowedOneByOne, "", ""},
 		"two states that are fine":   {eitherIsFine, "", ""},
-		// The limit is above 0, and that nothing runs may be what the code is
-		// for.
-		"a forbidden state that begins": {busyAndClosed, "", ""},
-		"a rule for each case":          {byCase, "", ""},
-		// Two integers in variables of the rule say as much as two fields.
+		// That nothing runs may be what the code is for.
+		"a forbidden state that begins":   {busyAndClosed, "", ""},
 		"a forbidden state, by variables": {inLocals, "", ""},
-		// The pool is open, so the early return is not what kept the rule
-		// from a desk.
-		"an early return before an empty loop": {everyDesk, "", ""},
+		// The pool is open, so the early return is not what kept the rule from
+		// a desk. There is none, and nobody closes the pool.
+		"an early return before an empty loop": {
+			everyDesk, "p.closed  is false in every state, and no caller sets it:  R", "p.closed  is false in every state, and no caller sets it:  R",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for run, want := range map[string]string{"step": tc.step, "apart": tc.apart} {
@@ -167,14 +195,74 @@ func TestARuleThatIsNeverPutToTheTest(t *testing.T) {
 				if run == "apart" {
 					call = (*pool).runApart
 				}
-				if want != "" {
-					want = untested + "  R  " + want + "\n"
+				check := jobs(call, tc.rule)
+				if want == "breaks" {
+					check.ExpectViolation(t, "R")
+					continue
 				}
-				if got := text(t, jobs(call, tc.rule)); got != want {
+				if want != "" {
+					want = untested + "  " + want + "\n"
+				}
+				if got := text(t, check); got != want {
 					t.Errorf("%s: got\n%swant\n%s", run, got, want)
 				}
 			}
 		})
+	}
+}
+
+// Rules with one cause share a line, whatever they call their parameter.
+func TestRulesOfOneCauseShareALine(t *testing.T) {
+	check := jobs((*pool).run, nil)
+	check.Rules = map[string]func(*pool) bool{
+		"Early": idleFirst,
+		"Limit": func(q *pool) bool { return q.running <= q.limit },
+		"Open":  ifClosed,
+		"Shut":  closedAndBusy,
+	}
+	want := untested + `  p.running  is 0 in every state, though the code changes it at  X, X:  Early, Limit
+  p.closed  is never true:  Open (X) never came to  p.running == 0, Shut (X) never came to  p.running > 0
+`
+	if got := text(t, check); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
+type order struct {
+	mu                    sync.Mutex
+	price, quote, charged int
+}
+
+func (o *order) ask() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.quote = o.price
+}
+
+func (o *order) charge() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.charged = o.quote
+}
+
+// n == 0 || n == m && ... is no list of the values n may have: with nothing
+// charged the rule says nothing of the quote.
+func TestAComparisonOfTwoValuesIsNoList(t *testing.T) {
+	check := go2tla.Scenario[*order]{
+		Setup:  func() *order { return &order{price: 7} },
+		Actors: map[string]func(*order){"asks": (*order).ask},
+		Rules: map[string]func(*order) bool{
+			"ChargedAsQuoted": func(o *order) bool {
+				return o.charged == 0 || o.charged == o.quote && o.quote == o.price
+			},
+		},
+	}
+	if got, want := text(t, check), untested+"  o.charged == 0  is never false:  ChargedAsQuoted (X) never came to  o.charged == o.quote\n"; got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+	check.Actors = map[string]func(*order){"both": func(o *order) { o.ask(); o.charge() }}
+	if got := text(t, check); got != "" {
+		t.Errorf("got %s", got)
 	}
 }
 
@@ -224,8 +312,8 @@ func TestARuleOverObjects(t *testing.T) {
 		what, want string
 		add        func(*desk)
 	}{
-		{"no clerk", "go2tla.All[*clerk]()  is always empty, so the rule never came to  b.holding", nil},
-		{"one clerk", "a != b  is never true, so the rule never came to  b.holding", func(d *desk) { (&clerk{d: d}).take() }},
+		{"no clerk", "go2tla.All[*clerk]()  is always empty:  Apart (X) never came to  b.holding", nil},
+		{"one clerk", "a != b  is never true:  Apart (X) never came to  b.holding", func(d *desk) { (&clerk{d: d}).take() }},
 		// One holds while the other is there. That the other never does may be
 		// what the code is for.
 		{"two clerks", "", func(d *desk) { d.free = (&clerk{d: d}).holding }},
@@ -235,7 +323,7 @@ func TestARuleOverObjects(t *testing.T) {
 		}
 		want := step.want
 		if want != "" {
-			want = untested + "  Apart  " + want + "\n"
+			want = untested + "  " + want + "\n"
 		}
 		if got := text(t, check); got != want {
 			t.Errorf("%s: got\n%swant\n%s", step.what, got, want)
@@ -287,7 +375,7 @@ func TestARuleOverObjectsOfTwoTypes(t *testing.T) {
 		Actors: map[string]func(*desk){"a": func(d *desk) { d.left++ }},
 		Rules:  map[string]func(*desk) bool{"Seated": seated},
 	}
-	line := untested + "  Seated  go2tla.All[*%s]()  is always empty, so the rule never came to  s.taken\n"
+	line := untested + "  go2tla.All[*%s]()  is always empty:  Seated (X) never came to  s.taken\n"
 	if got, want := text(t, check), fmt.Sprintf(line, "clerk"); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}

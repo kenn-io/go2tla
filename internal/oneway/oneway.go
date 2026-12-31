@@ -56,6 +56,8 @@ type Marks struct {
 	rules []*Rule
 	// entered holds the functions the code calls by name, or starts in.
 	entered map[token.Position]bool
+	// written holds the fields code of the callers sets.
+	written map[any]bool
 }
 
 // Entered notes a function that runs without being chosen, by its position.
@@ -73,6 +75,8 @@ type mark struct {
 	Condition
 	setup, rule bool
 	behind      Behind
+	// field is set for a statement that adds to a field or takes from it.
+	field any
 }
 
 // Behind is the code that runs only through a condition: where it is true,
@@ -111,7 +115,9 @@ func (s Span) holds(at token.Position) bool {
 const (
 	// first keeps clear of registers a contract may use for itself.
 	first = 730_001
-	name  = "GoOneWay"
+	// values starts the registers that keep the first value of each watch.
+	values = 700_001
+	name   = "GoOneWay"
 )
 
 // Of returns cond, a TLA+ condition, so that it also records which way it
@@ -155,7 +161,8 @@ func (m *Marks) Module() (module, config string) {
 		return "", ""
 	}
 	registers := fmt.Sprintf("(%d..%d)", first, m.last())
-	return fmt.Sprintf("ASSUME \\A i \\in %[2]s : TLCSet(i, FALSE)\n%[1]s == PrintT(<<\"%[1]s\", {i \\in %[2]s : ~TLCGet(i)}>>)\n", name, registers),
+	return fmt.Sprintf("ASSUME \\A i \\in %[2]s : TLCSet(i, FALSE)\n%[1]s == PrintT(<<\"%[1]s\", {i \\in %[2]s : ~TLCGet(i)}>>) /\\ \\A i \\in {%[3]s} : TLCGet(i) => PrintT(<<\"%[1]sValue\", i, TLCGet(i - %[4]d)>>)\n",
+			name, registers, strings.Join(m.watched(), ", "), first-values),
 		"POSTCONDITION " + name + "\n"
 }
 
@@ -175,7 +182,7 @@ func (m *Marks) Read(out []byte) Report {
 	if !ok {
 		return Report{Unread: true}
 	}
-	return m.report(unset)
+	return m.report(unset, readValues(out))
 }
 
 // unset reads the registers nothing wrote, and reports whether the answer is
@@ -226,6 +233,13 @@ func (f finding) lost() Code {
 		return f.behind.False
 	}
 	return f.behind.True
+}
+
+// effect is the most the finding says about what the callers share. A write
+// that would not run if the condition went the other way counts as much as one
+// that does not run now: if s.left == 0 { return } keeps the write after it.
+func (f finding) effect() Effect {
+	return max(f.behind.True.Effect, f.behind.False.Effect)
 }
 
 // counted reports a finding that is only counted.
@@ -292,13 +306,19 @@ func (m *Marks) findings(unset map[int]bool) []finding {
 // report sorts the findings into those to list and those to count. A condition
 // that was never evaluated is not listed where another finding explains it: it
 // is in code that one kept the search from.
-func (m *Marks) report(unset map[int]bool) Report {
+func (m *Marks) report(unset map[int]bool, values map[int]string) Report {
 	var r Report
+	var causes []cause
 	for _, rule := range m.rules {
-		if line := rule.untested(unset); line != "" {
-			r.Rules = append(r.Rules, line)
+		c, ok := rule.still(unset, values)
+		if ok {
+			c.rules = []string{rule.name}
+		} else if c, ok = rule.untested(unset); !ok {
+			continue
 		}
+		causes = append(causes, c)
 	}
+	r.Rules = lines(causes)
 	// A function that ran has a finding of its own for what it did not do.
 	ran := func(s Span) bool {
 		for i, k := range m.all {
@@ -365,8 +385,14 @@ func (m *Marks) report(unset map[int]bool) Report {
 			r.Errors++
 		}
 	}
+	// The same question asked again says less than another one.
+	repeated, asked := map[Condition]bool{}, map[string]bool{}
+	for _, f := range listed {
+		repeated[f.Condition] = asked[f.Text]
+		asked[f.Text] = true
+	}
 	slices.SortStableFunc(listed, func(a, b finding) int {
-		return cmp.Or(int(b.lost().Effect)-int(a.lost().Effect), cmp.Compare(btoi(b.evaluated), btoi(a.evaluated)))
+		return cmp.Or(int(b.effect())-int(a.effect()), cmp.Compare(btoi(repeated[a.Condition]), btoi(repeated[b.Condition])), cmp.Compare(btoi(b.evaluated), btoi(a.evaluated)))
 	})
 	shown := map[Condition]bool{}
 	for _, f := range listed {
@@ -390,7 +416,7 @@ func btoi(b bool) int {
 
 // Report is what a search in which the rules hold did not see.
 type Report struct {
-	// Rules has a line for each rule that was never put to the test.
+	// Rules has a line for each cause that kept rules from their test.
 	Rules []string
 	// Conditions has a line for each condition of the code that did not go
 	// both ways, the most useful first: before all others the ones that kept
@@ -408,7 +434,8 @@ type Report struct {
 	Unread bool
 }
 
-// Most is how many lines Text gives unless it is asked for all.
+// Most is how many lines Text gives for the rules, and for the conditions,
+// unless it is asked for all.
 const Most = 10
 
 // Text is what a test logs, or "" where there is nothing to say. more says
@@ -420,7 +447,7 @@ func (r Report) Text(more string) string {
 	rules, conditions := r.Rules, r.Conditions
 	if more != "" {
 		rules = rules[:min(len(rules), Most)]
-		conditions = conditions[:min(len(conditions), Most-len(rules))]
+		conditions = conditions[:min(len(conditions), Most)]
 	}
 	left, hint := r.left(), " ("+more+")"
 	if more == "" {

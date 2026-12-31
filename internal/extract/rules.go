@@ -114,7 +114,7 @@ func (t *translator) rule(r GoRule) string {
 	if !r.State {
 		t.markRule(r.Name, body)
 	}
-	return t.block(body.List, "FALSE", false)
+	return t.watched(body, t.block(body.List, "FALSE", false))
 }
 
 // simplifyIf simplifies a boolean IF-THEN-ELSE when either branch is a
