@@ -14,6 +14,12 @@ func halfPipe() *Pipe { return &Pipe{right: make(chan int)} }
 // Send waits for somebody to take its number.
 func (p *Pipe) Send() { p.right <- 5 }
 
+// SendSelected does so through a variable whose name starts like a select.
+func (p *Pipe) SendSelected() {
+	selected := p.right
+	selected <- 5
+}
+
 // Take takes a number from either side.
 func (p *Pipe) Take() {
 	select {

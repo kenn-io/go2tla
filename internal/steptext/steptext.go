@@ -1045,7 +1045,7 @@ func (s *step) woken(actor string, n *node) string {
 	if text == "" {
 		return fmt.Sprintf("%s is woken with case %s: %s, given %v, open %v", actor, n.items[0].text, value, gave, open)
 	}
-	if stop, _ := s.p.StopAt(actor, s.was.pc(actor)); strings.HasPrefix(stop.Text, "select") {
+	if stop, _ := s.p.StopAt(actor, s.was.pc(actor)); stop.Kind == "select" {
 		text += ", case " + n.items[0].text + " of its select"
 	}
 	return actor + "'s wait is over: " + text
