@@ -152,3 +152,14 @@ func (b *box) uint64Underflow() {
 	x--
 	b.out = int(x % 100)
 }
+
+// clamped calls max inside min and min inside max, on either side.
+func (b *box) clamped() {
+	x := 50
+	b.out = min(max(x, 10), 42) + max(0, min(x, max(-3, -7))) + max(min(1, 2, 3), 1) - 1
+}
+
+func (b *box) clampedControl() {
+	x := 50
+	b.out = min(max(x, 10), 41) + max(0, min(x, max(-3, -7))) + max(min(1, 2, 3), 1) - 1
+}

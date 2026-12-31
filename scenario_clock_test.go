@@ -124,8 +124,8 @@ func TestTheModelsClockAnswersAsSomeClockDoes(t *testing.T) {
 		t.Fatalf("%d of %d programs have more than one answer, and %d readings are unordered: too few to test the bounds", branching, programs, unordered)
 	}
 	check := func(rows []string) verdict {
-		return arithmeticVerdict(t, "GoClocks", "---- MODULE GoClocks ----\nEXTENDS Integers, Sequences, FiniteSets, TLC\nVARIABLE x\n"+extract.Spans+extract.Times+
-			strings.Join(defs, "\n")+"\nAgrees ==\n  "+strings.Join(rows, "\n  ")+"\nInit == x = 0\nNext == x' = x\n====\n")
+		return arithmeticVerdict(t, "GoClocks", "---- MODULE GoClocks ----\nEXTENDS Integers, Sequences, FiniteSets, TLC\nVARIABLE held\n"+extract.Spans+extract.Times+
+			strings.Join(defs, "\n")+"\nAgrees ==\n  "+strings.Join(rows, "\n  ")+"\nInit == held = 0\nNext == held' = held\n====\n")
 	}
 	started := time.Now()
 	if got := check(agrees); got.Status != "ok" || !got.clean || got.Distinct != 1 {

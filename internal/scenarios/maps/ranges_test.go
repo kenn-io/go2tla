@@ -58,7 +58,7 @@ func TestAKeyDeletedBeforeItIsReachedIsNotProduced(t *testing.T) {
 // Go may produce an entry created during the loop or skip it. The model
 // does not guess: the check ends without a verdict and names the loop.
 func TestAnEntryCreatedDuringARangeEndsTheCheckUnfinished(t *testing.T) {
-	anything := ended(t, "Any", "TRUE")
+	anything := ended(t, "Holds", "TRUE")
 	scenariotest.UnfinishedBecause(t, ranging((*roster).addWhileRanging), anything,
 		"an entry was created in the map while the loop ranged over it", "ranges.go:52:2")
 	// Control: a store under a key the map holds creates nothing, and an

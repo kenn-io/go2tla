@@ -15,6 +15,7 @@ func TestTheModelStoresWhatGoStoresInMoreForms(t *testing.T) {
 		{"a struct literal without field names", (*box).positional, (*box).positionalControl},
 		{"two objects made on one line", (*box).twoOnOneLine, (*box).twoOnOneLineControl},
 		{"a mutex declared in the function", (*box).localMutex, (*box).localMutexControl},
+		{"min and max inside each other", (*box).clamped, (*box).clampedControl},
 		{"a sum that wraps around in 64 bits", (*box).wideSum, (*box).wideSumControl},
 	})
 }

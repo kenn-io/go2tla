@@ -164,7 +164,8 @@ func (l *lowerer) atomic(call *ast.CallExpr, op string, p place, of types.Type, 
 			swapped := result(types.Typ[types.Bool])
 			l.knownSpans(call.Pos(), of, value)
 			l.knownSpans(call.Pos(), of, given[0])
-			effect = "!" + p.path() + " = IF " + value + " = " + given[0] + " THEN " + given[1] + " ELSE @, " + write(swapped) + " = (" + value + " = " + given[0] + ")"
+			same := l.same(of, value, given[0])
+			effect = "!" + p.path() + " = IF " + same + " THEN " + given[1] + " ELSE @, " + write(swapped) + " = (" + same + ")"
 		}
 	}
 	if effect == "" {

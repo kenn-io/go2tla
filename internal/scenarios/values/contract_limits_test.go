@@ -1,23 +1,33 @@
 package values
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
+	"go.kenn.io/go2tla"
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
 // The reference lists two limits of a contract. These tests hold it to them.
 
-// The names that start with Go or go are the generated modules'. A contract
-// that defines one replaces it in its own rules, and nothing reports it:
-// the tool reads no TLA+.
-func TestAContractThatDefinesAGeneratedNameReplacesIt(t *testing.T) {
+// A contract that defines a name of the module it extends is refused, as TLC
+// refuses it. Were the name replaced, GoDone below would say that no caller
+// ends, and the rule would pass with nothing to test.
+func TestAContractThatDefinesAGeneratedNameIsRefused(t *testing.T) {
 	const rule = "Stored == GoDone(\"A\") => goHeap[goRoot][\"out\"] = 1\n"
 	plain := scenariotest.Contract(t, "Plain", "EXTENDS GoData\n"+rule, "INVARIANT Stored")
 	scenariotest.Actor(fresh, (*box).ifElse).ExpectViolation(t, plain, "Stored")
-	// With GoDone replaced, the same rule says nothing, and passes.
-	replaced := scenariotest.Contract(t, "Replaced", "EXTENDS GoData\nGoDone(a) == FALSE\n"+rule, "INVARIANT Stored")
-	scenariotest.Actor(fresh, (*box).ifElse).Verify(t, replaced)
+	for name, definition := range map[string]string{"GoDone": "GoDone(a) == FALSE\n", "goStop": "goStop == \"mine\"\n"} {
+		contract := scenariotest.Contract(t, "Replaced", "EXTENDS GoData\n"+definition+rule, "INVARIANT Stored")
+		err := scenariotest.Actor(fresh, (*box).ifElse).Check(t.Context(), contract)
+		if errors.Is(err, go2tla.ErrNoChecker) {
+			scenariotest.Actor(fresh, (*box).ifElse).Verify(t, contract)
+		}
+		if err == nil || !strings.Contains(err.Error(), "Operator "+name+" already defined or declared") {
+			t.Errorf("want the contract's %s refused, got %v", name, err)
+		}
+	}
 }
 
 // The model takes no fairness: a caller may stay where it is for ever. So a

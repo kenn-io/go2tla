@@ -125,9 +125,9 @@ func (l *lowerer) assignOp(s *ast.AssignStmt) {
 			if k, _ := l.kindOf(p.typ); k == integer {
 				l.knownSpans(s.Pos(), p.typ, p.read())
 			}
-			value = l.bitwise(s.Pos(), bit, p.typ, p.read(), l.expr(s.Rhs[0]), s.Rhs[0])
+			value = l.bitwise(s.Pos(), bit, p.typ, p.read(), l.bits(bit, s.Rhs[0]), s.Rhs[0])
 		} else {
-			read := l.value
+			read := l.numericAs
 			if k, _ := l.kindOf(p.typ); k == duration || k == text {
 				read = l.carried
 			}

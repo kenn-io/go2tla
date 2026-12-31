@@ -75,7 +75,7 @@ func expected(t testing.TB, err error, contract, name string) *Violation {
 var ErrNoChecker = errors.New("everystate is not installed")
 
 // Version is the Everystate release this package is tested against.
-const Version = "0.4.6"
+const Version = "0.4.14"
 
 func unchecked(t testing.TB, err error) {
 	t.Helper()

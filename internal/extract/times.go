@@ -78,7 +78,7 @@ GoTimeKept(t) == IF t.by[3] # "wall" /\ (t.at[1] < -27393 \/ t.at[1] >= 17241) T
 GoTimeAdd(t, d) == IF t.by[1] = "*" /\ d # <<0, 0, 0>> THEN GoAnyTime ELSE GoTimeKept([t EXCEPT !.at = GoSpanAdd(t.at, d)])
 GoTimeUnix(s, n) == [at |-> GoSpanAdd(<<719162, 0, 0>>, GoSpanAdd(<<s \div 86400, s % 86400, 0>>, GoSpanOf(n))), by |-> GoYearOne]
 GoTimeUnixMilli(n) == [at |-> GoSpanAdd(<<719162, 0, 0>>, <<n \div 86400000, (n \div 1000) % 86400, (n % 1000) * 1000000>>), by |-> GoYearOne]
-GoTimeUnixMicro(n) == [at |-> GoSpanAdd(<<719162, 0, 0>>, <<n \div 86400000000, (n \div 1000000) % 86400, (n % 1000000) * 1000>>), by |-> GoYearOne]
+GoTimeUnixMicro(n) == [at |-> GoSpanAdd(<<719162, 0, 0>>, <<IF n < 0 THEN -1 ELSE 0, (n \div 1000000) % 86400, (n % 1000000) * 1000>>), by |-> GoYearOne]
 GoTimeCount(t, perDay, perSecond, nanos) == LET a == GoSpanSub(t.at, <<719162, 0, 0>>) IN
   IF a[1] < 0 THEN (a[1] + 1) * perDay + (a[2] - 86399) * perSecond - (perSecond - a[3] \div nanos) ELSE a[1] * perDay + a[2] * perSecond + a[3] \div nanos
 GoTimeRest(t, d) == LET r == GoSpanRem(t.at, d) IN IF r[1] < 0 THEN GoSpanAdd(r, d) ELSE r
@@ -200,10 +200,16 @@ func usesTimes(body string) bool {
 
 // Unknowns holds the test for a number or a text the check does not know. The
 // checker has no test for a record that does not stop at a number, so this
-// reads how it prints the value: a text prints in quotes.
-const Unknowns = `GoUnknown(v) == LET s == ToString(v) IN Len(s) > 9 /\ SubSeq(s, 1, 9) = "[unknown "
-GoHoldsUnknown(v) == LET s == ToString(v) IN \E i \in 1..(Len(s) - 8) :
-  SubSeq(s, i, i + 8) \in {"[unknown ", "<unknown>", "\"mono\">>>", "\"wall\">>>", "\"made\">>>"}
+// reads how it prints the value: a text prints in quotes. GoLength counts the
+// characters of a text. Len counts one past 16 bits, as an emoji, twice, and
+// SubSeq stops the checker past the last character. At least half of what Len
+// counts after the first n characters are characters.
+const Unknowns = `RECURSIVE GoLengthFrom(_, _)
+GoLengthFrom(s, n) == LET rest == Len(s) - Len(SubSeq(s, 1, n)) IN IF rest = 0 THEN n ELSE GoLengthFrom(s, n + (rest + 1) \div 2)
+GoLength(s) == GoLengthFrom(s, 0)
+GoUnknown(v) == SubSeq(ToString(v), 1, 1) = "["
+GoHoldsUnknown(v) == LET s == ToString(v) n == GoLength(s) IN \E i \in 1..(n - 8) :
+  (SubSeq(s, i, i + 8) = "[unknown " /\ (i + 13 > n \/ SubSeq(s, i + 13, i + 13) # "<")) \/ SubSeq(s, i, i + 8) \in {"<unknown>", "\"mono\">>>", "\"wall\">>>", "\"made\">>>"}
 GoKnownValue(v) == IF GoUnknown(v) THEN Assert(FALSE, v) ELSE v
 `
 
@@ -213,8 +219,8 @@ GoKnownValue(v) == IF GoUnknown(v) THEN Assert(FALSE, v) ELSE v
 // gave equal.
 const KnownState = "GoKnownState"
 
-const knownState = KnownState + ` == LET s == ToString(<<goHeap, goRoot, goLocals>>) IN
-  \A i \in 1..(Len(s) - 12) : SubSeq(s, i, i + 11) # "[unknown |->" \/ Assert(FALSE, SubSeq(s, i, IF i + 400 < Len(s) THEN i + 400 ELSE Len(s)))
+const knownState = KnownState + ` == LET s == ToString(<<goHeap, goRoot, goLocals>>) n == GoLength(s) IN
+  \A i \in 1..(n - 12) : SubSeq(s, i, i + 11) # "[unknown |->" \/ Assert(FALSE, SubSeq(s, i, IF i + 400 < n THEN i + 400 ELSE n))
 `
 
 // Unknowns reports a program in which a number or a text may be unknown.
@@ -577,6 +583,11 @@ func (l *lowerer) unknownIn(t types.Type, v string) string {
 	switch k, _ := l.kindOf(t); {
 	case k == duration && l.elapses():
 		return "~GoGapKnown(" + v + ")"
+	case k == integer && l.wides():
+		if !l.receivers.unknowns || literal(v) {
+			return ""
+		}
+		return "GoLost(" + v + ")"
 	case (k == integer || k == text) && l.unknowns() && !literal(v):
 		return "GoUnknown(" + v + ")"
 	case k == record:
@@ -608,10 +619,27 @@ func (l *lowerer) knownSpans(pos token.Pos, t types.Type, value string) {
 		return
 	}
 	if k, _ := l.kindOf(t); k == integer || k == text {
-		l.check(unknown, "GoHalt(s, "+quote("this reads ")+" \\o ("+value+").unknown \\o "+readReason+" \\o "+quote(", at "+l.position(pos).String())+")")
+		l.haltsRead(pos, unknown, value)
 		return
 	}
 	l.haltsLength(pos, unknown)
+}
+
+// readable ends the check where an integer is not a number the checker holds.
+func (l *lowerer) readable(pos token.Pos, value string) {
+	if !literal(value) {
+		l.haltsRead(pos, "GoUnknown("+value+")", value)
+	}
+}
+
+// haltsRead ends the check where cond holds, for a use of a number or a text
+// the check does not know, and names what gave it.
+func (l *lowerer) haltsRead(pos token.Pos, cond, value string) {
+	read := "(" + value + ").unknown \\o " + readReason
+	if l.wides() {
+		read = "GoReadText(" + value + ")"
+	}
+	l.check(cond, "GoHalt(s, "+quote("this reads ")+" \\o "+read+" \\o "+quote(", at "+l.position(pos).String())+")")
 }
 
 // knownElements is knownSpans for the elements of a slice.

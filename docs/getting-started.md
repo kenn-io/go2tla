@@ -5,7 +5,7 @@
 ## Prerequisites
 
 1. **Go 1.27.5 or later**, as [`go.mod`](../go.mod) requires.
-2. **Everystate 0.4.6** on `PATH`. In a checkout of this repository, [`mise.toml`](../mise.toml) pins it and `mise install` puts it there. In your own repository, add `"github:mattzcarey/everystate" = "0.4.6"` under `[tools]` in its `mise.toml`. `EVERYSTATE_BIN=/absolute/path/to/everystate` selects another executable.
+2. **Everystate 0.4.14** on `PATH`. In a checkout of this repository, [`mise.toml`](../mise.toml) pins it and `mise install` puts it there. In your own repository, add `"github:mattzcarey/everystate" = "0.4.14"` under `[tools]` in its `mise.toml`. `EVERYSTATE_BIN=/absolute/path/to/everystate` selects another executable.
 3. **Optional:** `golangci-lint` v2.14.0, to build the [`go2tla` linter plugin](../lint/plugin.go).
 
 Without the checker, `Verify` skips the test and says how to install it. It fails instead when `CI` or `GO2TLA_REQUIRE_EVERYSTATE` is set.

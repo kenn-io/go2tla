@@ -9,7 +9,7 @@ Two callers ask an empty cache for a value. Can both run the loader? Try the ste
 The check runs [Everystate](https://github.com/mattzcarey/everystate) as a subprocess. Pin it where the repository pins its other tools. With mise, add one line under `[tools]` in `mise.toml` and run `mise install`.
 
 ```toml
-"github:mattzcarey/everystate" = "0.4.6"
+"github:mattzcarey/everystate" = "0.4.14"
 ```
 
 If you are following the walkthrough in this checkout, skip to step 2. In another Go module, add the command.

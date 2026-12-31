@@ -151,6 +151,22 @@ Write(self) == version' = version + 1
 		})
 	}
 
+	// The checker tests a rule about steps on a recorded run too.
+	t.Run("a broken property", func(t *testing.T) {
+		const body = "EXTENDS Naturals\nVARIABLES version\nvars == <<version>>\nInit == version = 0\n" +
+			"Read(self) == UNCHANGED version\nWrite(self) == version' = version + 1\nNeverWritten == [][version' = version]_vars\n"
+		contract := ContractForTest(t, "Steps", body, "NeverWritten")
+		WriteTestFile(t, strings.TrimSuffix(contract, ".tla")+".cfg", "INIT GoInit\nNEXT GoNext\nPROPERTY NeverWritten\n", 0o600)
+		p := mustPrepare(t, counterModel(), contract)
+		err := p.judge(t.Context(), p.source, recs[0])
+		if err != nil {
+			unchecked(t, err)
+		}
+		if err == nil || !strings.Contains(err.Error(), "breaks the property NeverWritten") {
+			t.Fatalf("want the property broken by name, got %v", err)
+		}
+	})
+
 	// Anything but a verdict from the checker is an error, never a pass.
 	t.Run("no verdict", func(t *testing.T) {
 		for name, script := range map[string]string{
@@ -1017,7 +1033,7 @@ func TestEarlyReturnBeforeDefer(t *testing.T) {
 
 	// On the early return the probe did not fire. The trace records that too.
 	t.Run("already registered the deferred unlock", func(t *testing.T) {
-		eager := broken(t, p.source, "goDeferred = [a \\in GoActors |-> FALSE]", "goDeferred = [a \\in GoActors |-> TRUE]")
+		eager := broken(t, p.source, "goDeferred = [goActor \\in GoActors |-> FALSE]", "goDeferred = [goActor \\in GoActors |-> TRUE]")
 		if mismatch := refused(t, p, eager, recs[0]); mismatch.Actor != "Only" {
 			t.Errorf("want the caller named, got %+v", mismatch)
 		}

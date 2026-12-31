@@ -72,8 +72,8 @@ NoWorkAfterClose == ~bad
 // Go evaluates a && b and a || b one operand at a time, and another caller
 // can run between the two reads.
 func TestConditionOperandsAreReadOneAtATime(t *testing.T) {
-	const flags = `VARIABLES a, b, reachedBad
-vars == <<a, b, reachedBad>>
+	const variables = "VARIABLES a, b, reachedBad\n"
+	const flags = `vars == <<a, b, reachedBad>>
 SetA(self) == a' = TRUE /\ UNCHANGED <<b, reachedBad>>
 ClearA(self) == a' = FALSE /\ UNCHANGED <<b, reachedBad>>
 SetB(self) == b' = TRUE /\ UNCHANGED <<a, reachedBad>>
@@ -96,7 +96,7 @@ NeverBad == ~reachedBad
 	// a and b are never true together, but the reader can see a before the
 	// writer clears it and b after the writer sets it.
 	and := bindings("state.reader", "state.writer", map[string][]string{"s.a": {"ClearA"}, "s.b": {"SetB"}})
-	seen := go2tla.ExpectViolation(t, and, contract(t, "Flags", "Init == a = TRUE /\\ b = FALSE /\\ reachedBad = FALSE\n"+flags, "NeverBad"), "NeverBad")
+	seen := go2tla.ExpectViolation(t, and, contract(t, "Flags", variables+"Init == a = TRUE /\\ b = FALSE /\\ reachedBad = FALSE\n"+flags, "NeverBad"), "NeverBad")
 	trace := strings.Join(seen.Steps, "\n")
 	if readA, clearA := strings.Index(trace, "Reader  testdata/unlocked/unlocked.go:49:5  s.a"), strings.Index(trace, "ClearA"); readA < 0 || clearA < readA {
 		t.Errorf("want the reader's read of s.a before the writer clears it:\n%s", trace)
@@ -105,11 +105,11 @@ NeverBad == ~reachedBad
 	// One of a and b is always true, but the reader can see a false before
 	// the writer sets it and b false after the writer clears it.
 	or := bindings("state.either", "state.swap", map[string][]string{"s.a": {"SetA"}, "s.b": {"ClearB"}})
-	go2tla.ExpectViolation(t, or, contract(t, "Flags", "Init == a = FALSE /\\ b = TRUE /\\ reachedBad = FALSE\n"+flags, "NeverBad"), "NeverBad")
+	go2tla.ExpectViolation(t, or, contract(t, "Flags", variables+"Init == a = FALSE /\\ b = TRUE /\\ reachedBad = FALSE\n"+flags, "NeverBad"), "NeverBad")
 
 	// A key for the whole condition is the author saying it is one read.
 	and.Conditions = map[string]string{"s.a && s.b": `a /\ b`}
-	go2tla.Verify(t, and, contract(t, "Flags", "Init == a = TRUE /\\ b = FALSE /\\ reachedBad = FALSE\n"+flags, "NeverBad"))
+	go2tla.Verify(t, and, contract(t, "Flags", variables+"Init == a = TRUE /\\ b = FALSE /\\ reachedBad = FALSE\n"+flags, "NeverBad"))
 }
 
 // A function literal called in place runs where it is called, in parentheses

@@ -114,7 +114,7 @@ func (l *lowerer) firstOf(e, value ast.Expr, t types.Type, name string) (string,
 	case tv.IsNil():
 		return l.zero(t), true
 	case tv.Value != nil && !isInterface(t):
-		return l.value(value, t), true
+		return l.numericAs(value, t), true
 	}
 	switch x := ast.Unparen(value).(type) {
 	case *ast.CompositeLit:
@@ -148,7 +148,7 @@ func (l *lowerer) firstOf(e, value ast.Expr, t types.Type, name string) (string,
 				if !ok || l.info.value(pair.Key).Value == nil || l.info.value(pair.Value).Value == nil {
 					break
 				}
-				entries = append(entries, mapPair{l.value(pair.Key, u.Key()), l.value(pair.Value, u.Elem())})
+				entries = append(entries, mapPair{l.value(pair.Key, u.Key()), l.numericAs(pair.Value, u.Elem())})
 			}
 			if len(entries) == len(x.Elts) {
 				return l.p.globalMap(quote(globalSite+" &"+name+" map"), mapLiteral(entries)), true

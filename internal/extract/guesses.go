@@ -259,7 +259,7 @@ func (l *lowerer) knownEntry(pos token.Pos, t *types.Map, m, k string) {
 		l.receivers.missed = append(l.receivers.missed, t)
 		return
 	}
-	l.halts(pos, "~"+mapHolds(m, k), "this reads a time or a duration under a key a map does not hold, and a call of another package gives such a map, whose other keys the check does not know: read it as v, ok := m[k], or give the call a stub,")
+	l.halts(pos, "~"+l.mapHolds(t, m, k), "this reads a time or a duration under a key a map does not hold, and a call of another package gives such a map, whose other keys the check does not know: read it as v, ok := m[k], or give the call a stub,")
 }
 
 // knownPlace does so for x op= y, which reads the entry p names too.

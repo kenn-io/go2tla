@@ -195,7 +195,7 @@ func (l *lowerer) tableSlice(e ast.Expr, v *types.Var, value ast.Expr, elem type
 	}
 	var elements []string
 	for _, element := range lit.Elts {
-		elements = append(elements, l.value(element, st.Elem()))
+		elements = append(elements, l.numericAs(element, st.Elem()))
 	}
 	id := quote(globalSite + " " + v.Name() + " " + strconv.Itoa(n))
 	return l.p.globalSlice(id, elements), true

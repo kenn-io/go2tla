@@ -25,9 +25,8 @@ const Follows = "GoFollows"
 const SetUp = "GoSetUp"
 
 // Contract is the name GoFlow reads the contract under. GoFlow does not
-// extend the contract: the checker keeps the later of two definitions of one
-// name across EXTENDS and says nothing, so a name the two shared would
-// change the contract's rule or the model without a word. Under a name, the
+// extend the contract: TLA+ refuses two definitions of one name across
+// EXTENDS, so a contract could not use a name GoFlow has. Under a name, the
 // contract's definitions are its own, and GoFlow's are GoFlow's.
 const Contract = "GoContract"
 
@@ -192,12 +191,13 @@ func (p *Program) TypeSet(name string) (op string, empty bool, ok bool) {
 // the Go values the callers use, and what a contract reads them with.
 func (p *Program) Data() string {
 	var b strings.Builder
-	// A field that lives in a cell is named by \o, which Sequences gives.
-	extends := "TLC"
+	// A contract gets :> and @@ from here, which write a map. It gets no name
+	// that depends on the code: a field that lives in a cell is named by \o,
+	// and a contract may have a Head or a Tail of its own.
+	fmt.Fprintf(&b, "---- MODULE %s ----\nEXTENDS TLC\n", DataModule)
 	if len(p.fieldCells) > 0 {
-		extends = "TLC, Sequences"
+		b.WriteString("LOCAL INSTANCE Sequences\n")
 	}
-	fmt.Fprintf(&b, "---- MODULE %s ----\nEXTENDS %s\n", DataModule, extends)
 	b.WriteString("\\* Generated from a scenario. It holds the state of the Go values the\n\\* callers use. A contract that extends this module can read that state, and\n\\* must not change it.\n")
 	fmt.Fprintf(&b, "VARIABLES %s\ngoData == <<%[1]s>>\n", strings.Join(variables[:], ", "))
 	b.WriteString("\\* True once the caller has returned.\nGoDone(actor) == goPC[actor] = 0\n")
@@ -266,6 +266,8 @@ func function(entries []string) string {
 // one synchronization point to the next, and one action for each such point.
 // Rules are emitted at the end of the module. Inline Go rules can also
 // introduce string operators and characters absent from the routines.
+// tla.Order puts each definition below the ones it uses, as TLA+ asks, so
+// the order in which this function writes them does not matter.
 func (p *Program) Flow(contract, rules string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "---- MODULE GoFlow ----\nEXTENDS %s, Integers, Sequences, FiniteSets, TLC\n", DataModule)
@@ -318,6 +320,7 @@ func (p *Program) Flow(contract, rules string) string {
 	// a goroutine Setup started waits at its own.
 	setup := p.routines[0]
 	initFlow := planRoutine(setup)
+	initFlow.wides = p.wides
 	var globals []string
 	for _, id := range slices.Sorted(maps.Keys(p.globals)) {
 		globals = append(globals, id+" :> "+p.globals[id])
@@ -331,10 +334,10 @@ func (p *Program) Flow(contract, rules string) string {
 	var initExec string
 	if setup.fused(1) && initFlow.acyclicFused(initFlow.body(1)) {
 		initFlow.steps[1].root = true
-		initExec = fmt.Sprintf("GoFrom0_1(%s)", initState)
+		initExec = initFlow.keyed(fmt.Sprintf("GoFrom0_1(%s)", initState))
 	} else {
 		initFlow.needRun = true
-		initExec = fmt.Sprintf("GoRun0({%s}, {}, GoDepth)", initState)
+		initExec = fmt.Sprintf("GoRun0(%s, {}, GoDepth)", initFlow.keyed("{"+initState+"}"))
 	}
 
 	initFlow.write(&bodyBuf)
@@ -346,11 +349,12 @@ func (p *Program) Flow(contract, rules string) string {
 	usesCommit, usesCommitFast := false, false
 	for _, r := range p.routines[1:] {
 		flow := planRoutine(r)
+		flow.wides = p.wides
 		lay := flow.lay
 		joins := r.joins()
 		if joins {
 			callers = append(callers, r)
-			fmt.Fprintf(&startsBuf, "GoBegin%d(t) == LET s == [t EXCEPT !.l = goLocals[%[2]s], !.pc = 1, !.a = goAlloc[%[2]s], !.me = %[2]s] IN\n  IF s.f # \"\" \\/ s.x # \"\" THEN {s} ELSE %s\n", r.index, quote(r.actor), flow.effect(1))
+			fmt.Fprintf(&startsBuf, "GoBegin%d(t) == LET s == [t EXCEPT !.l = goLocals[%[2]s], !.pc = 1, !.a = goAlloc[%[2]s], !.me = %[2]s] IN\n  IF s.f # \"\" \\/ s.x # \"\" THEN %s ELSE %s\n", r.index, quote(r.actor), flow.keyed("{s}"), flow.effect(1))
 		}
 		// A timer's Reset starts goroutines through GoTimerRestart.
 		spawns := slices.ContainsFunc(r.instrs, func(in *instr) bool {
@@ -406,7 +410,7 @@ func (p *Program) Flow(contract, rules string) string {
 			if guard := step.guard; guard != "" {
 				fmt.Fprintf(&actionsBuf, "  /\\ %s\n", guard)
 			}
-			fmt.Fprintf(&actionsBuf, "  /\\ \\E t \\in %s : %s(self, t)\n", effect, commitOp)
+			fmt.Fprintf(&actionsBuf, "  /\\ %s %s(self, t)\n", p.outcome("t", effect), commitOp)
 			indirect = append(indirect, pcAction{pc: i + 1, name: name})
 		}
 		actions = append(actions, r.dispatch(&actionsBuf, indirect)...)
@@ -437,11 +441,11 @@ func (p *Program) Flow(contract, rules string) string {
 		emitStepOperators(&bodyBuf, false)
 	}
 	fmt.Fprintf(&bodyBuf, "GoAwake == [a \\in GoAll |-> %s]\n", awake)
-	fmt.Fprintf(&bodyBuf, "GoInit == \\E t \\in %s :\n", initExec)
+	fmt.Fprintf(&bodyBuf, "GoInit == %s\n", p.outcome("t", initExec))
 	fmt.Fprintf(&bodyBuf, "  /\\ goHeap = t.h\n  /\\ goRoot = %s\n  /\\ goLocals = %s\n  /\\ goPC = %s\n  /\\ goAlloc = %s\n  /\\ goRanged = t.w\n  /\\ goFatal = t.f\n  /\\ goStop = t.x\n  /\\ goWake = t.k\n",
 		rootAccess, function(locals), function(pcs), function(counts))
 	if len(callers) > 0 {
-		writeStarts(&startsBuf, callers)
+		p.writeStarts(&startsBuf, callers)
 		actions = slices.Insert(actions, 0, StartStep)
 	}
 	bodyBuf.WriteString(startsBuf.String())
@@ -518,7 +522,18 @@ func (p *Program) Flow(contract, rules string) string {
 	if strings.Contains(body, lengthReason) {
 		b.WriteString(lengthReason + " == " + quote(p.unknownLength()) + "\n")
 	}
-	if strings.Contains(body, readReason) {
+	// A rule may compare with an integer past 32 bits where the code has none.
+	wides := p.wides || strings.Contains(rules, "GoIntSame(") || strings.Contains(rules, "GoIntLess(") || strings.Contains(rules, "GoIntHeld(")
+	if p.wides {
+		b.WriteString("\\* The states a step may end in, each behind its text.\nGoKeyed(states) == {<<ToString(t), t>> : t \\in states}\n")
+	}
+	if wides {
+		b.WriteString(Wides)
+	}
+	if strings.Contains(body, "GoTimeCounted(") {
+		b.WriteString(WideTimes)
+	}
+	if wides || strings.Contains(body, readReason) {
 		b.WriteString(readReason + " == " + quote(p.UnknownRead()) + "\n")
 	}
 	if strings.Contains(body, "GoHalt(") {
@@ -529,7 +544,7 @@ func (p *Program) Flow(contract, rules string) string {
 	}
 	gaps := strings.Contains(body, "GoGap") || strings.Contains(rules, "GoGap") || strings.Contains(compared, "GoGap")
 	times := gaps || usesTimes(body)
-	if times || usesSpans(body) || usesSpans(rules) {
+	if times || wides || usesSpans(body) || usesSpans(rules) {
 		b.WriteString(Spans)
 	}
 	if times {
@@ -538,13 +553,13 @@ func (p *Program) Flow(contract, rules string) string {
 	if gaps {
 		b.WriteString(Gaps)
 	}
-	if unknowns := "GoUnknown("; p.unknowns || strings.Contains(body, unknowns) || strings.Contains(compared, unknowns) || strings.Contains(rules, "GoKnownValue(") || strings.Contains(body, "GoHoldsUnknown(") {
+	if unknowns := "GoUnknown("; wides || p.unknowns || strings.Contains(body, unknowns) || strings.Contains(compared, unknowns) || strings.Contains(rules, "GoKnownValue(") || strings.Contains(body, "GoHoldsUnknown(") {
 		b.WriteString(Unknowns)
 	}
 	if contract != "" && p.unknowns {
 		b.WriteString(knownState)
 	}
-	if usesBits(body) {
+	if wides || usesBits(body) {
 		b.WriteString(Bits)
 	}
 	if slices.ContainsFunc([]string{"GoRuns", "GoChanges", recoveredTest, "GoKeeps", keptTest, givesTest}, func(name string) bool { return strings.Contains(body, name) }) {
@@ -673,7 +688,7 @@ GoAsAll(h, es, name) == IF es = <<>> THEN [r |-> "no", e |-> %[5]s]
   ELSE h[o]]
 `)
 	}
-	return b.String() + body + rules + "====\n"
+	return tla.Order(b.String()+body+rules) + "====\n"
 }
 
 func stepOperatorNames(spawns bool) (state, commit string) {
@@ -809,7 +824,7 @@ func (r *routine) dispatch(b *strings.Builder, list []pcAction) []string {
 // state. The step stops at the first caller that stops the program or the
 // model, and the callers after it stay at their start. A caller that may
 // return in its start is not one of them: see joins.
-func writeStarts(b *strings.Builder, callers []*routine) {
+func (p *Program) writeStarts(b *strings.Builder, callers []*routine) {
 	var waiting []string
 	for _, r := range callers {
 		waiting = append(waiting, fmt.Sprintf("goPC[%s] = 1", quote(r.actor)))
@@ -819,7 +834,7 @@ func writeStarts(b *strings.Builder, callers []*routine) {
 	lead := "  /\\ "
 	var locals, pcs, counts []string
 	for _, r := range callers {
-		fmt.Fprintf(b, "%s\\E t%d \\in GoBegin%[2]d(%s) :\n", lead, r.index, t)
+		fmt.Fprintf(b, "%s%s\n", lead, p.outcome(fmt.Sprintf("t%d", r.index), fmt.Sprintf("GoBegin%d(%s)", r.index, t)))
 		lead, t = "     ", fmt.Sprintf("t%d", r.index)
 		locals = append(locals, fmt.Sprintf("%s :> %s.l", quote(r.actor), t))
 		pcs = append(pcs, fmt.Sprintf("%s :> %s.pc", quote(r.actor), t))
@@ -892,6 +907,7 @@ type routineFlow struct {
 	steps            []plannedStep
 	prefix           string
 	unknown, needRun bool
+	wides            bool
 }
 
 // GoFrom operators have the same dense, one-based numbering as the
@@ -935,10 +951,29 @@ func (f *routineFlow) effect(pc int) string {
 		}
 	}
 	if f.acyclicFused(step) {
-		return effect
+		return f.keyed(effect)
 	}
 	f.needRun = true
-	return fmt.Sprintf("GoRun%d(%s, {}, GoDepth)", r.index, effect)
+	return fmt.Sprintf("GoRun%d(%s, {}, GoDepth)", r.index, f.keyed(effect))
+}
+
+// The checker orders the states a step may end in, and stops where a place
+// has a number in one and an integer past 32 bits in another. A program that
+// has both keeps each state behind its text, which tells two apart before the
+// checker looks into them.
+func (f *routineFlow) keyed(states string) string {
+	if !f.wides {
+		return states
+	}
+	return "GoKeyed(" + states + ")"
+}
+
+// outcome names one of the states a step may end in.
+func (p *Program) outcome(name, states string) string {
+	if !p.wides {
+		return "\\E " + name + " \\in " + states + " :"
+	}
+	return "\\E " + name + "k \\in " + states + " : LET " + name + " == " + name + "k[2] IN"
 }
 
 func (f *routineFlow) write(b *strings.Builder) {
@@ -1022,8 +1057,7 @@ func (f *routineFlow) write(b *strings.Builder) {
 		}
 	}
 	// Each instruction runs on into the next forward instruction, so the
-	// checker does not go back through GoRun for each. They are written
-	// last first: an operator is defined before one that uses it.
+	// checker does not go back through GoRun for each.
 	for n := len(f.steps) - 1; n >= 1; n-- {
 		if f.steps[n].live {
 			fmt.Fprintf(b, "GoFrom%d_%d(s) == %s\n", i, n, f.steps[n].render(r))
@@ -1048,6 +1082,21 @@ func (f *routineFlow) write(b *strings.Builder) {
 	}
 	b.WriteByte('\n')
 	fmt.Fprintf(b, "GoRestPC%d == {%s}\n", i, strings.Join(stops, ", "))
+	if f.wides {
+		fmt.Fprintf(b, "GoRest%d(s) == s.f # \"\" \\/ s.x # \"\" \\/ s.pc \\in GoRestPC%d\n", i, i)
+		fmt.Fprintf(b, `RECURSIVE GoRun%[1]d(_, _, _)
+GoRun%[1]d(front, out, fuel) ==
+  LET rest == {k \in front : GoRest%[1]d(k[2])}
+      live == front \ rest
+      done == out \cup rest IN
+  IF Cardinality(live) + Cardinality(done) > GoWidth
+    THEN {LET k == CHOOSE u \in (IF live = {} THEN done ELSE live) : TRUE IN <<k[1], [k[2] EXCEPT !.x = %[3]s \o ToString(k[2].pc)]>>}
+  ELSE IF live = {} THEN done
+  ELSE IF fuel = 0 THEN done \cup {<<k[1], [k[2] EXCEPT !.x = %[2]s \o ToString(k[2].pc)]>> : k \in live}
+  ELSE GoRun%[1]d(UNION {GoKeyed(GoMicro%[1]d(k[2])) : k \in live}, done, fuel - 1)
+`, i, quote(StopDeep+":"), quote(StopWide+":"))
+		return
+	}
 	fmt.Fprintf(b, "GoRest%d(s) == s.f # \"\" \\/ s.x # \"\" \\/ s.pc \\in GoRestPC%d\n", i, i)
 	fmt.Fprintf(b, `RECURSIVE GoRun%[1]d(_, _, _)
 GoRun%[1]d(front, out, fuel) ==

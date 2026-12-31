@@ -58,7 +58,7 @@ From the repository root, run Everystate's `conform` subcommand on all four chec
 cd examples/forge/review-draft
 for trace in traces/ci-empty.jsonl traces/ci-draft.jsonl traces/timestamp.jsonl traces/ci-keyed.jsonl; do
   echo "$trace"
-  mise x 'github:mattzcarey/everystate@0.4.6' -- \
+  mise x 'github:mattzcarey/everystate@0.4.14' -- \
     everystate conform -json -trace "$trace" ReviewDraft.tla
   echo "exit=$?"
 done
@@ -70,7 +70,7 @@ done
 
 ```sh
 FORGE_DIR=/absolute/path/to/forge \
-  mise x 'github:mattzcarey/everystate@0.4.6' -- ./check.sh
+  mise x 'github:mattzcarey/everystate@0.4.14' -- ./check.sh
 ```
 
 **Prerequisites for `check.sh`:**

@@ -4,20 +4,20 @@ import (
 	"go/ast"
 	"go/constant"
 	"go/token"
+	"go/types"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 )
 
-// A constant above the largest integer the checker holds, as
-// math.MaxUint64, has no number in the model. Compared with an integer the
-// model holds, it still has an answer: every such integer lies within the
-// checker's range, so it is below such a constant, or above one below
-// the range. bigCompare reads that comparison as its answer. A constant
-// like it anywhere else, as in arithmetic, is refused where it is read.
+// A constant above the largest int64, as math.MaxUint64, is past every integer
+// the model holds. It is read where it is compared with one, as the span of its
+// value (see wideints.go), and in min (see minMax). Anywhere else, as in
+// arithmetic, it is refused where it is read.
 
-// beyond says where a constant integer lies past the checker's range: 1
-// above it, -1 below it, or 0 within it or for anything else.
+// beyond says where a constant integer lies past int64: 1 above it, -1 below
+// it, or 0 within it or for anything else.
 func (l *lowerer) beyond(e ast.Expr) int {
 	v := l.info.value(e).Value
 	if v == nil || v.Kind() != constant.Int {
@@ -29,45 +29,13 @@ func (l *lowerer) beyond(e ast.Expr) int {
 	return constant.Sign(v)
 }
 
-// bigCompare reads a comparison of an integer with a constant past the
-// checker's range, and reports false for any other expression.
-func (l *lowerer) bigCompare(x *ast.BinaryExpr) (string, bool) {
-	switch x.Op {
-	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
-	default:
-		return "", false
+// comparand reads one side of a comparison as a value of the type to.
+func (l *lowerer) comparand(e ast.Expr, to types.Type) string {
+	if k, _ := l.kindOf(l.info.TypeOf(e)); k == integer && l.beyond(e) != 0 {
+		l.widen()
+		return wideText(l.info.value(e).Value)
 	}
-	op, other, side := x.Op, x.X, l.beyond(x.Y)
-	if left := l.beyond(x.X); left != 0 {
-		// C < v is v > C.
-		op, other, side = flipped[op], x.Y, left
-	}
-	if side == 0 || l.beyond(other) != 0 {
-		return "", false
-	}
-	if k, _ := l.kindOf(l.info.TypeOf(other)); k != integer {
-		return "", false
-	}
-	// Go evaluates the other side, with its checks.
-	l.expr(other)
-	below := side > 0
-	switch op {
-	case token.EQL:
-		return "FALSE", true
-	case token.NEQ:
-		return "TRUE", true
-	case token.LSS, token.LEQ:
-		return boolText(below), true
-	default:
-		return boolText(!below), true
-	}
-}
-
-// flipped gives the comparison with its sides swapped.
-var flipped = map[token.Token]token.Token{
-	token.EQL: token.EQL, token.NEQ: token.NEQ,
-	token.LSS: token.GTR, token.GTR: token.LSS,
-	token.LEQ: token.GEQ, token.GEQ: token.LEQ,
+	return l.numericAs(e, to)
 }
 
 func boolText(b bool) string {
@@ -77,7 +45,7 @@ func boolText(b bool) string {
 	return "FALSE"
 }
 
-// above reports an expression above the checker's range for every value
+// above reports an expression above int64 for every value
 // the model can hold: a constant past it, or such a constant less an
 // integer, as math.MaxUint64 - n. The model holds no integer above
 // 9223372036854775807, so math.MaxUint64 - n is at least
@@ -100,14 +68,18 @@ func (l *lowerer) above(e ast.Expr) (ast.Expr, bool) {
 	return x.Y, true
 }
 
-// Ignore an operand beyond the checker's range only when a smaller
+// Ignore an operand beyond int64 only when a smaller
 // operand can win. Its subtraction still runs, in source order.
 func (l *lowerer) minMax(call *ast.CallExpr, minimum bool) string {
 	args, t := call.Args, l.info.TypeOf(call)
-	first := orderedBefore(t, "a", "b")
+	// min(x, max(y, z)) has the names of the one inside the scope of the other,
+	// and TLA+ refuses a name there that is in use.
+	l.minMaxes++
+	a, b := "a"+strconv.Itoa(l.minMaxes), "b"+strconv.Itoa(l.minMaxes)
+	first := l.before(t, a, b)
 	skipLarge := false
 	if minimum {
-		first = orderedBefore(t, "b", "a")
+		first = l.before(t, b, a)
 		// If all arguments are too large, read them to report the error.
 		skipLarge = slices.ContainsFunc(args, func(arg ast.Expr) bool {
 			_, past := l.above(arg)
@@ -119,7 +91,7 @@ func (l *lowerer) minMax(call *ast.CallExpr, minimum bool) string {
 		if skipLarge {
 			if sub, past := l.above(arg); past {
 				if sub != nil {
-					l.expr(sub)
+					l.numeric(sub)
 				}
 				continue
 			}
@@ -128,15 +100,15 @@ func (l *lowerer) minMax(call *ast.CallExpr, minimum bool) string {
 			values = append(values, l.carried(arg, t))
 			continue
 		}
-		values = append(values, l.value(arg, t))
+		values = append(values, l.numericAs(arg, t))
 	}
 	if len(values) == 1 {
 		return values[0]
 	}
-	const start, middle = "(LET a == ", " b == "
-	end := " IN IF " + first + " THEN b ELSE a)"
+	start, middle := "(LET "+a+" == ", " "+b+" == "
+	end := " IN IF " + first + " THEN " + b + " ELSE " + a + ")"
 	if isDuration(t) && l.elapses() {
-		end = " IN IF ~GoGapKnown(a) \\/ ~GoGapKnown(b) THEN GoGapAny ELSE IF " + first + " THEN b ELSE a)"
+		end = " IN IF ~GoGapKnown(" + a + ") \\/ ~GoGapKnown(" + b + ") THEN GoGapAny ELSE IF " + first + " THEN " + b + " ELSE " + a + ")"
 	}
 	size := (len(values) - 1) * (len(start) + len(middle) + len(end))
 	for _, value := range values {

@@ -2,4 +2,4 @@
 # `everystate`; keep this pin equal to go2tla.Version.
 [tools]
 go = "1.27.5"
-"github:mattzcarey/everystate" = "0.4.6"
+"github:mattzcarey/everystate" = "0.4.14"

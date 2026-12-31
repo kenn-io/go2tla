@@ -151,15 +151,15 @@ func textDefinitions(parts ...string) string {
 GoUTF8 == (` + asciiBytes + sep + extraBytes + `)
 GoChar == (` + asciiChars + sep + extraChars + `)
 RECURSIVE GoBytes(_)
-GoBytes(t) == IF t = "" THEN <<>> ELSE GoUTF8[SubSeq(t, 1, 1)] \o GoBytes(SubSeq(t, 2, Len(t)))
+GoBytes(t) == IF t = "" THEN <<>> ELSE GoUTF8[SubSeq(t, 1, 1)] \o GoBytes(Tail(t))
 \* a orders before b as Go orders strings: by their bytes, and a prefix first.
 RECURSIVE GoBytesBefore(_, _)
 GoBytesBefore(x, y) == IF y = <<>> THEN FALSE ELSE IF x = <<>> THEN TRUE ELSE IF x[1] # y[1] THEN x[1] < y[1] ELSE GoBytesBefore(SubSeq(x, 2, Len(x)), SubSeq(y, 2, Len(y)))
 GoBefore(a, b) == GoBytesBefore(GoBytes(a), GoBytes(b))
-\* Len counts UTF-16 units in Everystate, but SubSeq indexes characters.
+\* Len counts UTF-16 units in Everystate, but SubSeq and Tail count characters.
 \* Take one character at a time so the sequence has one entry per Go rune.
 RECURSIVE GoChars(_)
-GoChars(t) == IF t = "" THEN <<>> ELSE <<SubSeq(t, 1, 1)>> \o GoChars(SubSeq(t, 2, Len(t)))
+GoChars(t) == IF t = "" THEN <<>> ELSE <<SubSeq(t, 1, 1)>> \o GoChars(Tail(t))
 \* The parts strings.SplitSeq gives of t at sep: one for each character where sep is "".
 RECURSIVE GoSplitAt(_, _, _)
 GoSplitAt(cs, sep, part) == IF cs = <<>> THEN <<part>> ELSE IF Len(cs) >= Len(sep) /\ SubSeq(cs, 1, Len(sep)) = sep THEN <<part>> \o GoSplitAt(SubSeq(cs, Len(sep) + 1, Len(cs)), sep, "") ELSE GoSplitAt(Tail(cs), sep, part \o Head(cs))

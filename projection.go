@@ -147,17 +147,17 @@ func (m *projection) render(contract string) (string, error) {
 	case len(stacked) == len(actors):
 		deferred = "<<0>>"
 	case len(stacked) > 0:
-		deferred = fmt.Sprintf("IF a \\in {%s} THEN <<0>> ELSE FALSE", strings.Join(stacked, ", "))
+		deferred = fmt.Sprintf("IF goActor \\in {%s} THEN <<0>> ELSE FALSE", strings.Join(stacked, ", "))
 	}
 	actions := make([]string, 0, total+1)
 	over := idle + 1
-	finished, begin := "goPC[a] = 0", "1"
+	finished, begin := "goPC[goActor] = 0", "1"
 	if len(waiting) > 0 {
-		finished = fmt.Sprintf("goPC[a] \\in {0, %d}", idle)
-		begin = fmt.Sprintf("IF a \\in {%s} THEN %d ELSE 1", strings.Join(waiting, ", "), idle)
-		fmt.Fprintf(&b, "%s == \\A a \\in GoActors : goPC[a] # %d\n", unstarted, over)
+		finished = fmt.Sprintf("goPC[goActor] \\in {0, %d}", idle)
+		begin = fmt.Sprintf("IF goActor \\in {%s} THEN %d ELSE 1", strings.Join(waiting, ", "), idle)
+		fmt.Fprintf(&b, "%s == \\A goActor \\in GoActors : goPC[goActor] # %d\n", unstarted, over)
 	}
-	fmt.Fprintf(&b, "GoInit == /\\ Init\n          /\\ goPC = [a \\in GoActors |-> %s]\n          /\\ goDeferred = [a \\in GoActors |-> %s]\n", begin, deferred)
+	fmt.Fprintf(&b, "GoInit == /\\ Init\n          /\\ goPC = [goActor \\in GoActors |-> %s]\n          /\\ goDeferred = [goActor \\in GoActors |-> %s]\n", begin, deferred)
 	b.WriteString(syn.init())
 	b.WriteString(syn.definitions())
 	for i := range steps {
@@ -215,7 +215,7 @@ func (m *projection) render(contract string) (string, error) {
 			fmt.Fprintf(&b, "  /\\ goPC' = [goPC EXCEPT ![self] = %d]\n", e.to)
 		}
 	}
-	done := "(\\A a \\in GoActors : " + finished + ")"
+	done := "(\\A goActor \\in GoActors : " + finished + ")"
 	if syn != nil {
 		done += " /\\ " + fatal + ` = ""`
 	}

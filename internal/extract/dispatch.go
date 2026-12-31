@@ -52,6 +52,8 @@ type receiverSet struct {
 	// and unknowns once one may give a number or a text the model does not
 	// know. The scenario is then read again with the tests they need.
 	gaps, unknowns bool
+	// wides is set once an integer may be past 32 bits (see wideints.go).
+	wides bool
 	// madeMaps lists the types of map the outside call policy may give whose
 	// entries hold a time or a duration, and missed those a lookup may miss in
 	// (see knownEntry).

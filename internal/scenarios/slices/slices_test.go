@@ -99,7 +99,7 @@ func TestAStepWithTooManyOutcomesEndsTheCheckUnfinished(t *testing.T) {
 	first := func(name, body string) string {
 		return scenariotest.Contract(t, name, "EXTENDS GoData, Integers\nList == goHeap[goHeap[goRoot][\"list\"].a].e\n"+name+" == GoDone(\"A\") => "+body+"\n", "INVARIANT "+name)
 	}
-	keyed(3).Verify(t, first("Any", `List[1] \in {1, 2, 3}`))
+	keyed(3).Verify(t, first("OneOfThem", `List[1] \in {1, 2, 3}`))
 	for _, value := range []string{"1", "2", "3"} {
 		keyed(3).ExpectViolation(t, first("Never", "List[1] # "+value), "Never")
 	}
@@ -108,7 +108,7 @@ func TestAStepWithTooManyOutcomesEndsTheCheckUnfinished(t *testing.T) {
 	// still running at any turn, so the ended ones count too.
 	for name, run := range map[string]func(*box){"every key": (*box).collect, "until the key 7": (*box).collectUntil} {
 		t.Run(name, func(t *testing.T) {
-			scenariotest.UnfinishedBecause(t, keyed(7, run), first("Any", "TRUE"),
+			scenariotest.UnfinishedBecause(t, keyed(7, run), first("OneOfThem", "TRUE"),
 				"one step of caller A can be in more than 1,000 different states", "inside the loop at slices.go:")
 		})
 	}

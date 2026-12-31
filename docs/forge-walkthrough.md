@@ -14,7 +14,7 @@ From the `go2tla` checkout, set `FORGE_DIR` to a local Forge checkout. The excer
 
 ```sh
 FORGE_DIR=/absolute/path/to/forge \
-  mise x 'github:mattzcarey/everystate@0.4.6' -- go test -count=1 -v ./examples/forge
+  mise x 'github:mattzcarey/everystate@0.4.14' -- go test -count=1 -v ./examples/forge
 ```
 
 ## What the developer writes vs. what `go2tla` infers

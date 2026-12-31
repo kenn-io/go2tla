@@ -179,8 +179,8 @@ func (f *modelFiles) writeFlow(source string, config []byte) (root, cfg string, 
 // limit adds an invariant that is always true and asks the checker to stop
 // once it has counted more than n states. Its definition is in a module of its
 // own, read through an instance, so Naturals and TLC add no names to the
-// contract. The checker uses the last definition of a name, so every name the
-// limit adds is new on each run: a contract cannot shadow it or be shadowed.
+// contract. TLA+ refuses two definitions of one name, so every name the limit
+// adds is new on each run: a contract cannot have it.
 // Everystate's worker threads cannot evaluate TLCGet("distinct"), so a search
 // with -workers and this limit runs slower than on one thread; Check does not
 // pass -workers.

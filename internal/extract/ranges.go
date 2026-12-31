@@ -176,7 +176,7 @@ func (l *lowerer) turn(s *ast.RangeStmt, body, done int) {
 		// Go's U+FFFD for a byte that is not does not arise.
 		char := "SubSeq(" + read(r.over) + ", 1, 1)"
 		more := append(variable(s.Key, read(r.offset)), variable(s.Value, "GoCode("+char+")")...)
-		more = append(more, write(r.over)+" = SubSeq(@, 2, Len(@))", write(r.offset)+" = @ + Len(GoUTF8["+char+"])")
+		more = append(more, write(r.over)+" = Tail(@)", write(r.offset)+" = @ + Len(GoUTF8["+char+"])")
 		end := []string{write(r.offset) + " = 0"}
 		l.emit(s.Pos(), "IF "+read(r.over)+` # "" THEN {`+join(more, body)+"} ELSE {"+join(end, done)+"}")
 		return
@@ -208,7 +208,7 @@ func (l *lowerer) turn(s *ast.RangeStmt, body, done int) {
 		// what the body stores in it changes no later turn.
 		more := append(variable(s.Key, read(r.seen)), write(r.seen)+" = @ + 1")
 		end := []string{write(r.over) + " = 0", write(r.seen) + " = 0"}
-		l.emit(s.Pos(), "IF "+read(r.seen)+" < "+read(r.over)+" THEN {"+join(more, body)+"} ELSE {"+join(end, done)+"}")
+		l.emit(s.Pos(), "IF "+l.before(l.info.TypeOf(s.X), read(r.seen), read(r.over))+" THEN {"+join(more, body)+"} ELSE {"+join(end, done)+"}")
 		return
 	}
 	more := append(variable(s.Key, "one"), variable(s.Value, "s.h[ranged][one]")...)

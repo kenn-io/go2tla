@@ -4,7 +4,7 @@ Forge can launch a T3 Code thread in a workspace checkout and show its chat pane
 
 ```sh
 FORGE_DIR=/absolute/path/to/forge \
-  mise x 'github:mattzcarey/everystate@0.4.6' -- go test -count=1 -v ./examples/t3code
+  mise x 'github:mattzcarey/everystate@0.4.14' -- go test -count=1 -v ./examples/t3code
 ```
 
 | Question | Actors and Go functions | `3bb14ff64` | `60f203bc8` |

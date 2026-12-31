@@ -250,7 +250,7 @@ func stringOperations(t *thing) {
 
 func bits(t *thing) {
 	var u uint64
-	t.n = int(^u) // want "\^u is above 9223372036854775807, the largest integer the checker holds, for every uint64 the model holds"
+	t.n = int(^u) // want "\^u is above 9223372036854775807, the largest integer the model holds, for every uint64 the model holds"
 }
 
 func fractionalSeconds(t *thing) {
@@ -261,7 +261,7 @@ func fractionalSeconds(t *thing) {
 }
 
 func tooLarge(t *thing) {
-	var u uint64 = 1 << 63 // want "is above the largest integer the checker holds"
+	var u uint64 = 1 << 63 // want "is above the largest integer the model holds"
 	if u > 0 {
 		t.n = 1
 	}

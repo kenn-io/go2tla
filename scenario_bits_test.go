@@ -51,11 +51,11 @@ func TestTheModelsBitOperatorsAgreeWithGo(t *testing.T) {
 	}
 	agrees := func(t *testing.T, rows []string) verdict {
 		t.Helper()
-		module := "---- MODULE GoBitwise ----\nEXTENDS Integers, Sequences\nVARIABLE x\n" + extract.Bits +
+		module := "---- MODULE GoBitwise ----\nEXTENDS Integers, Sequences\nVARIABLE held\n" + extract.Bits +
 			"Rows == <<" + strings.Join(rows, ",\n  ") + ">>\n" +
 			"Of(r) == CASE r[1] = \"<<\" -> GoShl(r[2], r[3]) [] r[1] = \">>\" -> GoShr(r[2], r[3]) [] OTHER -> GoBits(r[1], r[2], r[3])\n" +
 			"Agrees == \\A i \\in 1..Len(Rows) : Of(Rows[i]) = Rows[i][4]\n" +
-			"Init == x = 0\nNext == x' = x\n====\n"
+			"Init == held = 0\nNext == held' = held\n====\n"
 		return arithmeticVerdict(t, "GoBitwise", module)
 	}
 	if len(rows) != 12*12*4+12*10*2 {

@@ -55,6 +55,7 @@ func RuleExprs(pkg Package, rules []GoRule, callers []string, prog *Program) ([]
 			t.refuse(r.Func.Pos(), "the rule %q has a name that starts with Go or go, which the generated modules use", r.Name)
 			continue
 		}
+		t.large = l.wides() || namesLarge(pkg.Info, r.Func)
 		out = append(out, TranslatedRule{Name: r.Name, Expr: t.rule(r)})
 	}
 	if len(t.refusals) > 0 {
@@ -73,6 +74,10 @@ type translator struct {
 	count    int
 	callers  []string
 	refusals []Refusal
+	// large is set for a rule in which an integer may be past 32 bits: one the
+	// model holds, or a constant the rule names. A variable of the rule may
+	// have such a constant, so all its comparisons then allow for one.
+	large bool
 }
 
 func (t *translator) refuse(pos token.Pos, format string, args ...any) {
@@ -507,7 +512,11 @@ func (t *translator) expr(e ast.Expr) string {
 			if n, exact := constant.Int64Val(tv.Value); exact && isDuration(tv.Type) {
 				return spanText(n)
 			}
-			return tv.Value.ExactString()
+			if pastChecker(tv.Value) {
+				return wideText(tv.Value)
+			}
+			n, _ := constant.Int64Val(tv.Value)
+			return number(n)
 		case constant.String:
 			// One the model cannot hold as text is refused, not changed.
 			text := constant.StringVal(tv.Value)
@@ -552,16 +561,22 @@ func (t *translator) expr(e ast.Expr) string {
 				t.refuse(x.Pos(), "a rule compares %s with nil only: the check may not know which object one another package gave is", types.TypeString(t.info.TypeOf(x.X), l.qualify))
 				return "FALSE"
 			}
+			if t.wide(x.X) {
+				return t.wideOrder(x)
+			}
 			op := map[token.Token]string{token.EQL: "=", token.NEQ: "#"}[x.Op]
 			return "(" + t.compared(x.X) + " " + op + " " + t.compared(x.Y) + ")"
 		case token.LSS, token.LEQ, token.GTR, token.GEQ:
 			typ := t.info.TypeOf(x.X)
 			if isString(typ) || isDuration(typ) {
-				return inOrder(typ, x.Op, t.compared(x.X), t.compared(x.Y))
+				return t.model.inOrder(typ, x.Op, t.compared(x.X), t.compared(x.Y))
 			}
 			if !isInteger(typ) {
 				t.refuse(x.Pos(), "a rule orders integers, strings and durations only, and %s is of type %s", types.ExprString(x.X), typ)
 				return "FALSE"
+			}
+			if t.wide(x.X) {
+				return t.wideOrder(x)
 			}
 			return "(" + t.compared(x.X) + " " + x.Op.String() + " " + t.compared(x.Y) + ")"
 		}
@@ -628,6 +643,31 @@ func (t *translator) compared(e ast.Expr) string {
 		return "GoKnownValue(" + value + ")"
 	}
 	return value
+}
+
+// wide reports an integer that may be past 32 bits.
+func (t *translator) wide(e ast.Expr) bool {
+	typ := t.info.TypeOf(e)
+	return t.large && isInteger(typ) && !isDuration(typ)
+}
+
+// wideOrder writes such a comparison. The operators end the check at a number
+// it does not know.
+func (t *translator) wideOrder(x *ast.BinaryExpr) string {
+	a, b, op, not := t.expr(x.X), t.expr(x.Y), "GoIntLess", "~"
+	switch x.Op {
+	case token.EQL:
+		op, not = "GoIntSame", ""
+	case token.NEQ:
+		op = "GoIntSame"
+	case token.LSS:
+		not = ""
+	case token.GTR:
+		a, b, not = b, a, ""
+	case token.LEQ:
+		a, b = b, a
+	}
+	return "(" + not + op + "(" + a + ", " + b + "))"
 }
 
 // simple reports a type a rule compares: a boolean, an integer, a string,

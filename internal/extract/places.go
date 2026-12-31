@@ -58,7 +58,8 @@ func (p *place) value(root, heap string) string {
 
 func (p place) read() string {
 	if p.mapOf != "" {
-		return mapRead(p.mapOf, p.key, p.zero)
+		// Finding the entry ended the check at a key past 32 bits.
+		return "(IF " + holdsKey(p.mapOf, p.key) + " THEN s.h[" + p.mapOf + "][" + p.key + "] ELSE " + p.zero + ")"
 	}
 	return p.value("s", "s.h")
 }

@@ -589,6 +589,8 @@ func (p *prepared) judge(ctx context.Context, source string, rec record.Recordin
 		// Only the counters are observed, so this does not say which is
 		// wrong: the code, a binding, or the translation.
 		return fmt.Errorf("go2tla: the model's account of the run %q breaks the invariant %s: %s", rec.Run, report.Name, report.Message)
+	case code == 13:
+		return fmt.Errorf("go2tla: the model's account of the run %q breaks the property %s: %s", rec.Run, report.Name, report.Message)
 	}
 	files.keep = true
 	return fmt.Errorf("go2tla: everystate gave no verdict on the run %q (exit %d, %s), so nothing was checked: %s\nits files are kept in %s", rec.Run, code, report.Status, report.Message, files.dir)
