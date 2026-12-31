@@ -28,7 +28,7 @@ env:
 jobs:
   test:
     name: Go checks
-    runs-on: namespace-profile-linux-4cpu
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       # The tests in examples/t3code read Forge's Go source at commits they
