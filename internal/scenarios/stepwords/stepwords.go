@@ -237,3 +237,52 @@ func (d *desk) boxed() {
 	ids[0] = 2
 	d.mu.Unlock()
 }
+
+// raise is given the address of a field, which the check reads as another name
+// for the place.
+func raise(d *desk, in *inner, by int) {
+	d.mu.Lock()
+	in.pair[0] = in.pair[0] + by
+	d.mu.Unlock()
+}
+
+func (d *desk) raises() { raise(d, &d.in, 2) }
+
+func (d *desk) none(j *job) {
+	d.mu.Lock()
+	d.first = j
+	d.mu.Unlock()
+}
+
+func (d *desk) givesNil() { d.none(nil) }
+
+// fill writes into the slice it is given before its first synchronization
+// point.
+func (d *desk) fill(ids []int) {
+	ids[0] = 2
+	d.mu.Lock()
+	d.ids = ids
+	d.mu.Unlock()
+}
+
+func (d *desk) fills() { d.fill([]int{1}) }
+
+// look only reads a slice that was there before.
+func (d *desk) look(ids []int) {
+	d.mu.Lock()
+	d.done = ids[0] == 5
+	d.mu.Unlock()
+}
+
+func (d *desk) looks() { d.look(d.ids) }
+
+func (d *desk) keep(ids []int, n int) { d.done = ids[0] == n }
+
+// later defers a call that keeps a slice whose element changes after.
+func (d *desk) later() {
+	ids := []int{1}
+	defer d.keep(ids, d.in.pair[0]+3)
+	ids[0] = 2
+	d.mu.Lock()
+	d.mu.Unlock()
+}

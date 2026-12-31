@@ -640,6 +640,22 @@ func text(n *node) string {
 	return n.text
 }
 
+// passed names what a call was given, with the value where that is certain.
+// The state is the one after the step, so the elements of a slice may be later
+// ones, and the name then stands alone.
+func (s *step) passed(name, sep string, certain bool, slot extract.Slot, v *node) string {
+	if !certain {
+		return name
+	}
+	w := s.after()
+	w.shown, w.contents = map[cellOf]bool{}, new(bool)
+	value := s.slotValue(slot, v, w)
+	if *w.contents {
+		return name
+	}
+	return name + sep + value
+}
+
 // enter says which call a caller is now in, with what it was given.
 func (s *step) enter(actor string, locals *node, slots []extract.Slot) {
 	var given []string
@@ -654,12 +670,7 @@ func (s *step) enter(actor string, locals *node, slots []extract.Slot) {
 		if !ok {
 			continue
 		}
-		value := s.slotValue(slot, v, s.after())
-		if slot.Assigned {
-			// What the call was given is gone where the step also changed it.
-			value = "now " + value
-		}
-		given = append(given, slot.Name+": "+value)
+		given = append(given, s.passed(slot.Name, ": ", slot.Passed, slot, v))
 	}
 	s.say("%s enters %s(%s)", actor, slots[0].Func, strings.Join(given, ", "))
 }
@@ -684,7 +695,7 @@ func (s *step) kept(armed extract.Slot, slots []extract.Slot, locals *node) stri
 			continue
 		}
 		if v, ok := find(locals, slot); ok {
-			parts = append(parts, slot.Part+" = "+s.slotValue(slot, v, s.after()))
+			parts = append(parts, s.passed(slot.Part, " = ", true, slot, v))
 		}
 	}
 	if len(parts) == 0 {

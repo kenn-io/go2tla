@@ -319,6 +319,54 @@ func TestAStepHidesNoChange(t *testing.T) {
 	}
 }
 
+// The line of a call says nothing that depends on the state after the step
+// alone: what the heap holds, or a parameter that may no longer hold what the
+// call passed.
+func TestACallsLineStatesNoLaterValue(t *testing.T) {
+	p := newProgram(t)
+	differs := 0
+	hegel.Test(t, func(ht *hegel.T) {
+		d := draw{ht}
+		for i := range p.slots {
+			p.slots[i].Given = p.slots[i].Var != ""
+			p.slots[i].Passed = p.slots[i].Given && !p.slots[i].Shared && hegel.Draw(ht, hegel.Booleans())
+		}
+		first, second := d.world(), d.world()
+		// The second state differs in all but the values the call passed.
+		for _, slot := range p.slots {
+			if slot.Passed {
+				second.locals[slot.Key] = first.locals[slot.Key]
+			}
+		}
+		call := func(w world) string {
+			before, after := d.text(w), d.text(w)
+			before["goPC"] = "[A |-> 1]"
+			lines := New(p, []map[string]string{before, after}, times).Changes(before, after)
+			i := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, "A enters work(") })
+			if i < 0 {
+				ht.Fatalf("no line for the call:\n%s", joined(lines))
+			}
+			return lines[i]
+		}
+		one, two := call(first), call(second)
+		if one != two {
+			ht.Fatalf("the line of one call depends on the state after it:\n%s\n%s", one, two)
+		}
+		for _, slot := range p.slots {
+			if stated := strings.Contains(one, slot.Name+": "); slot.Given && stated && !slot.Passed {
+				ht.Fatalf("the line has a value for %s, which the function may have changed: %s", slot.Name, one)
+			}
+		}
+		// Control: the values the lines leave out do differ.
+		if first.locals["1.n"] != second.locals["1.n"] || first.heap[idsID] != second.heap[idsID] {
+			differs++
+		}
+	}, hegel.WithDatabase(t.TempDir()))
+	if differs == 0 {
+		t.Error("the two states never differed, so the test compared nothing")
+	}
+}
+
 // The checker may print the fields of one value in two orders.
 func TestAnotherOrderIsNoChange(t *testing.T) {
 	p := newProgram(t)

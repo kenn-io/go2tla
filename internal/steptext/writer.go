@@ -24,6 +24,9 @@ type writer struct {
 	// plain is set for a slice whose line says itself which array it has.
 	own   func(array, size string) bool
 	plain bool
+	// contents, where it is not nil, is set once the text shows elements of an
+	// array, which are those of the state and no part of the value itself.
+	contents *bool
 	// depth counts the slices around the value: one can hold itself.
 	depth int
 }
@@ -220,6 +223,9 @@ func (w *writer) slice(n *node, u *types.Slice) (string, bool) {
 	}
 	if id == "" {
 		return "nil", f[1].text == "0" && f[2].text == "0"
+	}
+	if w.contents != nil {
+		*w.contents = true
 	}
 	from, err1 := strconv.Atoi(f[1].text)
 	size, err2 := strconv.Atoi(f[2].text)

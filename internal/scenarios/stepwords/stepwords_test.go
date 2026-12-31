@@ -98,7 +98,7 @@ A  stepwords.go:71:2  d.mu.Unlock
 		"values": {map[string]func(*desk){"A": (*desk).values}, `
 A  stepwords.go:96:1  starts
           new variable d = desk
-          A enters desk.values(d: variable d)
+          A enters desk.values(d)
           A holds 1.at = desk
 A  stepwords.go:97:2  d.mu.Lock
           desk.mu: unlocked -> locked by A
@@ -223,7 +223,7 @@ A  stepwords.go:181:2  d.mu.Unlock
 		"changed parameter": {map[string]func(*desk){"A": (*desk).bumps}, `
 A  stepwords.go:194:1  starts
           A enters desk.bumps(d: desk)
-          A enters desk.bump(d: desk, n: now 2)
+          A enters desk.bump(d: desk, n)
           A's sum: 0 -> 3
 A  stepwords.go:188:2  d.mu.Lock
           desk.mu: unlocked -> locked by A
@@ -294,6 +294,62 @@ A  stepwords.go:236:2  d.mu.Lock
           desk.mu: unlocked -> locked by A
           A's ids[0] ([]int#A.1): 1 -> 2
 A  stepwords.go:238:2  d.mu.Unlock
+          desk.mu: locked by A -> unlocked
+          A returns
+`},
+		"address argument": {map[string]func(*desk){"A": (*desk).raises}, `
+A  stepwords.go:249:1  starts
+          A enters desk.raises(d: desk)
+          A holds 1.at = desk
+          A enters raise(d: desk, in, by: 2)
+A  stepwords.go:244:2  d.mu.Lock
+          desk.mu: unlocked -> locked by A
+          desk.in.pair[0]: 0 -> 2
+A  stepwords.go:246:2  d.mu.Unlock
+          desk.mu: locked by A -> unlocked
+          A returns
+`},
+		"nil argument": {map[string]func(*desk){"A": (*desk).givesNil}, `
+A  stepwords.go:257:1  starts
+          A enters desk.givesNil(d: desk)
+          A enters desk.none(d: desk, j: nil)
+A  stepwords.go:252:2  d.mu.Lock
+          desk.mu: unlocked -> locked by A
+A  stepwords.go:254:2  d.mu.Unlock
+          desk.mu: locked by A -> unlocked
+          A returns
+`},
+		"slice argument written": {map[string]func(*desk){"A": (*desk).fills}, `
+A  stepwords.go:268:1  starts
+          A enters desk.fills(d: desk)
+          A enters desk.fill(d: desk, ids)
+          new []int#A.1 [2]
+A  stepwords.go:263:2  d.mu.Lock
+          desk.mu: unlocked -> locked by A
+          desk.ids: [5] -> [2] ([]int#1 -> []int#A.1)
+A  stepwords.go:265:2  d.mu.Unlock
+          desk.mu: locked by A -> unlocked
+          A returns
+`},
+		"slice argument read": {map[string]func(*desk){"A": (*desk).looks}, `
+A  stepwords.go:277:1  starts
+          A enters desk.looks(d: desk)
+          A enters desk.look(d: desk, ids)
+A  stepwords.go:272:2  d.mu.Lock
+          desk.mu: unlocked -> locked by A
+          desk.done: false -> true
+A  stepwords.go:274:2  d.mu.Unlock
+          desk.mu: locked by A -> unlocked
+          A returns
+`},
+		"deferred slice": {map[string]func(*desk){"A": (*desk).later}, `
+A  stepwords.go:282:1  starts
+          A enters desk.later(d: desk)
+          A's ids in desk.later: nil -> [2]
+          A defers d.keep(ids, d.in.pair[0] + 3) with d.keep = desk, ids, d.in.pair[0] + 3 = 3
+A  stepwords.go:286:2  d.mu.Lock
+          desk.mu: unlocked -> locked by A
+A  stepwords.go:287:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
 `},
