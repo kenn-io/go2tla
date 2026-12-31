@@ -98,7 +98,7 @@ func (j *judgement) judge(text []string, step noted) {
 			if unknown {
 				// What came before the last change says nothing of a value that
 				// is not made of parts.
-				value := said[max(strings.Index(said, ": "), strings.Index(said, " = "), 0):]
+				value := said[max(strings.Index(said, ": "), strings.Index(said, " = "), strings.Index(said, " deleted, was "), 0):]
 				if n := len(changed); n > 0 && !strings.ContainsAny(value, "[{") {
 					changed = changed[n-1:]
 				}
