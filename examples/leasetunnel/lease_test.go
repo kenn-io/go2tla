@@ -25,8 +25,9 @@ func TestLease(t *testing.T) {
 			"Client": (*gateway).connect,
 			"Admin":  (*gateway).revoke,
 		},
+		Contract: "Admission.tla",
 	}
-	check.Verify(t, "Admission.tla")
+	check.Verify(t)
 	check.Actors["Client"] = connectLater
-	t.Log(check.ExpectViolation(t, "Admission.tla", "OnlyCurrentLease"))
+	t.Log(check.ExpectViolation(t, "OnlyCurrentLease"))
 }

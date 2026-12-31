@@ -28,9 +28,9 @@ func TestAGenericFunctionIsReadForEachCall(t *testing.T) {
 			t.Fatalf("Go gives %d, %v", s.got, s.missed)
 		}
 	}
-	check(ready, "Seven", gotSeven).Verify(t, "")
-	check(empty, "Seven", gotSeven).ExpectViolation(t, "", "Seven")
-	check(empty, "Zero", func(s *service) bool { return !go2tla.Done("a") || (s.got == 0 && s.missed) }).Verify(t, "")
+	check(ready, "Seven", gotSeven).Verify(t)
+	check(empty, "Seven", gotSeven).ExpectViolation(t, "Seven")
+	check(empty, "Zero", func(s *service) bool { return !go2tla.Done("a") || (s.got == 0 && s.missed) }).Verify(t)
 }
 
 func checkSeven(t *testing.T, run func(*service), want int) {
@@ -42,9 +42,9 @@ func checkSeven(t *testing.T, run func(*service), want int) {
 	}
 	sc := scenariotest.One(empty, run, "Seven", gotSeven)
 	if want == 7 {
-		sc.Verify(t, "")
+		sc.Verify(t)
 	} else {
-		sc.ExpectViolation(t, "", "Seven")
+		sc.ExpectViolation(t, "Seven")
 	}
 }
 
@@ -153,8 +153,8 @@ func TestAnAliasedTypeArgumentNamesOneInstance(t *testing.T) {
 		return scenariotest.Contract(t, "Named", "EXTENDS GoData\nNamed == GoDone(\"a\") => \\E o \\in DOMAIN goHeap : o = \""+name+"\"\n", "INVARIANT Named")
 	}
 	check := go2tla.Scenario[*keys]{Setup: freshKeys, Actors: map[string]func(*keys){"a": (*keys).aliased}}
-	check.Verify(t, named("cache[string]@types.go:15#a.1"))
-	check.ExpectViolation(t, named("cache[key]@types.go:15#a.1"), "Named")
+	scenariotest.WithContract(check, named("cache[string]@types.go:15#a.1")).Verify(t)
+	scenariotest.WithContract(check, named("cache[key]@types.go:15#a.1")).ExpectViolation(t, "Named")
 }
 
 // A pointer to a local of a generic type, in a generic constructor and in

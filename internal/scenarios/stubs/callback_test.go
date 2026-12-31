@@ -18,12 +18,12 @@ func TestStubCallback(t *testing.T) {
 		t.Fatalf("Go got %d", b.out)
 	}
 	s := one((*box).regions, map[string]any{"trace.WithRegion": runRegion}, "Nine", nine)
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Stubs["trace.WithRegion"] = func(_ context.Context, name string, fn func()) {
 		if name == "add" {
 			fn = func() {}
 		}
 		fn()
 	}
-	s.ExpectViolation(t, "", "Nine")
+	s.ExpectViolation(t, "Nine")
 }

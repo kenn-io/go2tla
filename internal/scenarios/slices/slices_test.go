@@ -38,7 +38,7 @@ func TestWhatStopsAGoProgramOnASliceStopsTheModel(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			want := scenariotest.GoPanic(t, fresh(), run) + " at slices.go:"
-			scenariotest.PanicWithPrefix(t, scenariotest.Actor(fresh, run), scenariotest.Stored(t, 42), want)
+			scenariotest.PanicWithPrefix(t, scenariotest.WithContract(scenariotest.Actor(fresh, run), scenariotest.Stored(t, 42)), want)
 		})
 	}
 }
@@ -57,12 +57,12 @@ func each(t *testing.T, run func(*box), results ...int) {
 	for _, result := range results {
 		gos = gos || own == result
 		all = append(all, strconv.Itoa(result))
-		scenariotest.Actor(fresh, run).ExpectViolation(t, rule("Never", "Out # "+strconv.Itoa(result)), "Never")
+		scenariotest.WithContract(scenariotest.Actor(fresh, run), rule("Never", "Out # "+strconv.Itoa(result))).ExpectViolation(t, "Never")
 	}
 	if !gos {
 		t.Fatalf("Go stores %d, and the fixture is written for one of %v", own, results)
 	}
-	scenariotest.Actor(fresh, run).Verify(t, rule("Among", "Out \\in {"+strings.Join(all, ", ")+"}"))
+	scenariotest.WithContract(scenariotest.Actor(fresh, run), rule("Among", "Out \\in {"+strings.Join(all, ", ")+"}")).Verify(t)
 }
 
 // Go does not say how much room append leaves when it moves a slice to a
@@ -99,16 +99,16 @@ func TestAStepWithTooManyOutcomesEndsTheCheckUnfinished(t *testing.T) {
 	first := func(name, body string) string {
 		return scenariotest.Contract(t, name, "EXTENDS GoData, Integers\nList == goHeap[goHeap[goRoot][\"list\"].a].e\n"+name+" == GoDone(\"A\") => "+body+"\n", "INVARIANT "+name)
 	}
-	keyed(3).Verify(t, first("OneOfThem", `List[1] \in {1, 2, 3}`))
+	scenariotest.WithContract(keyed(3), first("OneOfThem", `List[1] \in {1, 2, 3}`)).Verify(t)
 	for _, value := range []string{"1", "2", "3"} {
-		keyed(3).ExpectViolation(t, first("Never", "List[1] # "+value), "Never")
+		scenariotest.WithContract(keyed(3), first("Never", "List[1] # "+value)).ExpectViolation(t, "Never")
 	}
 	// The second loop ends at the key 7, on any turn, so its orders end at
 	// different depths: 1,957 lists, each ending in 7. No more than 720 are
 	// still running at any turn, so the ended ones count too.
 	for name, run := range map[string]func(*box){"every key": (*box).collect, "until the key 7": (*box).collectUntil} {
 		t.Run(name, func(t *testing.T) {
-			scenariotest.UnfinishedBecause(t, keyed(7, run), first("OneOfThem", "TRUE"),
+			scenariotest.UnfinishedBecause(t, scenariotest.WithContract(keyed(7, run), first("OneOfThem", "TRUE")),
 				"one step of caller A can be in more than 1,000 different states", "inside the loop at slices.go:")
 		})
 	}
@@ -129,17 +129,18 @@ func TestACopyOfAnElementWithAMutexIsRefused(t *testing.T) {
 	rule := func(n string) string {
 		return scenariotest.Contract(t, "One", "EXTENDS GoData\nOne == GoDone(\"A\") => goHeap[goRoot][\"n\"] = "+n+"\n", "INVARIANT One")
 	}
-	inPlace := go2tla.SourceScenario{File: file, Setup: "fresh", Actors: map[string]string{"A": "inPlace"}}
-	inPlace.Verify(t, rule("8"))
-	inPlace.ExpectViolation(t, rule("7"), "One")
+	inPlace := go2tla.SourceScenario{File: file, Setup: "fresh", Actors: map[string]string{"A": "inPlace"}, Contract: rule("8")}
+	inPlace.Verify(t)
+	inPlace.Contract = rule("7")
+	inPlace.ExpectViolation(t, "One")
 }
 
 // GoObjects lists the objects of a struct type, and an array of a slice is
 // none, also where the struct type is named array.
 func TestGoObjectsListsNoArrays(t *testing.T) {
 	rule := scenariotest.Contract(t, "OneArray", "EXTENDS GoData, FiniteSets\nOneArray == GoDone(\"A\") => Cardinality(GoObjects(\"array\")) = 1\n", "INVARIANT OneArray")
-	scenariotest.Actor(fresh, (*box).arrays).Verify(t, rule)
-	scenariotest.Actor(fresh, (*box).arraysControl).ExpectViolation(t, rule, "OneArray")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).arrays), rule).Verify(t)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).arraysControl), rule).ExpectViolation(t, "OneArray")
 }
 
 // The pool of a place runs out only for an append that would make an
@@ -148,8 +149,8 @@ func TestAnAppendThatMakesNothingTakesNothingFromThePool(t *testing.T) {
 	if got := scenariotest.Run(t, fresh, (*box).sixteenMoves).out; got != 16 {
 		t.Fatalf("Go stores %d, and the fixture is written to store 16", got)
 	}
-	scenariotest.Actor(fresh, (*box).sixteenMoves).Verify(t, scenariotest.Stored(t, 16))
-	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, (*box).seventeenMoves), scenariotest.Stored(t, 17),
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).sixteenMoves), scenariotest.Stored(t, 16)).Verify(t)
+	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).seventeenMoves), scenariotest.Stored(t, 17)),
 		"this place made 16 objects")
 }
 

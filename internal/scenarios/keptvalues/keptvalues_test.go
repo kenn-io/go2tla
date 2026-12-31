@@ -52,6 +52,6 @@ func TestAKeptValueThatMayWriteIsRefused(t *testing.T) {
 // An interface a library keeps ends the check where it holds a type of the
 // package whose methods the library may call later do not only read.
 func TestAKeptInterfaceThatMayHoldAWritingTypeStops(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).serveHeld, "Done", func(b *box) bool { return !go2tla.Done("a") || b.done }), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).serveHeld, "Done", func(b *box) bool { return !go2tla.Done("a") || b.done }),
 		"b.h holds a value of type *countingHTTP. http.TimeoutHandler may run countingHTTP.ServeHTTP, which stores into served at keptvalues.go:")
 }

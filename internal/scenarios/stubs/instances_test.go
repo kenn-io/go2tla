@@ -18,9 +18,9 @@ func TestSpawnedInstances(t *testing.T) {
 	large := func(c chan int) { c <- 65535 }
 	s := reading(map[string]func(*reader){"a": (*reader).maxima}, map[string]any{"sendMax[uint8]": small, "sendMax[uint16]": large})
 	s.Rules = map[string]func(*reader) bool{"Sum": func(r *reader) bool { return !go2tla.Done("a") || r.got == 65790 }}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Stubs["sendMax[uint16]"] = small
-	s.ExpectViolation(t, "", "Sum")
+	s.ExpectViolation(t, "Sum")
 }
 
 func reverseCompare(a, b int) int { return b - a }
@@ -42,9 +42,9 @@ func TestInferredComparison(t *testing.T) {
 	}
 	s.Stubs = nil
 	s.Rules = map[string]func(*reader) bool{"Ascending": func(r *reader) bool { return !go2tla.Done("a") || r.got == 3 }}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules = map[string]func(*reader) bool{"Seven": seven}
-	s.ExpectViolation(t, "", "Seven")
+	s.ExpectViolation(t, "Seven")
 }
 
 func TestInstanceInitializer(t *testing.T) {
@@ -60,9 +60,9 @@ func TestInstanceInitializer(t *testing.T) {
 				t.Fatal(r.got)
 			}
 			s := reading(map[string]func(*reader){"a": run}, map[string]any{"feed.Identity[int]": func(int) int { return seed }})
-			s.Verify(t, "")
+			s.Verify(t)
 			s.Stubs["feed.Identity[int]"] = func(int) int { return seed + 1 }
-			s.ExpectViolation(t, "", "Seven")
+			s.ExpectViolation(t, "Seven")
 		})
 	}
 }
@@ -74,9 +74,9 @@ func TestMethodInstanceInitializer(t *testing.T) {
 		"feed.Identity":      func(int) int { return recursiveSeed },
 		"feed.Identity[int]": func(int) int { return seed },
 	})
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Stubs["feed.Identity[int]"] = func(int) int { return seed + 1 }
-	s.ExpectViolation(t, "", "Seven")
+	s.ExpectViolation(t, "Seven")
 	delete(s.Stubs, "feed.Identity[int]")
 	if _, err := s.Generate("X"); err == nil || !strings.Contains(err.Error(), "countdown") {
 		t.Fatal(err)
@@ -94,9 +94,9 @@ func TestStoredMethodInitializer(t *testing.T) {
 	s := reading(map[string]func(*reader){"a": (*reader).storedMethodSeed}, map[string]any{
 		"seedSource[int].read": func(*seedSource[int], int) int { return seed },
 	})
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Stubs["seedSource[int].read"] = func(*seedSource[int], int) int { return seed + 1 }
-	s.ExpectViolation(t, "", "Seven")
+	s.ExpectViolation(t, "Seven")
 }
 
 func TestInitializerReplacements(t *testing.T) {
@@ -116,9 +116,9 @@ func TestInitializerReplacements(t *testing.T) {
 			}
 			key := row.name + "[int]"
 			s := reading(map[string]func(*reader){"a": row.run}, map[string]any{row.name: func() int { return 0 }, key: row.correct})
-			s.Verify(t, "")
+			s.Verify(t)
 			s.Stubs[key] = row.broken
-			s.ExpectViolation(t, "", "Seven")
+			s.ExpectViolation(t, "Seven")
 		})
 	}
 }

@@ -30,11 +30,11 @@ func TestAValueSetToNoFunctionIsNil(t *testing.T) {
 	}
 	scenariotest.Verify(t, fresh, (*store).guarded, "Five", five)
 	scenariotest.Breaks(t, fresh, (*store).guarded, "Six", six)
-	stopped := scenariotest.Panic(t, scenariotest.One(fresh, (*store).unguarded, "Any", always), "")
+	stopped := scenariotest.Panic(t, scenariotest.One(fresh, (*store).unguarded, "Any", always))
 	if want := "invalid memory address or nil pointer dereference"; !strings.Contains(stopped.Error(), want) {
 		t.Errorf("want %q, got: %v", want, stopped)
 	}
-	stopped = scenariotest.Panic(t, scenariotest.One(fresh, (*store).takeFirst, "Any", always), "")
+	stopped = scenariotest.Panic(t, scenariotest.One(fresh, (*store).takeFirst, "Any", always))
 	if want := "index out of range"; !strings.Contains(stopped.Error(), want) {
 		t.Errorf("want the argument's panic first, %q, got: %v", want, stopped)
 	}
@@ -43,16 +43,16 @@ func TestAValueSetToNoFunctionIsNil(t *testing.T) {
 // The function lock gives back releases the lock, so two callers each
 // count one. Where it forgets to, the second caller waits for good.
 func TestAClosureAFunctionGaveRuns(t *testing.T) {
-	scenariotest.Pair(fresh, (*store).add, "Two", two).Verify(t, "")
-	scenariotest.Pair(fresh, (*store).add, "One", neither).ExpectViolation(t, "", "One")
-	scenariotest.Pair(fresh, (*store).addLeaky, "Two", two).ExpectViolation(t, "", "")
+	scenariotest.Pair(fresh, (*store).add, "Two", two).Verify(t)
+	scenariotest.Pair(fresh, (*store).add, "One", neither).ExpectViolation(t, "One")
+	scenariotest.Pair(fresh, (*store).addLeaky, "Two", two).ExpectViolation(t, "")
 }
 
 // A callback given to a function of the package runs where it calls it,
 // under its lock.
 func TestACallbackRuns(t *testing.T) {
-	scenariotest.Pair(fresh, (*store).addWith, "Two", two).Verify(t, "")
-	scenariotest.Pair(fresh, (*store).addWith, "One", neither).ExpectViolation(t, "", "One")
+	scenariotest.Pair(fresh, (*store).addWith, "Two", two).Verify(t)
+	scenariotest.Pair(fresh, (*store).addWith, "One", neither).ExpectViolation(t, "One")
 }
 
 // A closure changes the variable it captures, as in Go.
@@ -82,7 +82,7 @@ func TestAFieldTheConstructorSetRuns(t *testing.T) {
 func TestAStubStandsInThroughAValue(t *testing.T) {
 	stubbed := scenariotest.One(withClock, (*store).step, "Seven", func(s *store) bool { return !go2tla.Done("a") || s.n == 7 })
 	stubbed.Stubs = map[string]any{"store.bump": func(s *store) { s.n = 7 }}
-	stubbed.Verify(t, "")
+	stubbed.Verify(t)
 	scenariotest.Breaks(t, withClock, (*store).step, "Seven", func(s *store) bool { return !go2tla.Done("a") || s.n == 7 })
 }
 
@@ -93,8 +93,8 @@ func TestMoreShapesOfFuncValues(t *testing.T) {
 	scenariotest.Verify(t, fresh, (*store).nilMethod, "OK", isOK)
 	scenariotest.Verify(t, fresh, (*store).nested, "One", one1)
 	scenariotest.Breaks(t, fresh, (*store).nested, "None", none)
-	scenariotest.Pair(fresh, (*store).addImmediate, "Two", two).Verify(t, "")
-	scenariotest.Pair(fresh, (*store).addImmediate, "One", neither).ExpectViolation(t, "", "One")
+	scenariotest.Pair(fresh, (*store).addImmediate, "Two", two).Verify(t)
+	scenariotest.Pair(fresh, (*store).addImmediate, "One", neither).ExpectViolation(t, "One")
 	scenariotest.Verify(t, fresh, (*store).throughRunner, "One", one1)
 	scenariotest.Breaks(t, fresh, (*store).throughRunner, "None", none)
 	scenariotest.Refused(t, scenariotest.One(fresh, (*store).interfaceMethod, "Any", always),
@@ -104,9 +104,9 @@ func TestMoreShapesOfFuncValues(t *testing.T) {
 // A nil function value stops the program, as in Go, and a closure that
 // calls itself ends the check where it does.
 func TestWhatAFuncValueStopsOrRefuses(t *testing.T) {
-	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*store).callNil, "Any", always), "",
+	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*store).callNil, "Any", always),
 		"panic: runtime error: invalid memory address or nil pointer dereference")
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*store).recurse, "Any", always), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*store).recurse, "Any", always),
 		"is already running, and a scenario check does not read a function that reaches itself")
 }
 
@@ -123,8 +123,8 @@ func TestAChainOfFuncFieldsReadsInTime(t *testing.T) {
 	if took := time.Since(start); took > 10*time.Second {
 		t.Errorf("reading the chain took %s", took)
 	}
-	run("One", func(c *chain) bool { return !go2tla.Done("a") || c.n == 1 }).Verify(t, "")
-	run("Zero", func(c *chain) bool { return !go2tla.Done("a") || c.n == 0 }).ExpectViolation(t, "", "Zero")
+	run("One", func(c *chain) bool { return !go2tla.Done("a") || c.n == 1 }).Verify(t)
+	run("Zero", func(c *chain) bool { return !go2tla.Done("a") || c.n == 0 }).ExpectViolation(t, "Zero")
 }
 
 // A func value the check cannot follow to where it was set is refused,
@@ -144,16 +144,16 @@ func TestFuncValuesFollowedToWhereTheyWereSet(t *testing.T) {
 			scenariotest.Breaks(t, fresh, run, "None", none)
 		})
 	}
-	scenariotest.Pair(fresh, (*store).addAcquired, "Two", two).Verify(t, "")
-	scenariotest.Pair(fresh, (*store).addAcquired, "One", neither).ExpectViolation(t, "", "One")
+	scenariotest.Pair(fresh, (*store).addAcquired, "Two", two).Verify(t)
+	scenariotest.Pair(fresh, (*store).addAcquired, "One", neither).ExpectViolation(t, "One")
 }
 
 // Both results of one function reach a helper, and a wrapper that returns
 // what another call gives passes its release on.
 func TestEveryResultOfAFactoryIsFollowed(t *testing.T) {
 	for _, run := range []func(*store){(*store).pair, (*store).declaredPair, (*store).addForwarded} {
-		scenariotest.Pair(fresh, run, "Two", two).Verify(t, "")
-		scenariotest.Pair(fresh, run, "One", neither).ExpectViolation(t, "", "One")
+		scenariotest.Pair(fresh, run, "Two", two).Verify(t)
+		scenariotest.Pair(fresh, run, "One", neither).ExpectViolation(t, "One")
 	}
 }
 
@@ -162,9 +162,9 @@ func TestEveryResultOfAFactoryIsFollowed(t *testing.T) {
 // callers each count one; leakyGuard's forgets, so the second waits for
 // good.
 func TestAReleaseAnInterfaceGivesRuns(t *testing.T) {
-	scenariotest.Pair(fresh, (*store).addGuarded, "Two", two).Verify(t, "")
-	scenariotest.Pair(fresh, (*store).addGuarded, "One", neither).ExpectViolation(t, "", "One")
-	scenariotest.Pair(fresh, (*store).addLeaky2, "Two", two).ExpectViolation(t, "", "")
+	scenariotest.Pair(fresh, (*store).addGuarded, "Two", two).Verify(t)
+	scenariotest.Pair(fresh, (*store).addGuarded, "One", neither).ExpectViolation(t, "One")
+	scenariotest.Pair(fresh, (*store).addLeaky2, "Two", two).ExpectViolation(t, "")
 }
 
 // A stub for a method stands in where the method is called directly, and
@@ -181,8 +181,8 @@ func TestAStubOfAMethodAndAnInterfaceCall(t *testing.T) {
 		}}
 		return s
 	}
-	stubbed((*store).addGuarded, "Two", two).Verify(t, "")
-	scenariotest.PanicWithPrefix(t, stubbed((*store).addDirect, "Any", func(s *store) bool { return true }), "",
+	stubbed((*store).addGuarded, "Two", two).Verify(t)
+	scenariotest.PanicWithPrefix(t, stubbed((*store).addDirect, "Any", func(s *store) bool { return true }),
 		"panic: assignment to entry in nil map")
 }
 

@@ -30,18 +30,18 @@ func TestAQueryGivenValuesInAnAnyReads(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := scenariotest.One(fresh, run, "Ends", ends)
 			if name == "enqueue" {
-				s.Verify(t, "")
+				s.Verify(t)
 				s.FollowLibrarySource = true
 				// The same query takes a sampled new ID and identifiers
 				// derived from Nil. Bind Nil to retain the query control.
-				if err := s.Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "cannot combine") {
+				if err := s.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "cannot combine") {
 					t.Fatalf("want mixed query refusal, got %v", err)
 				}
 				s.Stubs = map[string]any{"uuid.Nil": func() uuid.UUID { return uuid.UUID{} }}
 			}
-			s.Verify(t, "")
+			s.Verify(t)
 			s.Rules = map[string]func(*store) bool{"Succeeds": succeeds}
-			s.ExpectViolation(t, "", "Succeeds")
+			s.ExpectViolation(t, "Succeeds")
 		})
 	}
 }
@@ -69,6 +69,6 @@ func TestAQueryGivenATypeThatWritesStops(t *testing.T) {
 		{(*store).writeCounted, "parts[1] holds a value of type counted. sql.DB.ExecContext may run counted.String, which stores into printed at queryargs.go:"},
 		{(*store).enqueueError, "s.heldValue() holds a value of type *soldOutError. sql.DB.ExecContext may run soldOutError.Error, which calls Error on an interface, which may hold anything at queryargs.go:"},
 	} {
-		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, test.run, "Ends", ends), "", test.want)
+		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, test.run, "Ends", ends), test.want)
 	}
 }

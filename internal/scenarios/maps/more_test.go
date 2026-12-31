@@ -21,10 +21,10 @@ func TestTheModelOfAMapStoresWhatGoStoresInMoreForms(t *testing.T) {
 // assignments is not specified". The model does not pick one. The check
 // ends without a verdict and says why.
 func TestTwoEntriesOfALiteralWithOneKeyEndTheCheckUnfinished(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, (*box).twoEntriesOneKey), scenariotest.Stored(t, 20),
+	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).twoEntriesOneKey), scenariotest.Stored(t, 20)),
 		"two entries of this map literal have one key", "more.go:63:7")
 	// Control: with two keys the literal is read.
-	scenariotest.Actor(fresh, (*box).twoEntriesTwoKeys).Verify(t, scenariotest.Stored(t, 42))
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).twoEntriesTwoKeys), scenariotest.Stored(t, 42)).Verify(t)
 }
 
 func freshShelf() *shelf {
@@ -57,8 +57,8 @@ func TestAMapBesideACallIsReadAsGoReadsIt(t *testing.T) {
 			rule := func(name, op string) string {
 				return scenariotest.Contract(t, name, "EXTENDS GoData, Integers\n"+name+" == GoDone(\"A\") => goHeap[goRoot][\"out\"] "+op+" "+strconv.Itoa(s.out)+"\n", "INVARIANT "+name)
 			}
-			check.Verify(t, rule("AsGo", "="))
-			check.ExpectViolation(t, rule("NotGo", "#"), "NotGo")
+			scenariotest.WithContract(check, rule("AsGo", "=")).Verify(t)
+			scenariotest.WithContract(check, rule("NotGo", "#")).ExpectViolation(t, "NotGo")
 		})
 	}
 }
@@ -76,8 +76,8 @@ func TestAMapThatIsFilledAndEmptiedComesBackToItsState(t *testing.T) {
 			Actors: map[string]func(*ledger){"A": run, "B": run},
 		}
 	}
-	check((*ledger).churn).Verify(t, contract, go2tla.MaxStates(1000))
+	scenariotest.WithContract(check((*ledger).churn), contract).Verify(t, go2tla.MaxStates(1000))
 	// Control: a caller that counts its turns never comes back, and the
 	// same limit stops the search.
-	scenariotest.Unfinished(t, check((*ledger).churnAndCount), contract, go2tla.MaxStates(1000))
+	scenariotest.Unfinished(t, scenariotest.WithContract(check((*ledger).churnAndCount), contract), go2tla.MaxStates(1000))
 }

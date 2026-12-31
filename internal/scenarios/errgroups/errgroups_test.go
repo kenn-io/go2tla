@@ -69,6 +69,6 @@ func TestWhatAGroupRefusesOrStops(t *testing.T) {
 		{(*batch).tried, "a scenario check does not read errgroup.Group.TryGo yet"},
 		{(*batch).withContext, "errgroup.WithContext"},
 	})
-	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*batch).relimited, "Any", anyBatch), "",
+	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*batch).relimited, "Any", anyBatch),
 		"errgroup: modify limit while goroutines in the group are still active")
 }

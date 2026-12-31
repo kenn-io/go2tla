@@ -25,8 +25,8 @@ func TestALoadAndAStoreThroughFuncsAreTwoSteps(t *testing.T) {
 	both := func(b *box) bool {
 		return !go2tla.Done("a") || !go2tla.Done("b") || b.a == 2 || b.b == 2
 	}
-	two((*box).bumpA, (*box).bumpB, "Both", both).ExpectViolation(t, "", "Both")
-	two((*box).bumpLockedA, (*box).bumpLockedB, "Both", both).Verify(t, "")
+	two((*box).bumpA, (*box).bumpB, "Both", both).ExpectViolation(t, "Both")
+	two((*box).bumpLockedA, (*box).bumpLockedB, "Both", both).Verify(t)
 }
 
 // The model holds what Go holds after a Store and a Load through funcs.
@@ -63,7 +63,7 @@ func TestAnAtomicPointersMethodsPassedAsFuncsRun(t *testing.T) {
 // A method value on a nil pointer to an atomic stops the program where it
 // is called, and one on a pointer that is set runs.
 func TestAnAtomicsMethodValueOnANilPointerStopsTheProgram(t *testing.T) {
-	scenariotest.PanicContaining(t, scenariotest.One(fresh, (*box).storeNil, "Any", func(b *box) bool { return true }), "",
+	scenariotest.PanicContaining(t, scenariotest.One(fresh, (*box).storeNil, "Any", func(b *box) bool { return true }),
 		"panic: runtime error: invalid memory address or nil pointer dereference")
 	scenariotest.Verify(t, fresh, (*box).storeThrough, "Seen", func(b *box) bool { return !go2tla.Done("a") || b.seen })
 }
@@ -73,7 +73,7 @@ func TestAnAtomicsMethodValueOnANilPointerStopsTheProgram(t *testing.T) {
 func TestAParenthesizedDirectCallKeepsTheFieldInItsRecord(t *testing.T) {
 	check := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"a": (*box).bumpDirect}}
 	contract := scenariotest.Contract(t, "Direct", "EXTENDS GoData, Integers\nBumped == GoDone(\"a\") => goHeap[goRoot][\"direct\"] = 1\n", "INVARIANT Bumped")
-	check.Verify(t, contract)
+	scenariotest.WithContract(check, contract).Verify(t)
 }
 
 // A method value of a mutex, one of an atomic an embedded field promotes,

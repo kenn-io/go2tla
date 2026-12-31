@@ -61,18 +61,18 @@ func TestGo2tlaBuildCache(t *testing.T) {
 		Rules: map[string]func(*loading) bool{"GetsWhatItAsked": getsWhatItAsked, "SlotIsItsOwn": slotIsItsOwn},
 		Stubs: loadStubs,
 	}
-	check.Verify(t, "")
+	check.Verify(t)
 
 	// Reached: Ann and Bob use one build, and one of them has it checked
 	// again while the other holds a view of it.
 	check.Rules = map[string]func(*loading) bool{
 		"NoBuildIsShared": func(l *loading) bool { return l.ann == nil || l.bob == nil || l.ann.build != l.bob.build },
 	}
-	t.Log(check.ExpectViolation(t, "", "NoBuildIsShared"))
+	t.Log(check.ExpectViolation(t, "NoBuildIsShared"))
 	check.Rules = map[string]func(*loading) bool{
 		"NoBuildIsCheckedForBoth": func(l *loading) bool { return l.ann == nil || l.ann.peers["q"] == nil },
 	}
-	t.Log(check.ExpectViolation(t, "", "NoBuildIsCheckedForBoth"))
+	t.Log(check.ExpectViolation(t, "NoBuildIsCheckedForBoth"))
 }
 
 // Two callers ask for the bodies of one library, so the second finds the
@@ -87,13 +87,13 @@ func TestGo2tlaBuildCacheOneLibrary(t *testing.T) {
 		Rules: map[string]func(*loading) bool{"GetsWhatItAsked": getsWhatItAsked},
 		Stubs: loadStubs,
 	}
-	check.Verify(t, "")
+	check.Verify(t)
 
 	// Reached: one check gives both their view.
 	check.Rules = map[string]func(*loading) bool{
 		"NoViewIsShared": func(l *loading) bool { return l.ann == nil || l.ann != l.bob },
 	}
-	t.Log(check.ExpectViolation(t, "", "NoViewIsShared"))
+	t.Log(check.ExpectViolation(t, "NoViewIsShared"))
 
 	// Control.
 	check.Actors = map[string]func(*loading){
@@ -101,7 +101,7 @@ func TestGo2tlaBuildCacheOneLibrary(t *testing.T) {
 		"Bob": func(l *loading) { l.loadUnfinished("x/a.go", "x", "p") },
 	}
 	check.Rules = map[string]func(*loading) bool{"GetsWhatItAsked": getsWhatItAsked}
-	t.Log(check.ExpectViolation(t, "", "GetsWhatItAsked"))
+	t.Log(check.ExpectViolation(t, "GetsWhatItAsked"))
 }
 
 // The control of SlotIsItsOwn.
@@ -115,7 +115,7 @@ func TestGo2tlaBuildCacheControl(t *testing.T) {
 		Rules: map[string]func(*loading) bool{"SlotIsItsOwn": slotIsItsOwn},
 		Stubs: loadStubs,
 	}
-	t.Log(check.ExpectViolation(t, "", "SlotIsItsOwn"))
+	t.Log(check.ExpectViolation(t, "SlotIsItsOwn"))
 }
 
 // loadRelocked is parseIn over an in that gives up the cache's lock between

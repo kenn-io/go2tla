@@ -94,7 +94,7 @@ func TestCheckSendsTracesAndMetrics(t *testing.T) {
 			Setup:  fresh,
 			Actors: map[string]func(*counter){"A": (*counter).add, "B": (*counter).add},
 			Rules:  map[string]func(*counter) bool{"Added": added},
-		}.Verify(t, "")
+		}.Verify(t)
 	})
 	// Control: the same check of code that loses an update fails its rule,
 	// and its trace says so.
@@ -103,7 +103,7 @@ func TestCheckSendsTracesAndMetrics(t *testing.T) {
 			Setup:  fresh,
 			Actors: map[string]func(*counter){"A": (*counter).addRelocked, "B": (*counter).addRelocked},
 			Rules:  map[string]func(*counter) bool{"Added": added},
-		}.ExpectViolation(t, "", "Added")
+		}.ExpectViolation(t, "Added")
 	})
 
 	// The subtests flushed as they ended, so what they sent is here now.

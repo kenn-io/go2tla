@@ -26,11 +26,11 @@ func highest(n int) int { return n - 1 }
 // an interface no type of the package implements. The check reads it as
 // it reads the package's code.
 func TestAStubStandsInForACall(t *testing.T) {
-	one((*box).roll, map[string]any{"rand.Intn": highest}, "Nine", nine).Verify(t, "")
-	one((*box).roll, map[string]any{"rand.Intn": func(n int) int { return 0 }}, "Nine", nine).ExpectViolation(t, "", "Nine")
+	one((*box).roll, map[string]any{"rand.Intn": highest}, "Nine", nine).Verify(t)
+	one((*box).roll, map[string]any{"rand.Intn": func(n int) int { return 0 }}, "Nine", nine).ExpectViolation(t, "Nine")
 	clock := map[string]any{"Clock.Now": func(c Clock) int { return 5 }}
-	one((*box).tick, clock, "Five", five).Verify(t, "")
-	one((*box).tick, map[string]any{"Clock.Now": func(c Clock) int { return 6 }}, "Five", five).ExpectViolation(t, "", "Five")
+	one((*box).tick, clock, "Five", five).Verify(t)
+	one((*box).tick, map[string]any{"Clock.Now": func(c Clock) int { return 6 }}, "Five", five).ExpectViolation(t, "Five")
 }
 
 // With no stub, a call of another package follows the outside call policy:
@@ -38,8 +38,8 @@ func TestAStubStandsInForACall(t *testing.T) {
 // fail. A method of an interface that holds nothing stops the program, as
 // in Go.
 func TestACallWithNoStubFollowsThePolicy(t *testing.T) {
-	one((*box).roll, nil, "Nine", nine).ExpectViolation(t, "", "Nine")
-	scenariotest.PanicWithPrefix(t, one((*box).tick, nil, "Five", five), "",
+	one((*box).roll, nil, "Nine", nine).ExpectViolation(t, "Nine")
+	scenariotest.PanicWithPrefix(t, one((*box).tick, nil, "Five", five),
 		"panic: runtime error: invalid memory address or nil pointer dereference")
 }
 
@@ -66,10 +66,10 @@ func TestTheStandardLibraryCallsTheCheckReads(t *testing.T) {
 	if !b.ok || b.text != "leader a/3 true 4%42" {
 		t.Fatalf("Go gives %v and %q, and the fixtures are written for true and leader a/3 true 4%%42", b.ok, b.text)
 	}
-	one((*box).failures, nil, "Okay", okay).Verify(t, "")
-	one((*box).failures, nil, "NotOk", notOk).ExpectViolation(t, "", "NotOk")
-	one((*box).texts, nil, "Built", built).Verify(t, "")
-	one((*box).texts, nil, "Other", other).ExpectViolation(t, "", "Other")
+	one((*box).failures, nil, "Okay", okay).Verify(t)
+	one((*box).failures, nil, "NotOk", notOk).ExpectViolation(t, "NotOk")
+	one((*box).texts, nil, "Built", built).Verify(t)
+	one((*box).texts, nil, "Other", other).ExpectViolation(t, "Other")
 	scenariotest.Refused(t, one((*box).hex, nil, "Any", func(b *box) bool { return true }),
 		"%x on a value of type string is not read")
 }
@@ -88,11 +88,11 @@ func TestAStubStandsInForATypeOfAnotherPackage(t *testing.T) {
 	scenario := func(setup func() *box, stubs map[string]any, name string, rule func(*box) bool) go2tla.Scenario[*box] {
 		return go2tla.Scenario[*box]{Setup: setup, Actors: map[string]func(*box){"a": (*box).named}, Rules: map[string]func(*box) bool{name: rule}, Stubs: stubs}
 	}
-	scenario(monthly, month, "March", calledMarch).Verify(t, "")
-	scenario(labelled, month, "X", calledX).Verify(t, "")
-	scenario(labelled, month, "March", calledMarch).ExpectViolation(t, "", "March")
+	scenario(monthly, month, "March", calledMarch).Verify(t)
+	scenario(labelled, month, "X", calledX).Verify(t)
+	scenario(labelled, month, "March", calledMarch).ExpectViolation(t, "March")
 	// With no stub, the check does not know the text of a month.
-	scenariotest.UnfinishedBecause(t, scenario(monthly, nil, "March", calledMarch), "", "reads Namer.String at stubs.go")
+	scenariotest.UnfinishedBecause(t, scenario(monthly, nil, "March", calledMarch), "reads Namer.String at stubs.go")
 }
 
 // asGo stands in for describe and gives what Go gives; bare drops the
@@ -111,9 +111,9 @@ func TestAStubStandsInForAFunctionOfThePackage(t *testing.T) {
 	if b.text != "campaign jobs: taken" {
 		t.Fatalf("Go gives %q, and the fixture is written for campaign jobs: taken", b.text)
 	}
-	one((*box).wrapped, nil, "Described", described).ExpectViolation(t, "", "Described")
-	one((*box).wrapped, map[string]any{"describe": asGo}, "Described", described).Verify(t, "")
-	one((*box).wrapped, map[string]any{"describe": bare}, "Described", described).ExpectViolation(t, "", "Described")
+	one((*box).wrapped, nil, "Described", described).ExpectViolation(t, "Described")
+	one((*box).wrapped, map[string]any{"describe": asGo}, "Described", described).Verify(t)
+	one((*box).wrapped, map[string]any{"describe": bare}, "Described", described).ExpectViolation(t, "Described")
 }
 
 // fakeRand has a method that could stand in for rand.Intn, but a stub is
@@ -146,7 +146,7 @@ func TestWhatAStubCannotStandInForIsRefused(t *testing.T) {
 // the stub runs, as Go stops before the method does.
 func TestAStubGetsTheReceiverGoPasses(t *testing.T) {
 	scenariotest.GoPanic(t, fresh(), (*box).nilRead)
-	scenariotest.Panic(t, one((*box).nilRead, map[string]any{"gauge.read": readOne}, "Any", func(b *box) bool { return true }), "")
+	scenariotest.Panic(t, one((*box).nilRead, map[string]any{"gauge.read": readOne}, "Any", func(b *box) bool { return true }))
 }
 
 func isX3(b *box) bool { return !go2tla.Done("a") || b.text == "x-3" }
@@ -159,8 +159,8 @@ func TestSprintfReadsANamedTypeWithNoMethods(t *testing.T) {
 	if b.text != "x-3" {
 		t.Fatalf("Go gives %q, and the fixture is written for x-3", b.text)
 	}
-	one((*box).ids, nil, "X3", isX3).Verify(t, "")
-	one((*box).ids, nil, "X4", isX4).ExpectViolation(t, "", "X4")
+	one((*box).ids, nil, "X3", isX3).Verify(t)
+	one((*box).ids, nil, "X4", isX4).ExpectViolation(t, "X4")
 }
 
 // A type whose only method is one fmt does not call prints as what it is.
@@ -170,6 +170,6 @@ func TestATypeWithAMethodFmtDoesNotCallPrints(t *testing.T) {
 	if b.text != "1" {
 		t.Fatalf("Go gives %q", b.text)
 	}
-	one((*box).counters, nil, "One", func(b *box) bool { return !go2tla.Done("a") || b.text == "1" }).Verify(t, "")
-	one((*box).counters, nil, "Two", func(b *box) bool { return !go2tla.Done("a") || b.text == "2" }).ExpectViolation(t, "", "Two")
+	one((*box).counters, nil, "One", func(b *box) bool { return !go2tla.Done("a") || b.text == "1" }).Verify(t)
+	one((*box).counters, nil, "Two", func(b *box) bool { return !go2tla.Done("a") || b.text == "2" }).ExpectViolation(t, "Two")
 }

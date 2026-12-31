@@ -17,12 +17,12 @@ import (
 func TestAContractThatDefinesAGeneratedNameIsRefused(t *testing.T) {
 	const rule = "Stored == GoDone(\"A\") => goHeap[goRoot][\"out\"] = 1\n"
 	plain := scenariotest.Contract(t, "Plain", "EXTENDS GoData\n"+rule, "INVARIANT Stored")
-	scenariotest.Actor(fresh, (*box).ifElse).ExpectViolation(t, plain, "Stored")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).ifElse), plain).ExpectViolation(t, "Stored")
 	for name, definition := range map[string]string{"GoDone": "GoDone(a) == FALSE\n", "goStop": "goStop == \"mine\"\n"} {
 		contract := scenariotest.Contract(t, "Replaced", "EXTENDS GoData\n"+definition+rule, "INVARIANT Stored")
-		err := scenariotest.Actor(fresh, (*box).ifElse).Check(t.Context(), contract)
+		err := scenariotest.WithContract(scenariotest.Actor(fresh, (*box).ifElse), contract).Check(t.Context())
 		if errors.Is(err, go2tla.ErrNoChecker) {
-			scenariotest.Actor(fresh, (*box).ifElse).Verify(t, contract)
+			scenariotest.WithContract(scenariotest.Actor(fresh, (*box).ifElse), contract).Verify(t)
 		}
 		if err == nil || !strings.Contains(err.Error(), "Operator "+name+" already defined or declared") {
 			t.Errorf("want the contract's %s refused, got %v", name, err)
@@ -35,11 +35,11 @@ func TestAContractThatDefinesAGeneratedNameIsRefused(t *testing.T) {
 // always returns.
 func TestARuleThatSomethingEventuallyHappensCannotPass(t *testing.T) {
 	ends := scenariotest.Contract(t, "Ends", "EXTENDS GoData\nEnds == <>GoDone(\"A\")\n", "PROPERTY Ends")
-	if failure := scenariotest.Actor(fresh, (*box).ifElse).ExpectViolation(t, ends, "Ends"); failure.Status != "liveness" {
+	if failure := scenariotest.WithContract(scenariotest.Actor(fresh, (*box).ifElse), ends).ExpectViolation(t, "Ends"); failure.Status != "liveness" {
 		t.Errorf("want the rule broken as liveness, got %v", failure)
 	}
 	// Control: the caller does return, so a rule that says it never has
 	// fails too.
 	never := scenariotest.Contract(t, "Never", "EXTENDS GoData\nNever == ~GoDone(\"A\")\n", "INVARIANT Never")
-	scenariotest.Actor(fresh, (*box).ifElse).ExpectViolation(t, never, "Never")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).ifElse), never).ExpectViolation(t, "Never")
 }

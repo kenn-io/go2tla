@@ -16,7 +16,7 @@ func TestInterfaceStubInstances(t *testing.T) {
 		t.Fatalf("missing instance: %v", err)
 	}
 	stubs["source[string].Read"] = func(source[string]) string { return "seven" }
-	reading(actors, stubs).Verify(t, "")
+	reading(actors, stubs).Verify(t)
 	stubs["source[string].Read"] = func(source[string]) string { return "eight" }
-	reading(actors, stubs).ExpectViolation(t, "", "Seven")
+	reading(actors, stubs).ExpectViolation(t, "Seven")
 }

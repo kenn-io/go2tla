@@ -58,11 +58,11 @@ func TestAnotherPackagesUnreadErrorIsItself(t *testing.T) {
 	}
 	scenariotest.Verify(t, fresh, (*box).made, "OK", isOK)
 	scenariotest.Breaks(t, fresh, (*box).made, "NotOK", notOK)
-	stopped := scenariotest.Unfinished(t, scenariotest.One(fresh, (*box).madeEqual, "Any", func(b *box) bool { return true }), "")
+	stopped := scenariotest.Unfinished(t, scenariotest.One(fresh, (*box).madeEqual, "Any", func(b *box) bool { return true }))
 	if !strings.Contains(stopped.Reason, "compares an error a call outside the package returned") {
 		t.Errorf("want the == named, got: %s", stopped.Reason)
 	}
-	stopped = scenariotest.Unfinished(t, scenariotest.One(fresh, (*box).madeAssert, "Any", func(b *box) bool { return true }), "")
+	stopped = scenariotest.Unfinished(t, scenariotest.One(fresh, (*box).madeAssert, "Any", func(b *box) bool { return true }))
 	if !strings.Contains(stopped.Reason, "type assertion") {
 		t.Errorf("want the assertion named, got: %s", stopped.Reason)
 	}

@@ -30,7 +30,7 @@ func TestANegativeShiftCountStopsTheProgram(t *testing.T) {
 	if message != "runtime error: negative shift amount" {
 		t.Fatalf("Go stops with %q", message)
 	}
-	scenariotest.Panic(t, scenariotest.Actor(fresh, (*box).shiftNegative), scenariotest.Stored(t, 42),
+	scenariotest.Panic(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).shiftNegative), scenariotest.Stored(t, 42)),
 		"panic: runtime error: negative shift amount")
 }
 
@@ -40,6 +40,6 @@ func TestABitShiftedOutOfItsTypeEndsTheCheckUnfinished(t *testing.T) {
 	if got := scenariotest.Run(t, fresh, (*box).shiftOut).out; got != 2 {
 		t.Fatalf("Go stores %d, want 2", got)
 	}
-	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, (*box).shiftOut), scenariotest.Stored(t, 2),
+	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).shiftOut), scenariotest.Stored(t, 2)),
 		"bits.go:91", "a byte left the range")
 }

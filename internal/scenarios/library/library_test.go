@@ -81,7 +81,7 @@ func TestALogCallsArgumentsRun(t *testing.T) {
 // A log call on a nil logger stops the program, as in Go.
 func TestANilLoggerStops(t *testing.T) {
 	scenariotest.GoPanic(t, fresh(), (*box).nilLogger)
-	scenariotest.PanicContaining(t, scenariotest.One(fresh, (*box).nilLogger, "Any", func(b *box) bool { return true }), "",
+	scenariotest.PanicContaining(t, scenariotest.One(fresh, (*box).nilLogger, "Any", func(b *box) bool { return true }),
 		"nil pointer dereference")
 }
 
@@ -90,7 +90,7 @@ func TestANilLoggerStops(t *testing.T) {
 func TestAContextStubStandsIn(t *testing.T) {
 	stubbed := scenariotest.One(fresh, (*box).cancelled, "OK", isOK)
 	stubbed.Stubs = map[string]any{"context.Context.Err": func(ctx context.Context) error { return context.Canceled }}
-	stubbed.Verify(t, "")
+	stubbed.Verify(t)
 	scenariotest.Breaks(t, fresh, (*box).cancelled, "OK", isOK)
 }
 
@@ -110,20 +110,20 @@ func TestTimesCompareAsGoDoes(t *testing.T) {
 // The text of an error made from one whose Error the model does not run
 // ends the check, where it would be a guess.
 func TestAnUnknownTextEndsTheCheck(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).unknownText, "Any", func(b *box) bool { return true }), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).unknownText, "Any", func(b *box) bool { return true }),
 		"the text of this error comes from an error whose Error the check does not run")
 }
 
 // A nil parent context stops the program, as in Go.
 func TestANilParentContextStops(t *testing.T) {
-	scenariotest.PanicContaining(t, scenariotest.One(fresh, (*box).nilParent, "Any", func(b *box) bool { return true }), "",
+	scenariotest.PanicContaining(t, scenariotest.One(fresh, (*box).nilParent, "Any", func(b *box) bool { return true }),
 		"cannot create context from nil parent")
 }
 
 // A cancel func no code of the package sets is nil, and calling it stops
 // the program, as in Go.
 func TestANilCancelFuncStops(t *testing.T) {
-	scenariotest.PanicContaining(t, scenariotest.One(fresh, (*box).cancelOther, "Any", func(b *box) bool { return true }), "",
+	scenariotest.PanicContaining(t, scenariotest.One(fresh, (*box).cancelOther, "Any", func(b *box) bool { return true }),
 		"invalid memory address or nil pointer dereference")
 }
 
@@ -145,7 +145,7 @@ func TestAnErrorsOwnUnwrapEndsTheCheck(t *testing.T) {
 		if !b.ok {
 			t.Fatalf("%s: Go gives false, and the fixture is written for true", name)
 		}
-		stopped := scenariotest.Unfinished(t, scenariotest.One(fresh, run, "Any", func(b *box) bool { return true }), "")
+		stopped := scenariotest.Unfinished(t, scenariotest.One(fresh, run, "Any", func(b *box) bool { return true }))
 		if want := "method of its own, which the check does not run"; !strings.Contains(stopped.Reason, want) {
 			t.Errorf("%s: want %q, got: %s", name, want, stopped.Reason)
 		}

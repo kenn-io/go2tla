@@ -22,8 +22,8 @@ func TestASendMeetsAReceive(t *testing.T) {
 	for name, setup := range map[string]func() *pipe{"unbuffered": unbuffered, "buffered": buffered} {
 		t.Run(name, func(t *testing.T) {
 			a := actors{"a": (*pipe).sendSeven, "b": (*pipe).receive}
-			check(setup, a, rules{"Seven": gotSeven}).Verify(t, "")
-			check(setup, a, rules{"Eight": gotEight}).ExpectViolation(t, "", "Eight")
+			check(setup, a, rules{"Seven": gotSeven}).Verify(t)
+			check(setup, a, rules{"Eight": gotEight}).ExpectViolation(t, "Eight")
 		})
 	}
 }
@@ -37,14 +37,14 @@ func TestARangeReceivesUntilClose(t *testing.T) {
 	for name, setup := range map[string]func() *pipe{"unbuffered": unbuffered, "buffered": buffered} {
 		t.Run(name, func(t *testing.T) {
 			a := actors{"a": (*pipe).produce, "b": (*pipe).consume}
-			check(setup, a, rules{"Six": sumSix}).Verify(t, "")
-			check(setup, a, rules{"Five": sumFive}).ExpectViolation(t, "", "Five")
+			check(setup, a, rules{"Six": sumSix}).Verify(t)
+			check(setup, a, rules{"Five": sumFive}).ExpectViolation(t, "Five")
 		})
 	}
 	t.Run("filled in Setup", func(t *testing.T) {
 		a := actors{"b": (*pipe).consume}
-		check(filled, a, rules{"Six": sumSix}).Verify(t, "")
-		check(filled, a, rules{"Five": sumFive}).ExpectViolation(t, "", "Five")
+		check(filled, a, rules{"Six": sumSix}).Verify(t)
+		check(filled, a, rules{"Five": sumFive}).ExpectViolation(t, "Five")
 	})
 }
 
@@ -54,8 +54,8 @@ func stillOpen(p *pipe) bool     { return !go2tla.Done("b") || p.ok }
 // A receive from a closed, empty channel gives the zero value and false.
 func TestAClosedChannelGivesZero(t *testing.T) {
 	a := actors{"b": (*pipe).drained}
-	check(filled, a, rules{"Zero": zeroAndClosed}).Verify(t, "")
-	check(filled, a, rules{"Open": stillOpen}).ExpectViolation(t, "", "Open")
+	check(filled, a, rules{"Zero": zeroAndClosed}).Verify(t)
+	check(filled, a, rules{"Open": stillOpen}).ExpectViolation(t, "Open")
 }
 
 func sawIt(p *pipe) bool { return !go2tla.Done("b") || p.seen }
@@ -63,8 +63,8 @@ func sawIt(p *pipe) bool { return !go2tla.Done("b") || p.seen }
 // What a sender wrote before an unbuffered send is there for the receiver.
 // What it writes after may not be.
 func TestAnUnbufferedSendHandsOver(t *testing.T) {
-	check(unbuffered, actors{"a": (*pipe).handOff, "b": (*pipe).look}, rules{"Saw": sawIt}).Verify(t, "")
-	check(unbuffered, actors{"a": (*pipe).handOffLate, "b": (*pipe).look}, rules{"Saw": sawIt}).ExpectViolation(t, "", "Saw")
+	check(unbuffered, actors{"a": (*pipe).handOff, "b": (*pipe).look}, rules{"Saw": sawIt}).Verify(t)
+	check(unbuffered, actors{"a": (*pipe).handOffLate, "b": (*pipe).look}, rules{"Saw": sawIt}).ExpectViolation(t, "Saw")
 }
 
 func sentOne(p *pipe) bool { return !go2tla.Done("a") || p.ok }
@@ -73,9 +73,9 @@ func gaveUp(p *pipe) bool  { return !go2tla.Done("a") || !p.ok }
 // A select with a default does not wait: a send with no room and no
 // receiver takes the default.
 func TestASelectWithADefaultDoesNotWait(t *testing.T) {
-	check(unbuffered, actors{"a": (*pipe).trySend}, rules{"GaveUp": gaveUp}).Verify(t, "")
-	check(unbuffered, actors{"a": (*pipe).trySend}, rules{"Sent": sentOne}).ExpectViolation(t, "", "Sent")
-	check(buffered, actors{"a": (*pipe).trySend}, rules{"Sent": sentOne}).Verify(t, "")
+	check(unbuffered, actors{"a": (*pipe).trySend}, rules{"GaveUp": gaveUp}).Verify(t)
+	check(unbuffered, actors{"a": (*pipe).trySend}, rules{"Sent": sentOne}).ExpectViolation(t, "Sent")
+	check(buffered, actors{"a": (*pipe).trySend}, rules{"Sent": sentOne}).Verify(t)
 }
 
 func pickedSeven(p *pipe) bool { return !go2tla.Done("b") || p.picked == 7 }
@@ -85,22 +85,22 @@ func pickedOne(p *pipe) bool   { return !go2tla.Done("b") || p.picked == 7 || p.
 // A select takes whichever case can go ahead, and each can.
 func TestASelectTakesEitherCase(t *testing.T) {
 	a := actors{"a": (*pipe).sendSeven, "b": (*pipe).either, "c": (*pipe).finish}
-	check(both, a, rules{"One": pickedOne}).Verify(t, "")
-	check(both, a, rules{"Seven": pickedSeven}).ExpectViolation(t, "", "Seven")
-	check(both, a, rules{"Done": pickedDone}).ExpectViolation(t, "", "Done")
+	check(both, a, rules{"One": pickedOne}).Verify(t)
+	check(both, a, rules{"Seven": pickedSeven}).ExpectViolation(t, "Seven")
+	check(both, a, rules{"Done": pickedDone}).ExpectViolation(t, "Done")
 }
 
 // A receive nobody sends to waits for good, and that is a deadlock, as is
 // a receive from a nil channel.
 func TestAReceiveWithNoSenderIsADeadlock(t *testing.T) {
-	check(unbuffered, actors{"b": (*pipe).receive}, rules{"Any": func(p *pipe) bool { return true }}).ExpectViolation(t, "", "")
-	check(unbuffered, actors{"b": (*pipe).nilReceive}, rules{"Any": func(p *pipe) bool { return true }}).ExpectViolation(t, "", "")
+	check(unbuffered, actors{"b": (*pipe).receive}, rules{"Any": func(p *pipe) bool { return true }}).ExpectViolation(t, "")
+	check(unbuffered, actors{"b": (*pipe).nilReceive}, rules{"Any": func(p *pipe) bool { return true }}).ExpectViolation(t, "")
 }
 
 // Setup runs alone, so a receive there that nothing can satisfy ends the
 // check.
 func TestSetupThatWouldWaitEndsTheCheck(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, check(stuck, actors{"b": (*pipe).receive}, rules{"Any": func(p *pipe) bool { return true }}), "",
+	scenariotest.UnfinishedBecause(t, check(stuck, actors{"b": (*pipe).receive}, rules{"Any": func(p *pipe) bool { return true }}),
 		"Setup runs alone, and it would wait here for good")
 }
 
@@ -116,7 +116,7 @@ func TestWhatStopsAProgram(t *testing.T) {
 		{(*pipe).closeNil, "panic: close of nil channel"},
 	} {
 		run, want := test.run, test.want
-		scenariotest.PanicContaining(t, check(unbuffered, actors{"a": run}, rules{"Any": func(p *pipe) bool { return true }}), "", want)
+		scenariotest.PanicContaining(t, check(unbuffered, actors{"a": run}, rules{"Any": func(p *pipe) bool { return true }}), want)
 	}
 }
 
@@ -129,9 +129,9 @@ func TestADoneChannel(t *testing.T) {
 	sig := func(a map[string]func(*signal), name string, rule func(*signal) bool) go2tla.Scenario[*signal] {
 		return go2tla.Scenario[*signal]{Setup: signalled, Actors: a, Rules: map[string]func(*signal) bool{name: rule}}
 	}
-	sig(map[string]func(*signal){"a": (*signal).work, "b": (*signal).wait}, "Seen", workSeen).Verify(t, "")
-	sig(map[string]func(*signal){"a": (*signal).work, "b": (*signal).wait}, "Unseen", workUnseen).ExpectViolation(t, "", "Unseen")
-	sig(map[string]func(*signal){"a": (*signal).tell, "b": (*signal).wait}, "Unseen", workUnseen).Verify(t, "")
+	sig(map[string]func(*signal){"a": (*signal).work, "b": (*signal).wait}, "Seen", workSeen).Verify(t)
+	sig(map[string]func(*signal){"a": (*signal).work, "b": (*signal).wait}, "Unseen", workUnseen).ExpectViolation(t, "Unseen")
+	sig(map[string]func(*signal){"a": (*signal).tell, "b": (*signal).wait}, "Unseen", workUnseen).Verify(t)
 	scenariotest.Refused(t, sig(map[string]func(*signal){"a": (*signal).length}, "Any", func(s *signal) bool { return true }),
 		"does not read the built-in len of a chan struct{} yet")
 }
@@ -141,8 +141,8 @@ func eleven(p *pipe) bool { return !go2tla.Done("b") || p.got == 11 }
 
 // A helper that receives receives each time it is called.
 func TestAHelperReceivesEachTime(t *testing.T) {
-	check(filled, actors{"b": (*pipe).nextTwice}, rules{"Twelve": twelve}).Verify(t, "")
-	check(filled, actors{"b": (*pipe).nextTwice}, rules{"Eleven": eleven}).ExpectViolation(t, "", "Eleven")
+	check(filled, actors{"b": (*pipe).nextTwice}, rules{"Twelve": twelve}).Verify(t)
+	check(filled, actors{"b": (*pipe).nextTwice}, rules{"Eleven": eleven}).ExpectViolation(t, "Eleven")
 }
 
 func askedOnce(p *pipe) bool  { return !go2tla.Done("b") || p.picked == 1 && p.got == 1 }
@@ -151,9 +151,9 @@ func askedTwice(p *pipe) bool { return !go2tla.Done("b") || p.picked == 2 }
 // A select reads its channel once, through a call, and close reads one
 // through a call.
 func TestAChannelThroughACall(t *testing.T) {
-	check(filled, actors{"b": (*pipe).selectCounted}, rules{"Once": askedOnce}).Verify(t, "")
-	check(filled, actors{"b": (*pipe).selectCounted}, rules{"Twice": askedTwice}).ExpectViolation(t, "", "Twice")
-	check(unbuffered, actors{"b": (*pipe).closeThrough}, rules{"Twice": askedTwice}).ExpectViolation(t, "", "Twice")
+	check(filled, actors{"b": (*pipe).selectCounted}, rules{"Once": askedOnce}).Verify(t)
+	check(filled, actors{"b": (*pipe).selectCounted}, rules{"Twice": askedTwice}).ExpectViolation(t, "Twice")
+	check(unbuffered, actors{"b": (*pipe).closeThrough}, rules{"Twice": askedTwice}).ExpectViolation(t, "Twice")
 	scenariotest.Refused(t, check(filled, actors{"b": (*pipe).throughCall}, rules{"Any": func(p *pipe) bool { return true }}),
 		"p.self() is a call on the left of an assignment from a receive")
 }
@@ -165,22 +165,22 @@ func outOfOrder(p *pipe) bool { return !go2tla.Done("b") || p.got == 132 }
 // sender waited for room.
 func TestAChannelKeepsOrder(t *testing.T) {
 	a := actors{"a": (*pipe).sendThree, "b": (*pipe).ordered}
-	check(buffered, a, rules{"InOrder": inOrder}).Verify(t, "")
-	check(unbuffered, a, rules{"InOrder": inOrder}).Verify(t, "")
-	check(buffered, a, rules{"OutOfOrder": outOfOrder}).ExpectViolation(t, "", "OutOfOrder")
+	check(buffered, a, rules{"InOrder": inOrder}).Verify(t)
+	check(unbuffered, a, rules{"InOrder": inOrder}).Verify(t)
+	check(buffered, a, rules{"OutOfOrder": outOfOrder}).ExpectViolation(t, "OutOfOrder")
 }
 
 // Where both cases can go ahead when the select starts, either may.
 func TestASelectWithBothReadyTakesEither(t *testing.T) {
 	a := actors{"b": (*pipe).either}
-	check(bothReady, a, rules{"One": pickedOne}).Verify(t, "")
-	check(bothReady, a, rules{"Seven": pickedSeven}).ExpectViolation(t, "", "Seven")
-	check(bothReady, a, rules{"Done": pickedDone}).ExpectViolation(t, "", "Done")
+	check(bothReady, a, rules{"One": pickedOne}).Verify(t)
+	check(bothReady, a, rules{"Seven": pickedSeven}).ExpectViolation(t, "Seven")
+	check(bothReady, a, rules{"Done": pickedDone}).ExpectViolation(t, "Done")
 }
 
 // A channel operation that stops the program in Setup says where.
 func TestAStopInSetupSaysWhere(t *testing.T) {
-	scenariotest.PanicContaining(t, check(closedTwice, actors{"b": (*pipe).receive}, rules{"Any": func(p *pipe) bool { return true }}), "",
+	scenariotest.PanicContaining(t, check(closedTwice, actors{"b": (*pipe).receive}, rules{"Any": func(p *pipe) bool { return true }}),
 		"panic: close of closed channel at channels.go:")
 }
 

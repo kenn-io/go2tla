@@ -75,8 +75,8 @@ func TestAContractAndTheModelKeepTheirOwnNames(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			scenariotest.Actor(fresh, test.run).Verify(t, contract)
-			scenariotest.Actor(fresh, test.control).ExpectViolation(t, contract, "Stored")
+			scenariotest.WithContract(scenariotest.Actor(fresh, test.run), contract).Verify(t)
+			scenariotest.WithContract(scenariotest.Actor(fresh, test.control), contract).ExpectViolation(t, "Stored")
 		})
 	}
 }
@@ -88,14 +88,14 @@ func TestAContractAndTheModelKeepTheirOwnNames(t *testing.T) {
 func TestAContractsRuleWithTheNameOfTheModelsRule(t *testing.T) {
 	// The contract's rule is false, and the check says so, by its name.
 	never := scenariotest.Contract(t, "Never", "EXTENDS GoData\nGoFollows\n  == FALSE\n", "INVARIANT GoFollows")
-	failure := scenariotest.Actor(fresh, (*box).ifElse).ExpectViolation(t, never, "GoFollows")
+	failure := scenariotest.WithContract(scenariotest.Actor(fresh, (*box).ifElse), never).ExpectViolation(t, "GoFollows")
 	if failure.Status != "invariant-init" {
 		t.Errorf("want the contract's rule to fail in the first state, got %v", failure)
 	}
 	// A config that names the model's rule where the contract defines none
 	// is an error. It is not a check of the model's rule alone.
 	none := scenariotest.Contract(t, "None", "EXTENDS GoData\nOther == FALSE\n", "INVARIANT GoFollows")
-	err := scenariotest.Actor(fresh, (*box).ifElse).Check(t.Context(), none)
+	err := scenariotest.WithContract(scenariotest.Actor(fresh, (*box).ifElse), none).Check(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "GoContract!GoFollows") {
 		if !errors.Is(err, go2tla.ErrNoChecker) {
 			t.Errorf("want an error for a rule the contract does not define, got: %v", err)
@@ -107,8 +107,8 @@ func TestAContractsRuleWithTheNameOfTheModelsRule(t *testing.T) {
 	// The contract's rule is true. The model's rule of that name still
 	// stops a check that the model could not follow to its end.
 	always := scenariotest.Contract(t, "Always", "EXTENDS GoData\nGoFollows\n  == TRUE\n", "INVARIANT GoFollows")
-	scenariotest.Actor(fresh, (*box).ifElse).Verify(t, always)
-	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, (*box).seventeen), always, "this place made 16 objects")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).ifElse), always).Verify(t)
+	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).seventeen), always), "this place made 16 objects")
 }
 
 // The checker is given a name of the generated module for each rule. What a
@@ -116,8 +116,7 @@ func TestAContractsRuleWithTheNameOfTheModelsRule(t *testing.T) {
 func TestACheckNamesARuleAsTheContractDoes(t *testing.T) {
 	const body = "EXTENDS GoData, Integers\nStored == goPC[\"A\"] = 0 => goHeap[goRoot][\"out\"] = 42\nOther == TRUE\n"
 	// The second rule of the config is the one that fails.
-	failure := scenariotest.Actor(fresh, (*box).ifElseControl).ExpectViolation(t,
-		scenariotest.Contract(t, "Named", body, "INVARIANT Other", "INVARIANT Stored"), "Stored")
+	failure := scenariotest.WithContract(scenariotest.Actor(fresh, (*box).ifElseControl), scenariotest.Contract(t, "Named", body, "INVARIANT Other", "INVARIANT Stored")).ExpectViolation(t, "Stored")
 	if !strings.Contains(failure.Error(), "invariant Stored violated") {
 		t.Errorf("the counterexample does not name the rule Stored: %v", failure)
 	}
@@ -129,7 +128,7 @@ func TestACheckNamesARuleAsTheContractDoes(t *testing.T) {
 		"Starts == goHeap[goRoot][\"out\"] = 1 /\\ [][TRUE]_goData\n" +
 		"Always == [](goHeap[goRoot][\"out\"] = 0)\n"
 	for rule, status := range map[string]string{"NeverUp": "action-property", "Reaches": "liveness", "Starts": "implied-init", "Always": "invariant"} {
-		failure := scenariotest.Actor(fresh, (*box).ifElse).ExpectViolation(t, scenariotest.Contract(t, "Timed", timed, "PROPERTY "+rule), rule)
+		failure := scenariotest.WithContract(scenariotest.Actor(fresh, (*box).ifElse), scenariotest.Contract(t, "Timed", timed, "PROPERTY "+rule)).ExpectViolation(t, rule)
 		if failure.Status != status {
 			t.Errorf("%s: want the rule broken as %s, got %s", rule, status, failure.Status)
 		}
@@ -137,16 +136,16 @@ func TestACheckNamesARuleAsTheContractDoes(t *testing.T) {
 	// A rule that is FALSE in every state is broken in the first one. The
 	// checker finds it before it looks at any.
 	for kind, status := range map[string]string{"INVARIANT": "invariant-init", "PROPERTY": "implied-init"} {
-		failure := scenariotest.Actor(fresh, (*box).ifElse).ExpectViolation(t, scenariotest.Contract(t, "Fixed", "EXTENDS GoData\nNever == FALSE\nOther == TRUE\n", "INVARIANT Other", kind+" Never"), "Never")
+		failure := scenariotest.WithContract(scenariotest.Actor(fresh, (*box).ifElse), scenariotest.Contract(t, "Fixed", "EXTENDS GoData\nNever == FALSE\nOther == TRUE\n", "INVARIANT Other", kind+" Never")).ExpectViolation(t, "Never")
 		if failure.Status != status {
 			t.Errorf("want %s Never broken as %s, got %s", kind, status, failure.Status)
 		}
 	}
 	// A rule about one state says nothing about time, and is refused under
 	// PROPERTY by its name.
-	err := scenariotest.Actor(fresh, (*box).ifElse).Check(t.Context(), scenariotest.Contract(t, "Named", body, "INVARIANT Other", "PROPERTY Stored"))
+	err := scenariotest.WithContract(scenariotest.Actor(fresh, (*box).ifElse), scenariotest.Contract(t, "Named", body, "INVARIANT Other", "PROPERTY Stored")).Check(t.Context())
 	if errors.Is(err, go2tla.ErrNoChecker) {
-		scenariotest.Actor(fresh, (*box).ifElse).Verify(t, scenariotest.Contract(t, "Named", body, "INVARIANT Other"))
+		scenariotest.WithContract(scenariotest.Actor(fresh, (*box).ifElse), scenariotest.Contract(t, "Named", body, "INVARIANT Other")).Verify(t)
 	}
 	if err == nil || !strings.Contains(err.Error(), "PROPERTY Stored is a state predicate") {
 		t.Errorf("want the rule Stored refused under PROPERTY, got: %v", err)

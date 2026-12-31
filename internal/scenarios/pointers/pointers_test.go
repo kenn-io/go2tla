@@ -31,8 +31,8 @@ func drained(b *box) bool { return !go2tla.Done("a") || !go2tla.Done("b") || b.n
 // two callers that pop under the lock empty the queue, and two that read
 // it before they lock leave an element.
 func TestTheAddressOfAField(t *testing.T) {
-	scenariotest.Pair(fresh, (*box).take, "Drained", drained).Verify(t, "")
-	scenariotest.Pair(fresh, (*box).takeRacy, "Drained", drained).ExpectViolation(t, "", "Drained")
+	scenariotest.Pair(fresh, (*box).take, "Drained", drained).Verify(t)
+	scenariotest.Pair(fresh, (*box).takeRacy, "Drained", drained).ExpectViolation(t, "Drained")
 }
 
 // A method of another package that writes through a pointer to a slice is
@@ -55,8 +55,8 @@ func TestNewOfAStruct(t *testing.T) {
 	if !r.ok || c.ok {
 		t.Fatalf("Go gives %v and %v", r.ok, c.ok)
 	}
-	reporting((*reporter).keep).Verify(t, "")
-	reporting((*reporter).keepControl).ExpectViolation(t, "", "OK")
+	reporting((*reporter).keep).Verify(t)
+	reporting((*reporter).keepControl).ExpectViolation(t, "OK")
 	// A struct with no name, as &struct{...}{} makes one.
 	r, c = newReporter(), newReporter()
 	r.anonymous()
@@ -64,6 +64,6 @@ func TestNewOfAStruct(t *testing.T) {
 	if !r.ok || c.ok {
 		t.Fatalf("Go gives %v and %v", r.ok, c.ok)
 	}
-	reporting((*reporter).anonymous).Verify(t, "")
-	reporting((*reporter).anonymousControl).ExpectViolation(t, "", "OK")
+	reporting((*reporter).anonymous).Verify(t)
+	reporting((*reporter).anonymousControl).ExpectViolation(t, "OK")
 }

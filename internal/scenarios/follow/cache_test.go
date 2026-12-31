@@ -58,13 +58,13 @@ func TestCache(t *testing.T) {
 	if !scenariotest.Run(t, empty, cacheRoundTrip).ok || scenariotest.Run(t, empty, roomyRoundTrip).ok {
 		t.Fatal("unexpected eviction in Go")
 	}
-	caching(empty, cacheRoundTrip, latest).Verify(t, "")
-	caching(empty, cacheRoundTrip, latestLost).ExpectViolation(t, "", "Latest")
-	caching(empty, roomyRoundTrip, latest).ExpectViolation(t, "", "Latest")
+	caching(empty, cacheRoundTrip, latest).Verify(t)
+	caching(empty, cacheRoundTrip, latestLost).ExpectViolation(t, "Latest")
+	caching(empty, roomyRoundTrip, latest).ExpectViolation(t, "Latest")
 	// Without the option New can give a nil cache and an error.
 	s := caching(empty, cacheRoundTrip, latest)
 	s.FollowLibrarySource = false
-	if err := s.Check(t.Context(), ""); err == nil {
+	if err := s.Check(t.Context()); err == nil {
 		t.Fatal("a sampled cache agrees with Go")
 	}
 }
@@ -111,9 +111,9 @@ func TestCacheEvictsAsGo(t *testing.T) {
 	}
 	caching(empty, reuse, func(b *cached) bool {
 		return !go2tla.Done("a") || b.evicted == 1 && b.lost == 2 && b.hits == 2 && b.ok
-	}).Verify(t, "")
-	caching(empty, reuse, func(b *cached) bool { return b.lost != 2 }).ExpectViolation(t, "", "Latest")
-	caching(empty, reuse, func(b *cached) bool { return b.evicted == 0 }).ExpectViolation(t, "", "Latest")
+	}).Verify(t)
+	caching(empty, reuse, func(b *cached) bool { return b.lost != 2 }).ExpectViolation(t, "Latest")
+	caching(empty, reuse, func(b *cached) bool { return b.evicted == 0 }).ExpectViolation(t, "Latest")
 }
 
 func addOne(b *cached) { b.cache.Add(1, "one"); _, b.first = b.cache.Get(1) }
@@ -126,11 +126,11 @@ func TestSharedCache(t *testing.T) {
 		return !go2tla.Done("a") || !go2tla.Done("b") || b.first || b.next
 	})
 	s.Actors["b"] = addTwo
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules["Latest"] = func(b *cached) bool {
 		return !go2tla.Done("a") || !go2tla.Done("b") || b.first && b.next
 	}
-	s.ExpectViolation(t, "", "Latest")
+	s.ExpectViolation(t, "Latest")
 }
 
 // Two new errors of one text differ, also beside a cache the check follows.
@@ -143,8 +143,8 @@ func TestCacheErrorIdentity(t *testing.T) {
 	if !scenariotest.Run(t, empty, run).ok {
 		t.Fatal("Go reused an error")
 	}
-	caching(empty, run, latest).Verify(t, "")
-	caching(empty, run, latestLost).ExpectViolation(t, "", "Latest")
+	caching(empty, run, latest).Verify(t)
+	caching(empty, run, latestLost).ExpectViolation(t, "Latest")
 }
 
 // The scenario's own reader and Try locks are approximations.
@@ -154,7 +154,7 @@ func TestCacheBesideInexactLocks(t *testing.T) {
 		"try":    func(b *cached) { b.lock.TryLock(); cacheRoundTrip(b); b.lock.Unlock() },
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := caching(empty, run, latest).Check(t.Context(), "")
+			err := caching(empty, run, latest).Check(t.Context())
 			if err == nil || !strings.Contains(err.Error(), "cannot combine") {
 				t.Fatalf("want a mixing refusal, got %v", err)
 			}
@@ -169,8 +169,8 @@ func TestCacheOfNoSize(t *testing.T) {
 	if !scenariotest.Run(t, empty, run).ok {
 		t.Fatal("Go gives no error or no cache")
 	}
-	caching(empty, run, latest).Verify(t, "")
-	caching(empty, run, latestLost).ExpectViolation(t, "", "Latest")
+	caching(empty, run, latest).Verify(t)
+	caching(empty, run, latestLost).ExpectViolation(t, "Latest")
 }
 
 // The callback refuses the check until a stub stands in for the constructor.
@@ -183,9 +183,9 @@ func TestBoundCallback(t *testing.T) {
 	s.Stubs = map[string]any{"lru.NewWithEvict[int, string]": func(int, func(int, string)) (*lru.Cache[int, string], error) {
 		return &lru.Cache[int, string]{}, nil
 	}}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Rules["Latest"] = latestLost
-	s.ExpectViolation(t, "", "Latest")
+	s.ExpectViolation(t, "Latest")
 }
 
 func countEvicted(int, string) {}
@@ -203,7 +203,7 @@ func TestCacheRefusals(t *testing.T) {
 		"reader": {func(b *cached) { c, _ := lru.New[int, string](1); b.ok = c.Contains(1) }, `c.Contains (lru.Cache[int, string].Contains) takes or returns a type the check reads field by field, and is no function it follows: add a stub for it, "lru.Cache[int, string].Contains", to the scenario's Stubs`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := caching(empty, tc.run, latest).Check(t.Context(), "")
+			err := caching(empty, tc.run, latest).Check(t.Context())
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want %q, got %v", tc.want, err)
 			}

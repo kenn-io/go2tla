@@ -30,7 +30,7 @@ func TestALoopInsideOneStepIsStoppedAndNamed(t *testing.T) {
 		{"a loop in a function the caller calls", (*spinner).inHelper, "loops.go:70:2"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			stopped := scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, test.run), counted(t, "0"),
+			stopped := scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, test.run), counted(t, "0")),
 				"caller A ran 1,000 instructions in one step", "inside the loop at "+test.loop)
 			if len(stopped.Loops) != 1 || stopped.Loops[0].Pos.String() != test.loop {
 				t.Errorf("loops %v, want the one at %s", stopped.Loops, test.loop)
@@ -42,7 +42,7 @@ func TestALoopInsideOneStepIsStoppedAndNamed(t *testing.T) {
 // A loop that keeps counting across calls on a sync type makes a new state
 // on each turn, which the limit on states stops.
 func TestALoopAcrossStepsEndsAtTheStateLimit(t *testing.T) {
-	stopped := scenariotest.Unfinished(t, scenariotest.Actor(fresh, (*spinner).across), counted(t, "0"), go2tla.MaxStates(200))
+	stopped := scenariotest.Unfinished(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*spinner).across), counted(t, "0")), go2tla.MaxStates(200))
 	if stopped.Limit != 200 || stopped.States <= 200 || stopped.Reason != "" {
 		t.Errorf("limit %d, states %d, reason %q; want a search stopped by the limit of 200", stopped.Limit, stopped.States, stopped.Reason)
 	}
@@ -57,16 +57,16 @@ func TestALoopAcrossStepsEndsAtTheStateLimit(t *testing.T) {
 // A loop that comes back to a state it was in makes no new states, so the
 // search ends, and the rule is tested in every state of the loop.
 func TestALoopThroughTheSameStatesIsExploredInFull(t *testing.T) {
-	scenariotest.Actor(fresh, (*spinner).around).Verify(t, counted(t, "0"))
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*spinner).around), counted(t, "0")).Verify(t)
 
 	// Control: the same search finds a rule that a state of the loop breaks.
 	held := scenariotest.Contract(t, "Free",
 		"EXTENDS GoData\nFree == goHeap[goRoot][\"mu\"] = \"\"\n", "INVARIANT Free")
-	scenariotest.Actor(fresh, (*spinner).around).ExpectViolation(t, held, "Free")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*spinner).around), held).ExpectViolation(t, "Free")
 }
 
 // A loop that ends inside one step is run to its end.
 func TestALoopThatEndsInsideOneStepIsRun(t *testing.T) {
-	scenariotest.Actor(fresh, (*spinner).ten).Verify(t, counted(t, "10"))
-	scenariotest.Actor(fresh, (*spinner).eleven).ExpectViolation(t, counted(t, "10"), "Counted")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*spinner).ten), counted(t, "10")).Verify(t)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*spinner).eleven), counted(t, "10")).ExpectViolation(t, "Counted")
 }

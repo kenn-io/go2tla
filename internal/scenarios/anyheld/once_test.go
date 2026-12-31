@@ -20,7 +20,7 @@ func TestALiteralGivenToALibraryIsMadeOnce(t *testing.T) {
 		})
 	}
 	const want = "this place made 16 objects"
-	scenariotest.UnfinishedBecause(t, scenariotest.One(reading, (*state).loopTooOften, "Ends", ends), "", want)
+	scenariotest.UnfinishedBecause(t, scenariotest.One(reading, (*state).loopTooOften, "Ends", ends), want)
 }
 
 // Each operand here gives the value that writes the first time it is read,
@@ -42,7 +42,7 @@ func TestAnOperandIsJudgedByItsOneRead(t *testing.T) {
 				t.Fatalf("Go runs the method %d times", n)
 			}
 			const want = "holds a value of type far.Counting. fmt.Sprint may run far.Counting.String"
-			scenariotest.UnfinishedBecause(t, scenariotest.One(another, run, "Never", never), "", want)
+			scenariotest.UnfinishedBecause(t, scenariotest.One(another, run, "Never", never), want)
 		})
 	}
 }
@@ -69,5 +69,5 @@ func TestAnOperandBesideACallThatChangesItIsJudgedAsGoReadsIt(t *testing.T) {
 		t.Fatalf("Go runs the method %d times", n)
 	}
 	const want = "s.v holds a value of type far.Counting. fmt.Sprint may run far.Counting.String"
-	scenariotest.UnfinishedBecause(t, scenariotest.One(reading, (*state).besideFieldPut, "Never", never), "", want)
+	scenariotest.UnfinishedBecause(t, scenariotest.One(reading, (*state).besideFieldPut, "Never", never), want)
 }

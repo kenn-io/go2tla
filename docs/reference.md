@@ -577,17 +577,20 @@ func TestLostUpdateNeedsTheLock(t *testing.T) {
 			"First":  (*counter).add,
 			"Second": func(c *counter) { c.add() },
 		},
+		Contract: "Count.tla",
 	}
-	check.Verify(t, "Count.tla")
+	check.Verify(t)
 }
 ```
 
 - **`Setup`** builds what the callers share and returns it. It runs once, alone, before any caller.
 - **`Actors`** names the callers. Each takes what `Setup` returned and runs once. A caller is a function literal, a declared function, or a method written as `(*counter).add`.
+- **`Rules`** states the rules in Go. See [Rules in Go](#rules-in-go).
+- **`Contract`** is the path of a TLA+ contract that states the rules instead, with its `.cfg` file beside it. A check needs `Rules` or `Contract`, and refuses both.
 - **`FollowLibrarySource`** lets checks with Go rules read some simple library functions. It defaults to false. See [Following library source](#following-library-source).
 - **`Stubs`** stands in for calls the tool cannot read. See [Stubs](#stubs).
 - **`Verify`, `ExpectViolation`, `Check` and `Generate`** are methods of the scenario, and mean what the functions of those names mean for a `Model`. `MaxStates` applies.
-- **`SourceScenario{File, Setup, Actors}`** names the same functions by name, for code the test binary does not build, such as a fixture under `testdata`. `File` is any Go file of the package.
+- **`SourceScenario{File, Setup, Actors, Contract}`** names the same functions by name, for code the test binary does not build, such as a fixture under `testdata`. `File` is any Go file of the package.
 
 The functions are never called. The tool asks the Go runtime where each function value's code is and reads that code.
 
@@ -702,7 +705,7 @@ A loop that keeps counting across calls on a mutex makes a new state on each tur
 
 ### Rules in Go
 
-A scenario can state its rules in Go instead of a contract. `Rules` maps each rule's name to a function that takes what `Setup` returned and reports whether a state is allowed. The rule is tested in every state, as an `INVARIANT` of a contract is. With `Rules`, `Check`, `Verify` and `ExpectViolation` take `""` as the contract, and `ExpectViolation` names the rule by its key:
+A scenario can state its rules in Go instead of a contract. `Rules` maps each rule's name to a function that takes what `Setup` returned and reports whether a state is allowed. The rule is tested in every state, as an `INVARIANT` of a contract is. `ExpectViolation` names the rule by its key:
 
 ```go
 func noSplitBrain(e *election) bool {
@@ -716,7 +719,7 @@ func noSplitBrain(e *election) bool {
 	return true
 }
 
-go2tla.Scenario[*election]{Setup: newElection, Actors: actors, Rules: map[string]func(*election) bool{"NoSplitBrain": noSplitBrain}}.Verify(t, "")
+go2tla.Scenario[*election]{Setup: newElection, Actors: actors, Rules: map[string]func(*election) bool{"NoSplitBrain": noSplitBrain}}.Verify(t)
 ```
 
 A rule is never run. The check reads its source and writes it as TLA+ over the state the model keeps: the parameter is `goRoot`, and a rule that reads only `All` and `Done` may leave it unnamed, as `func(*election) bool`, a field read through a pointer reads `goHeap`, `go2tla.All[*T]()` is every object of `T` made so far (`GoObjects`), and `go2tla.Done(name)` is whether that caller has returned (`GoDone`). A rule reads comparisons of booleans, integers, strings and pointers to structs, the ordering of integers and of strings, which compares their bytes as Go does, `&&`, `||`, `!`, field reads of those types and of structs, a map's entry, which is the zero value where the map does not hold the key, and a field of one that is a struct, as `c.states["a"].State`, `Load` of a typed atomic, constants, `if`, `return`, a variable declared with `:=`, and a range over `go2tla.All` whose returns all give one value, `true` or `false`, as a search does. Anything else is refused with its place, arithmetic included: compare the values instead. A rule's name is letters, digits and `_`, and does not start with `Go` or `go`. `go2tla.Done` names a caller of the scenario: a name that is not one is refused. A check takes its rules in Go or from a contract, not both. Calling `All` or `Done` anywhere else panics. Two types can print the same, as `holder[ID]` of an `ID` the package declares and of an `ID` a function declares. A rule with `go2tla.All` over one of them is refused where the scenario also makes the other: rename one.
@@ -1270,7 +1273,7 @@ Known == GoDurationKnown(Elapsed) /\ Elapsed = <<0, 3600, 0>>
 
 ### Following library source
 
-Set `check.FollowLibrarySource = true` before `check.Verify(t, "")` to read calls such as Go 1.27's `uuid.Nil()` from source. Its body returns `UUID{}`, so the result equals `uuid.UUID{}`. With the option off, the checker can also choose a nonzero UUID. A stub for the call takes precedence either way.
+Set `check.FollowLibrarySource = true` before `check.Verify(t)` to read calls such as Go 1.27's `uuid.Nil()` from source. Its body returns `UUID{}`, so the result equals `uuid.UUID{}`. With the option off, the checker can also choose a nonzero UUID. A stub for the call takes precedence either way.
 
 The option covers three kinds of function in another package.
 
@@ -1337,7 +1340,7 @@ go2tla.Scenario[*box]{
 	Actors: map[string]func(*box){"a": (*box).roll},
 	Rules:  rules,
 	Stubs:  map[string]any{"rand.Intn": func(n int) int { return n - 1 }},
-}.Verify(t, "")
+}.Verify(t)
 ```
 
 - **The name** is the call's, as the refusal spells it: `rand.Intn` for a function, `time.Time.Unix` for a method, `Clock.Now` for a method of the interface `Clock`, `interface{Now() int}.Now` for a method of an interface a field writes out as `interface{ Now() int }` and gives no name, with the type as Go prints it.

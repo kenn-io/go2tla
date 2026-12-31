@@ -27,6 +27,6 @@ func TestAStructIsCopiedThroughItsPointer(t *testing.T) {
 
 // *p of a nil pointer stops the program.
 func TestACopyThroughANilPointerStops(t *testing.T) {
-	scenariotest.PanicWithPrefix(t, scenariotest.One(withRequest, (*holder).nilCopy, "Any", anyHolder), "",
+	scenariotest.PanicWithPrefix(t, scenariotest.One(withRequest, (*holder).nilCopy, "Any", anyHolder),
 		"panic: runtime error: invalid memory address or nil pointer dereference")
 }

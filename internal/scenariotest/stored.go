@@ -42,10 +42,10 @@ func Stores42[T any](t *testing.T, setup func() T, out func(T) int, rows []Store
 				t.Fatal("the control stores 42 in Go too, so it controls nothing")
 			}
 			want := Stored(t, 42)
-			Actor(setup, r.Run).Verify(t, want)
+			WithContract(Actor(setup, r.Run), want).Verify(t)
 			control := Actor(setup, r.Control)
-			control.ExpectViolation(t, want, "Stored")
-			control.Verify(t, Stored(t, other))
+			WithContract(control, want).ExpectViolation(t, "Stored")
+			WithContract(control, Stored(t, other)).Verify(t)
 		})
 	}
 }

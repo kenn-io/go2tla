@@ -76,7 +76,7 @@ func TestASplitTheCheckCannotReadIsRefused(t *testing.T) {
 	if b.n != 2 {
 		t.Fatalf("Go gives %d words", b.n)
 	}
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).wide, "Any", func(b *box) bool { return true }), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).wide, "Any", func(b *box) bool { return true }),
 		"splits text with whitespace other than ASCII")
 	// A separator that is not UTF-8 is refused, not changed into one that
 	// splits elsewhere.

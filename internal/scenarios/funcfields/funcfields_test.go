@@ -33,8 +33,8 @@ func TestAFunctionHeldInAFieldThatOnlyReads(t *testing.T) {
 		if b.n != 1 {
 			t.Fatalf("Go gives n %d", b.n)
 		}
-		scenariotest.Pair(fresh, test.run, "Counted", counted).Verify(t, "")
-		scenariotest.Pair(fresh, test.relocked, "Counted", counted).ExpectViolation(t, "", "Counted")
+		scenariotest.Pair(fresh, test.run, "Counted", counted).Verify(t)
+		scenariotest.Pair(fresh, test.relocked, "Counted", counted).ExpectViolation(t, "Counted")
 	}
 }
 
@@ -167,5 +167,5 @@ func TestALibraryMethodThePolicyDoesNotReadWrites(t *testing.T) {
 	}
 	want := "atomicbump.Bump is outside the package the check reads"
 	scenariotest.Refused(t, scenariotest.Pair(fresh, (*box).bump, "Any", func(*box) bool { return true }), want)
-	scenariotest.Pair(fresh, (*box).readReady, "Counted", counted).Verify(t, "")
+	scenariotest.Pair(fresh, (*box).readReady, "Counted", counted).Verify(t)
 }

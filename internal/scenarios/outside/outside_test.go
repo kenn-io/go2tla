@@ -47,8 +47,8 @@ func TestAStubStandsInForAGenericCall(t *testing.T) {
 		s.Stubs = map[string]any{"cmp.Compare": stub}
 		return s
 	}
-	stubbed(func(a, b int) int { return -1 }).Verify(t, "")
-	stubbed(func(a, b int) int { return 1 }).ExpectViolation(t, "", "Less")
+	stubbed(func(a, b int) int { return -1 }).Verify(t)
+	stubbed(func(a, b int) int { return 1 }).ExpectViolation(t, "Less")
 }
 
 // errors.Is on an error another package returned may give either answer,
@@ -60,7 +60,7 @@ func TestAnErrorOfAnotherPackage(t *testing.T) {
 	scenariotest.Breaks(t, fresh, (*box).eof, "IsNot", notOK)
 	scenariotest.Breaks(t, fresh, (*box).describe, "Empty", empty)
 	scenariotest.Breaks(t, fresh, (*box).describe, "Text", hasText)
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).asOwn, "Any", always), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).asOwn, "Any", always),
 		"errors.As meets an error a call outside the package returned")
 }
 
@@ -70,7 +70,7 @@ func TestAnErrorOfAnotherPackage(t *testing.T) {
 func TestAnObjectOfAnotherPackage(t *testing.T) {
 	scenariotest.Breaks(t, withPattern, (*box).match, "Matched", isOK)
 	scenariotest.Breaks(t, withPattern, (*box).match, "Missed", notOK)
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).match, "Any", always), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).match, "Any", always),
 		"b.re.MatchString (regexp.Regexp.MatchString) is called on a nil *regexp.Regexp")
 }
 
@@ -80,7 +80,7 @@ func TestAnObjectOfAnotherPackage(t *testing.T) {
 func TestAnObjectIsNilOnlyWithAnError(t *testing.T) {
 	scenariotest.Breaks(t, fresh, (*box).compile, "Compiled", present)
 	scenariotest.Verify(t, fresh, (*box).compile, "Any", always)
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).compileUnchecked, "Any", always), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).compileUnchecked, "Any", always),
 		"re.MatchString (regexp.Regexp.MatchString) is called on a nil *regexp.Regexp")
 }
 
@@ -106,7 +106,7 @@ func TestACallsArgumentsAreEvaluated(t *testing.T) {
 		"sleep":    {(*box).sleepDivided, "integer divide by zero"},
 		"time":     {(*box).later, "integer divide by zero"},
 	} {
-		stopped := scenariotest.Panic(t, scenariotest.One(fresh, test.run, "Any", always), "")
+		stopped := scenariotest.Panic(t, scenariotest.One(fresh, test.run, "Any", always))
 		if got := stopped.State["fatal error"]; !strings.Contains(got, test.want) {
 			t.Errorf("%s: fatal error %q", name, got)
 		}
@@ -116,7 +116,7 @@ func TestACallsArgumentsAreEvaluated(t *testing.T) {
 // == between an error of another package and io.EOF ends the check: the
 // check does not know which error it is. errors.Is gives either answer.
 func TestComparingAnErrorOfAnotherPackageEndsTheCheck(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).isEOF, "Any", always), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).isEOF, "Any", always),
 		"this == or != compares an error a call outside the package returned")
 	scenariotest.Verify(t, fresh, (*box).parse, "Any", always)
 }
@@ -137,7 +137,7 @@ func TestWhatThePolicyRefuses(t *testing.T) {
 // scenario's values, as a sort.IntSlice of its slice, ends the check where
 // its method runs: the method may change them.
 func TestAnInterfaceHoldingSharedValuesEndsTheCheck(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).swap, "Any", always), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).swap, "Any", always),
 		"the interface holds a value of another package that reaches values the scenario shares, whose Swap the check cannot follow")
 }
 
@@ -233,7 +233,7 @@ func TestAsTypeFindsWhatThePackageMade(t *testing.T) {
 // errors.AsType of the package's own type on an error another package
 // returned ends the check, as errors.As does; an interface is refused.
 func TestAsTypeItCannotFollow(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).asOwnInOutside, "Any", always), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).asOwnInOutside, "Any", always),
 		"errors.AsType meets an error a call outside the package returned, whose chain the check cannot follow")
 	scenariotest.Refused(t, scenariotest.One(fresh, (*box).asInterface, "Any", always),
 		"a scenario check reads errors.AsType of a named type that is not an interface")
@@ -300,11 +300,11 @@ func TestACallThatWritesWhatItIsGivenIsRefused(t *testing.T) {
 // length for a call's argument stops the program, though the call is
 // guessed.
 func TestWhatTheCallerEvaluatesStillStops(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.One(named, (*box).nilMessage, "Any", always), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(named, (*box).nilMessage, "Any", always),
 		"e.Message (lib.Error.Message) is called on a nil *lib.Error")
-	scenariotest.PanicWithPrefix(t, scenariotest.One(named, (*box).madeNegative, "Any", always), "",
+	scenariotest.PanicWithPrefix(t, scenariotest.One(named, (*box).madeNegative, "Any", always),
 		"panic: runtime error: makeslice: len out of range")
-	scenariotest.PanicWithPrefix(t, scenariotest.One(named, (*box).peekFirst, "Any", always), "",
+	scenariotest.PanicWithPrefix(t, scenariotest.One(named, (*box).peekFirst, "Any", always),
 		"panic: runtime error: index out of range [0] with length 0")
 }
 
@@ -343,7 +343,7 @@ func TestAnInterfaceOrContextOfAnotherPackage(t *testing.T) {
 	scenariotest.Verify(t, fresh, (*box).detached, "Live", live)
 	scenariotest.Breaks(t, fresh, (*box).detached, "Dead", func(b *box) bool { return !b.done || !b.ok })
 	// Two such values have no identity the check knows, so == ends it.
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).sameInfo, "Any", always), "",
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).sameInfo, "Any", always),
 		"compares a value a call outside the package returned in an interface")
 	// An interface that is an error holds an error of another package,
 	// which may wrap io.EOF.
@@ -359,15 +359,15 @@ func TestAFuncOfAnotherPackageDoesNothing(t *testing.T) {
 	finished := func(b *box) bool { return !b.done }
 	scenariotest.Breaks(t, fresh, (*box).acquired, "Finished", finished)
 	// Go makes what the release is given, with its checks.
-	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*box).releasedMade, "Any", always), "",
+	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*box).releasedMade, "Any", always),
 		"panic: runtime error: makeslice: len out of range")
 	// A stub for the call gives its own function, which the check follows
 	// out of the stub's returns.
 	stubbed := scenariotest.One(fresh, (*box).acquired, "Three", three)
 	stubbed.Stubs = map[string]any{"lib.Acquire": func() (func(), error) { return func() {}, nil }}
-	stubbed.Verify(t, "")
+	stubbed.Verify(t)
 	stubbed.Rules = map[string]func(*box) bool{"Finished": finished}
-	stubbed.ExpectViolation(t, "", "Finished")
+	stubbed.ExpectViolation(t, "Finished")
 }
 
 // A variable of another package that holds a function, as a seam its
@@ -385,15 +385,15 @@ func TestAStubStandsInForAVariableThatHoldsAFunction(t *testing.T) {
 		s.Stubs = map[string]any{"lib.Hook": hook}
 		return s
 	}
-	hooked(func(n int) (func(), bool) { return func() {}, true }).Verify(t, "")
-	hooked(func(n int) (func(), bool) { return func() {}, false }).ExpectViolation(t, "", "OK")
+	hooked(func(n int) (func(), bool) { return func() {}, true }).Verify(t)
+	hooked(func(n int) (func(), bool) { return func() {}, false }).ExpectViolation(t, "OK")
 	// The function the stub returns runs where the code defers it.
 	scenariotest.PanicWithPrefix(t, hooked(func(n int) (func(), bool) {
 		return func() {
 			var m map[string]int
 			m["released"] = 1
 		}, true
-	}), "", "panic: assignment to entry in nil map")
+	}), "panic: assignment to entry in nil map")
 	scenariotest.Refused(t, scenariotest.One(fresh, (*box).hooked, "OK", ok),
 		"lib.Hook is a call through a value that holds a function")
 }
@@ -403,7 +403,7 @@ func TestAStubStandsInForAVariableThatHoldsAFunction(t *testing.T) {
 // nil, the check reads it.
 func TestATypeAssertionOnAnOutsideValueEndsTheCheck(t *testing.T) {
 	for _, run := range []func(*box){(*box).assertOutsideError, (*box).assertOutsideValue} {
-		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Any", always), "",
+		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Any", always),
 			"this type assertion asks what a call outside the package returned")
 	}
 	notOK := func(b *box) bool { return !b.done || !b.ok }
@@ -425,7 +425,7 @@ func TestACommaOKResultIsNilOnlyWithFalse(t *testing.T) {
 	finished := func(b *box) bool { return true }
 	scenariotest.Verify(t, fresh, (*box).foundInfo, "Any", finished)
 	scenariotest.Breaks(t, fresh, (*box).foundInfo, "Found", func(b *box) bool { return !b.done || b.n == 0 })
-	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*box).foundInfoWrong, "Any", finished), "",
+	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*box).foundInfoWrong, "Any", finished),
 		"panic: runtime error: invalid memory address or nil pointer dereference")
 	scenariotest.Verify(t, fresh, (*box).failureText, "Any", finished)
 	// A context is made up only as one that is not nil, so a context
@@ -473,13 +473,13 @@ func TestHandlesAnAllocatorMakesAreTwo(t *testing.T) {
 			if r.out != 2 || c.out == 2 {
 				t.Fatalf("Go gives %d and %d", r.out, c.out)
 			}
-			check(test.run, counted).Verify(t, "")
-			check(test.control, counted).ExpectViolation(t, "", "Two")
+			check(test.run, counted).Verify(t)
+			check(test.control, counted).ExpectViolation(t, "Two")
 		})
 	}
 	// A variable that holds a pattern a known allocator made is equal to
 	// itself.
-	check((*registry).madeVar, func(r *registry) bool { return !go2tla.Done("a") || !r.done || r.same }).Verify(t, "")
+	check((*registry).madeVar, func(r *registry) bool { return !go2tla.Done("a") || !r.done || r.same }).Verify(t)
 	anything := func(r *registry) bool { return true }
 	const keys = "keys a map with a value another package gave whose identity the check does not know"
 	const compares = "this == or != compares a *lib.Pool that holds a value another package gave whose identity the check does not know"
@@ -496,7 +496,7 @@ func TestHandlesAnAllocatorMakesAreTwo(t *testing.T) {
 		{(*registry).wrappedVar, "this == or != compares a *slog.Logger that holds a value another package gave whose identity the check does not know"},
 		{(*registry).lookupByGetter, "lib.Current().Self() " + keys},
 	} {
-		scenariotest.UnfinishedBecause(t, check(test.run, anything), "", test.want)
+		scenariotest.UnfinishedBecause(t, check(test.run, anything), test.want)
 	}
 }
 
@@ -504,7 +504,7 @@ func TestHandlesAnAllocatorMakesAreTwo(t *testing.T) {
 // not know and where a rule cannot end the check.
 func TestARuleDoesNotLookUpAHandle(t *testing.T) {
 	kept := func(r *registry) bool { return !go2tla.Done("a") || !r.done || r.patterns[r.kept] == 1 }
-	err := scenariotest.One(freshRegistry, (*registry).keep, "Kept", kept).Check(t.Context(), "")
+	err := scenariotest.One(freshRegistry, (*registry).keep, "Kept", kept).Check(t.Context())
 	if want := "a rule does not look up r.patterns[r.kept]: its key holds a *regexp.Regexp"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("want %q, got: %v", want, err)
 	}
@@ -517,8 +517,8 @@ func TestAFloatAnotherPackageGives(t *testing.T) {
 	check := func(run func(*parsed), name string, rule func(*parsed) bool) go2tla.Scenario[*parsed] {
 		return scenariotest.One(freshParsed, run, name, rule)
 	}
-	check((*parsed).parseZero, "Zero", func(p *parsed) bool { return !go2tla.Done("a") || !p.done || p.zero }).ExpectViolation(t, "", "Zero")
-	check((*parsed).parseZero, "NotZero", func(p *parsed) bool { return !go2tla.Done("a") || !p.done || !p.zero }).ExpectViolation(t, "", "NotZero")
+	check((*parsed).parseZero, "Zero", func(p *parsed) bool { return !go2tla.Done("a") || !p.done || p.zero }).ExpectViolation(t, "Zero")
+	check((*parsed).parseZero, "NotZero", func(p *parsed) bool { return !go2tla.Done("a") || !p.done || !p.zero }).ExpectViolation(t, "NotZero")
 	for _, test := range []struct {
 		run  func(*parsed)
 		want string
@@ -526,7 +526,7 @@ func TestAFloatAnotherPackageGives(t *testing.T) {
 		{(*parsed).parseOne, "this == or != compares a float64 that holds a value another package gave whose identity the check does not know"},
 		{(*parsed).parseKey, "f keys a map with a value another package gave whose identity the check does not know"},
 	} {
-		scenariotest.UnfinishedBecause(t, check(test.run, "Any", anyParsed), "", test.want)
+		scenariotest.UnfinishedBecause(t, check(test.run, "Any", anyParsed), test.want)
 	}
 }
 
@@ -548,9 +548,9 @@ func TestAVariableOfAnotherPackageDeclaredAsAnObject(t *testing.T) {
 	check := func(run func(*resolving), name string, rule func(*resolving) bool) go2tla.Scenario[*resolving] {
 		return scenariotest.One(newResolving, run, name, rule)
 	}
-	check((*resolving).keep, "OK", resolvedOK).Verify(t, "")
-	check((*resolving).keepControl, "OK", resolvedOK).ExpectViolation(t, "", "OK")
-	scenariotest.UnfinishedBecause(t, check((*resolving).resolve, "OK", resolvedOK), "",
+	check((*resolving).keep, "OK", resolvedOK).Verify(t)
+	check((*resolving).keepControl, "OK", resolvedOK).ExpectViolation(t, "OK")
+	scenariotest.UnfinishedBecause(t, check((*resolving).resolve, "OK", resolvedOK),
 		"(*net.Resolver).LookupIPAddr, a method of another package, which a scenario check does not call through a value yet")
 	r, c := newResolving(), newResolving()
 	r.preferGo()
@@ -558,8 +558,8 @@ func TestAVariableOfAnotherPackageDeclaredAsAnObject(t *testing.T) {
 	if r.failed || !c.failed {
 		t.Fatalf("Go gives %v and %v", r.failed, c.failed)
 	}
-	check((*resolving).preferGo, "OK", resolvedOK).Verify(t, "")
-	check((*resolving).preferGoControl, "OK", resolvedOK).ExpectViolation(t, "", "OK")
+	check((*resolving).preferGo, "OK", resolvedOK).Verify(t)
+	check((*resolving).preferGoControl, "OK", resolvedOK).ExpectViolation(t, "OK")
 	// The address of a field is the field's cell, which the object has
 	// from the start: a read through it gives what the field holds.
 	r, c = newResolving(), newResolving()
@@ -568,8 +568,8 @@ func TestAVariableOfAnotherPackageDeclaredAsAnObject(t *testing.T) {
 	if r.failed || !c.failed {
 		t.Fatalf("through the address, Go gives %v and %v", r.failed, c.failed)
 	}
-	check((*resolving).preferGoAddress, "OK", resolvedOK).Verify(t, "")
-	check((*resolving).preferGoAddressControl, "OK", resolvedOK).ExpectViolation(t, "", "OK")
+	check((*resolving).preferGoAddress, "OK", resolvedOK).Verify(t)
+	check((*resolving).preferGoAddressControl, "OK", resolvedOK).ExpectViolation(t, "OK")
 	scenariotest.Refused(t, check((*resolving).commandLine, "OK", resolvedOK),
 		"flag.CommandLine is a variable of another package of type *flag.FlagSet")
 	// One declared as &T{} that the package sets while it initializes,

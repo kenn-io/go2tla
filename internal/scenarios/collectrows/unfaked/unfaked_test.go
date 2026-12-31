@@ -26,7 +26,7 @@ var collectors = map[string]func(*shelf){"pgx.RowTo": (*shelf).list, "a function
 func TestNilRowsOfAnotherPackage(t *testing.T) {
 	for name, run := range collectors {
 		scenariotest.GoPanic(t, empty(), run)
-		stopped := scenariotest.Panic(t, shelved(empty, run, "Any", always), "")
+		stopped := scenariotest.Panic(t, shelved(empty, run, "Any", always))
 		if !strings.Contains(stopped.Error(), "nil pointer dereference") {
 			t.Errorf("%s: want Go's message, got: %v", name, stopped)
 		}
@@ -56,7 +56,7 @@ func TestRowsOfAnotherPackage(t *testing.T) {
 		shelved(counted, (*shelf).listScanned, "Any", always),
 		shelved(connected, (*shelf).query, "Any", always),
 	} {
-		scenariotest.UnfinishedBecause(t, check, "", outside)
+		scenariotest.UnfinishedBecause(t, check, outside)
 	}
 }
 
@@ -75,7 +75,7 @@ func TestRowsFromFactory(t *testing.T) {
 			shelved(fromFactory, run, "ZeroScans", func(s *shelf) bool { return s.counter.Scans == 0 }),
 			shelved(independent, run, "Any", always),
 		} {
-			scenariotest.UnfinishedBecause(t, check, "", outside)
+			scenariotest.UnfinishedBecause(t, check, outside)
 		}
 	}
 }
@@ -107,7 +107,7 @@ func TestRowsAFunctionOfAnotherPackageMakes(t *testing.T) {
 			if scans := s.counter.Scans + elsewhere.Kept.Scans - before; scans != 2 || s.count != 2 {
 				t.Fatalf("Go scans %d rows and collects %d", scans, s.count)
 			}
-			scenariotest.UnfinishedBecause(t, shelved(sourced, run, "NoScan", func(s *shelf) bool { return s.counter.Scans == 0 }), "", outside)
+			scenariotest.UnfinishedBecause(t, shelved(sourced, run, "NoScan", func(s *shelf) bool { return s.counter.Scans == 0 }), outside)
 		})
 	}
 }

@@ -29,9 +29,9 @@ func TestADecoderWritesAMadeUpValue(t *testing.T) {
 	// What the decoder does not set keeps its value.
 	kept := go2tla.Scenario[*store]{Setup: configured, Actors: map[string]func(*store){"a": (*store).decode}}
 	kept.Rules = map[string]func(*store) bool{"Sample": func(s *store) bool { return s.conf.Port == 5 || s.conf.Port == 0 || s.conf.Port == -1 }}
-	kept.Verify(t, "")
+	kept.Verify(t)
 	kept.Rules = map[string]func(*store) bool{"Changed": func(s *store) bool { return !s.done || s.conf.Port != 5 }}
-	kept.ExpectViolation(t, "", "Changed")
+	kept.ExpectViolation(t, "Changed")
 	// A nil pointer is reported as an error, and nothing is written.
 	scenariotest.Verify(t, fresh, (*store).decodeNil, "Zero", zeroPort)
 }
@@ -99,7 +99,7 @@ func TestAWriterTheCheckCannotFill(t *testing.T) {
 		{(*store).readOwn, "the reader s.reader holds a type of the package, whose Read the check does not run here"},
 		{(*store).readLimited, "the reader s.reader holds a value of another package that reaches values the scenario shares"},
 	} {
-		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, test.run, "Any", always), "", test.want)
+		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, test.run, "Any", always), test.want)
 	}
 
 }

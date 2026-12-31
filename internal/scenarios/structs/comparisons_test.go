@@ -104,7 +104,7 @@ func TestAnEarlierMatchCanAvoidAComparisonPanic(t *testing.T) {
 	check := go2tla.Scenario[*tracer]{Setup: newTracer, Actors: map[string]func(*tracer){"A": run}, Rules: map[string]func(*tracer) bool{
 		"Recovered": func(b *tracer) bool { return !go2tla.Done("A") || b.done },
 	}}
-	stopped := scenariotest.Unfinished(t, check, "")
+	stopped := scenariotest.Unfinished(t, check)
 	if !strings.Contains(stopped.Reason, "errors.Is") {
 		t.Fatal(stopped.Reason)
 	}

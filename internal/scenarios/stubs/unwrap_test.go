@@ -13,8 +13,8 @@ func TestUnwrapValueField(t *testing.T) {
 	if !b.ok {
 		t.Fatal("Go did not match the wrapped target")
 	}
-	one((*box).isWrapped, nil, "Okay", okay).Verify(t, "")
-	one((*box).isWrapped, nil, "NotOkay", notOk).ExpectViolation(t, "", "NotOkay")
+	one((*box).isWrapped, nil, "Okay", okay).Verify(t)
+	one((*box).isWrapped, nil, "NotOkay", notOk).ExpectViolation(t, "NotOkay")
 }
 
 func TestCustomIsBeforeUnwrap(t *testing.T) {
@@ -23,7 +23,7 @@ func TestCustomIsBeforeUnwrap(t *testing.T) {
 	if !b.ok {
 		t.Fatal("Go did not call Is")
 	}
-	stopped := scenariotest.Unfinished(t, one((*box).customIs, nil, "Okay", okay), "")
+	stopped := scenariotest.Unfinished(t, one((*box).customIs, nil, "Okay", okay))
 	if !strings.Contains(stopped.Reason, "Is or Unwrap method of its own") {
 		t.Fatal(stopped.Reason)
 	}

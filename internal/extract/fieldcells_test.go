@@ -64,16 +64,16 @@ func TestAFieldInACellIsNotInItsRecord(t *testing.T) {
 	t.Run("in a cell", func(t *testing.T) {
 		forced(t)
 		contract := stale(t)
-		err := check.Check(t.Context(), contract)
+		err := scenariotest.WithContract(check, contract).Check(t.Context())
 		if errors.Is(err, go2tla.ErrNoChecker) {
-			check.Verify(t, contract)
+			scenariotest.WithContract(check, contract).Verify(t)
 		}
 		if want := `to argument "N", which is not in the domain of the function`; err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want %q, got: %v", want, err)
 		}
 	})
 	t.Run("in its record", func(t *testing.T) {
-		check.Verify(t, stale(t))
+		scenariotest.WithContract(check, stale(t)).Verify(t)
 	})
 }
 
@@ -82,9 +82,9 @@ func TestARuleReadsAFieldInACell(t *testing.T) {
 	forced(t)
 	check := scenariotest.Actor(fieldcells.NewBox, (*fieldcells.Box).Fields)
 	check.Rules = map[string]func(*fieldcells.Box) bool{"Read": fieldcells.Read}
-	check.Verify(t, "")
+	check.Verify(t)
 	check.Rules = map[string]func(*fieldcells.Box) bool{"Unread": fieldcells.Unread}
-	check.ExpectViolation(t, "", "Unread")
+	check.ExpectViolation(t, "Unread")
 }
 
 // A rule that copies a struct out of an object takes its fields that live
@@ -93,9 +93,9 @@ func TestARuleCopiesAStructWithAFieldInACell(t *testing.T) {
 	forced(t)
 	check := scenariotest.Actor(fieldcells.NewBox, (*fieldcells.Box).Fields)
 	check.Rules = map[string]func(*fieldcells.Box) bool{"Copied": fieldcells.Copied}
-	check.Verify(t, "")
+	check.Verify(t)
 	check.Rules = map[string]func(*fieldcells.Box) bool{"CopiedStale": fieldcells.CopiedStale}
-	check.ExpectViolation(t, "", "CopiedStale")
+	check.ExpectViolation(t, "CopiedStale")
 }
 
 // A store through a nil pointer to a field in a cell stops the program, in
@@ -103,7 +103,7 @@ func TestARuleCopiesAStructWithAFieldInACell(t *testing.T) {
 func TestAStoreThroughNilToAFieldInACellStops(t *testing.T) {
 	forced(t)
 	check := scenariotest.Actor(fieldcells.NewBox, (*fieldcells.Box).NilPair)
-	scenariotest.Panic(t, check, scenariotest.Contract(t, "Holds", "EXTENDS GoData\nHolds == TRUE\n", "INVARIANT Holds"),
+	scenariotest.Panic(t, scenariotest.WithContract(check, scenariotest.Contract(t, "Holds", "EXTENDS GoData\nHolds == TRUE\n", "INVARIANT Holds")),
 		"invalid memory address or nil pointer dereference")
 }
 
@@ -112,7 +112,7 @@ func TestAStoreThroughNilToAFieldInACellStops(t *testing.T) {
 func TestAnAddressInParenthesesKeepsItsField(t *testing.T) {
 	contract := scenariotest.Contract(t, "Kept", "EXTENDS GoData, Integers\nKept == GoDone(\"A\") => goHeap[goRoot][\"N\"] = 3\n", "INVARIANT Kept")
 	check := scenariotest.Actor(fieldcells.NewBox, (*fieldcells.Box).Paren)
-	check.Verify(t, contract)
+	scenariotest.WithContract(check, contract).Verify(t)
 }
 
 // A function of another package of the module that writes a field that
@@ -121,5 +121,5 @@ func TestAFillWritesAFieldInACell(t *testing.T) {
 	forced(t)
 	contract := scenariotest.Contract(t, "Unfilled", "EXTENDS GoData, Integers\nUnfilled == GoDone(\"A\") => goHeap[goRoot][\"Others\"] = 0\n", "INVARIANT Unfilled")
 	check := scenariotest.Actor(fieldcells.NewBox, (*fieldcells.Box).Filled)
-	check.ExpectViolation(t, contract, "Unfilled")
+	scenariotest.WithContract(check, contract).ExpectViolation(t, "Unfilled")
 }

@@ -14,9 +14,9 @@ func seven(b *box) bool { return !go2tla.Done("a") || b.n == 7 }
 // every caller, also where a struct with no name wraps it; without it, two
 // callers configure twice.
 func TestAPackageOnce(t *testing.T) {
-	scenariotest.Pair(fresh, (*box).setup, "Once", once).Verify(t, "")
-	scenariotest.Pair(fresh, (*box).wrapped, "Once", once).Verify(t, "")
-	scenariotest.Pair(fresh, (*box).setupEach, "Once", once).ExpectViolation(t, "", "Once")
+	scenariotest.Pair(fresh, (*box).setup, "Once", once).Verify(t)
+	scenariotest.Pair(fresh, (*box).wrapped, "Once", once).Verify(t)
+	scenariotest.Pair(fresh, (*box).setupEach, "Once", once).ExpectViolation(t, "Once")
 }
 
 // A sync.WaitGroup and an errgroup.Group declared as package variables

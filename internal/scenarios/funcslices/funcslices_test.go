@@ -54,8 +54,8 @@ func stopsAtSecond(s *store) bool { return !go2tla.Done("a") || s.trace == 12 }
 // The loop that stops at the function that handles the work runs no later
 // one, and the loop that does not stop breaks that rule.
 func TestALoopThatDoesNotStopBreaksTheRule(t *testing.T) {
-	check(second, one((*store).packageFunctions), "StopsAtSecond", stopsAtSecond).Verify(t, "")
-	check(second, one((*store).keepsGoing), "StopsAtSecond", stopsAtSecond).ExpectViolation(t, "", "StopsAtSecond")
+	check(second, one((*store).packageFunctions), "StopsAtSecond", stopsAtSecond).Verify(t)
+	check(second, one((*store).keepsGoing), "StopsAtSecond", stopsAtSecond).ExpectViolation(t, "StopsAtSecond")
 }
 
 // A call of an element runs what the slice holds when Go reads the element.
@@ -94,9 +94,9 @@ func TestAnotherCallerChangesAnElement(t *testing.T) {
 		t.Fatalf("Go gives %d and %d", before.trace, after.trace)
 	}
 	actors := map[string]func(*store){"a": (*store).runLocked, "b": (*store).swapHook}
-	check(hooked, actors, "Either", func(s *store) bool { return !go2tla.Done("a") || s.trace == 11 || s.trace == 12 }).Verify(t, "")
-	check(hooked, actors, "Not11", func(s *store) bool { return s.trace != 11 }).ExpectViolation(t, "", "Not11")
-	check(hooked, actors, "Not12", func(s *store) bool { return s.trace != 12 }).ExpectViolation(t, "", "Not12")
+	check(hooked, actors, "Either", func(s *store) bool { return !go2tla.Done("a") || s.trace == 11 || s.trace == 12 }).Verify(t)
+	check(hooked, actors, "Not11", func(s *store) bool { return s.trace != 11 }).ExpectViolation(t, "Not11")
+	check(hooked, actors, "Not12", func(s *store) bool { return s.trace != 12 }).ExpectViolation(t, "Not12")
 }
 
 // A stub stands in for a function of the slice, as it does for a direct
@@ -110,8 +110,8 @@ func TestAStubStandsInForAnElement(t *testing.T) {
 		}}
 		return c
 	}
-	stubbed("Stubbed", func(s *store) bool { return !go2tla.Done("a") || s.trace == 173 }).Verify(t, "")
-	stubbed("Unstubbed", func(s *store) bool { return !go2tla.Done("a") || s.trace == 123 }).ExpectViolation(t, "", "Unstubbed")
+	stubbed("Stubbed", func(s *store) bool { return !go2tla.Done("a") || s.trace == 173 }).Verify(t)
+	stubbed("Unstubbed", func(s *store) bool { return !go2tla.Done("a") || s.trace == 123 }).ExpectViolation(t, "Unstubbed")
 }
 
 // A nil element, and an index past the end, stop the program where Go's do.
@@ -134,7 +134,7 @@ func TestAnElementThatStopsTheProgram(t *testing.T) {
 				}()
 				stop.run(s)
 			}()
-			stopped := scenariotest.Panic(t, check(fresh, one(stop.run), "Any", func(s *store) bool { return true }), "")
+			stopped := scenariotest.Panic(t, check(fresh, one(stop.run), "Any", func(s *store) bool { return true }))
 			if got := stopped.State["fatal error"]; !strings.Contains(got, stop.want) {
 				t.Errorf("want %q, got %q", stop.want, got)
 			}
@@ -159,14 +159,14 @@ func TestAFunctionNoLiteralListsEndsTheCheck(t *testing.T) {
 		"variadic":         (*store).listed,
 	} {
 		t.Run(name, func(t *testing.T) {
-			stopped := scenariotest.Unfinished(t, check(fresh, one(run), "Any", always), "")
+			stopped := scenariotest.Unfinished(t, check(fresh, one(run), "Any", always))
 			if !strings.Contains(stopped.Reason, want) {
 				t.Errorf("want %q, got: %s", want, stopped.Reason)
 			}
 		})
 	}
 	actors := map[string]func(*store){"a": (*store).runLocked, "b": (*store).storeHook}
-	stopped := scenariotest.Unfinished(t, check(hooked, actors, "Any", always), "")
+	stopped := scenariotest.Unfinished(t, check(hooked, actors, "Any", always))
 	if !strings.Contains(stopped.Reason, want) {
 		t.Errorf("want %q, got: %s", want, stopped.Reason)
 	}
@@ -198,7 +198,7 @@ func TestAnUnseenFunctionIsNotTakenForAListedOne(t *testing.T) {
 		"copied into the slice":                {(*store).copied, "the value holds a function the check did not see the package make"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			stopped := scenariotest.Unfinished(t, check(fresh, one(form.run), "Any", func(*store) bool { return true }), "")
+			stopped := scenariotest.Unfinished(t, check(fresh, one(form.run), "Any", func(*store) bool { return true }))
 			if !strings.Contains(stopped.Reason, form.want) {
 				t.Errorf("want %q, got: %s", form.want, stopped.Reason)
 			}
@@ -225,7 +225,7 @@ func TestAMethodOfALibraryObjectInASliceEndsTheCheck(t *testing.T) {
 	for name, run := range map[string]func(*prober){"made": (*prober).made, "nil": (*prober).madeOfNone, "shared": (*prober).sharedByRange} {
 		t.Run(name, func(t *testing.T) {
 			s := go2tla.Scenario[*prober]{Setup: newProber, Actors: map[string]func(*prober){"a": run}, Rules: map[string]func(*prober) bool{"Any": func(p *prober) bool { return true }}}
-			stopped := scenariotest.Unfinished(t, s, "")
+			stopped := scenariotest.Unfinished(t, s)
 			if want := "a method of another package, which a scenario check does not call through a value yet"; !strings.Contains(stopped.Reason, want) {
 				t.Errorf("want %q, got: %s", want, stopped.Reason)
 			}
@@ -250,7 +250,7 @@ func TestACauseGivenThroughAValueThatMayBeACancel(t *testing.T) {
 			if !s.failed {
 				t.Fatal("Go gives the context no cause")
 			}
-			stopped := scenariotest.Unfinished(t, check(fresh, one(run), "NoCause", func(s *store) bool { return !s.failed }), "")
+			stopped := scenariotest.Unfinished(t, check(fresh, one(run), "NoCause", func(s *store) bool { return !s.failed }))
 			if want := "the check does not know which one context.Cause gives back"; !strings.Contains(stopped.Reason, want) {
 				t.Errorf("want %q, got: %s", want, stopped.Reason)
 			}

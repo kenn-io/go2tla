@@ -24,8 +24,8 @@ func TestAnInterfaceCallRunsTheMethodOfTheTypeItHolds(t *testing.T) {
 			if c.seen != 1 {
 				t.Fatalf("Go sees %d, and the fixture is written for 1", c.seen)
 			}
-			one(setup, "SawOne", sawOne).Verify(t, "")
-			one(setup, "SawTwo", sawTwo).ExpectViolation(t, "", "SawTwo")
+			one(setup, "SawOne", sawOne).Verify(t)
+			one(setup, "SawTwo", sawTwo).ExpectViolation(t, "SawTwo")
 		})
 	}
 }
@@ -34,7 +34,7 @@ func TestAnInterfaceCallRunsTheMethodOfTheTypeItHolds(t *testing.T) {
 // not cover, as Go does: each lock covers one method.
 func TestTwoCallersThroughAnInterfaceCanLoseAnUpdate(t *testing.T) {
 	both := scenariotest.Pair(withMem, (*counter).add, "BothAdded", bothAdded)
-	both.ExpectViolation(t, "", "BothAdded")
+	both.ExpectViolation(t, "BothAdded")
 }
 
 func bothAdded(c *counter) bool {
@@ -51,7 +51,7 @@ func bothAdded(c *counter) bool {
 
 // A call on a nil interface stops the program, as in Go.
 func TestACallOnANilInterfaceStops(t *testing.T) {
-	scenariotest.PanicWithPrefix(t, one(withNothing, "SawOne", sawOne), "",
+	scenariotest.PanicWithPrefix(t, one(withNothing, "SawOne", sawOne),
 		"panic: runtime error: invalid memory address or nil pointer dereference")
 }
 
@@ -65,9 +65,9 @@ func TestAnInterfaceNoTypeImplementsIsRefused(t *testing.T) {
 // Each type's own method runs: one add leaves 1 in a memStore and 2 in a
 // doubled, which keeps twice what it is given.
 func TestTheHeldTypesOwnMethodRuns(t *testing.T) {
-	one(withMem, "MemOne", memOne).Verify(t, "")
-	one(withDoubled, "DoubledTwo", doubledTwo).Verify(t, "")
-	one(withDoubled, "MemOne", memOne).ExpectViolation(t, "", "MemOne")
+	one(withMem, "MemOne", memOne).Verify(t)
+	one(withDoubled, "DoubledTwo", doubledTwo).Verify(t)
+	one(withDoubled, "MemOne", memOne).ExpectViolation(t, "MemOne")
 }
 
 func memOne(c *counter) bool {
@@ -114,13 +114,13 @@ func memFive(c *counter) bool {
 // A wrapper that forwards to the store it wraps runs, and its own method
 // would reach itself only if it wrapped itself.
 func TestAWrapperForwardsToTheStoreItWraps(t *testing.T) {
-	one(withWrapper, "MemOne", memOne).Verify(t, "")
+	one(withWrapper, "MemOne", memOne).Verify(t)
 }
 
 // A method an embedded field brings, and a type of another package, end
 // the check: the model does not follow them through an interface.
 func TestAMethodTheCheckDoesNotFollowEndsIt(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, one(withOuter, "SawOne", sawOne), "", "comes from an embedded field")
+	scenariotest.UnfinishedBecause(t, one(withOuter, "SawOne", sawOne), "comes from an embedded field")
 }
 
 // An interface held by value, a nil pointer with a value receiver, and a
@@ -129,10 +129,10 @@ func TestAnInterfaceHoldsAValueOrANilPointer(t *testing.T) {
 	get := func(setup func() *holder, name string, rule func(*holder) bool) go2tla.Scenario[*holder] {
 		return scenariotest.One(setup, (*holder).get, name, rule)
 	}
-	get(heldValue, "Three", gotThree).Verify(t, "")
-	get(heldValue, "Seven", gotSeven).ExpectViolation(t, "", "Seven")
-	get(nilSafe, "Seven", gotSeven).Verify(t, "")
-	scenariotest.PanicWithPrefix(t, get(nilFixed, "Three", gotThree), "",
+	get(heldValue, "Three", gotThree).Verify(t)
+	get(heldValue, "Seven", gotSeven).ExpectViolation(t, "Seven")
+	get(nilSafe, "Seven", gotSeven).Verify(t)
+	scenariotest.PanicWithPrefix(t, get(nilFixed, "Three", gotThree),
 		"panic: runtime error: invalid memory address or nil pointer dereference")
 }
 
@@ -152,7 +152,7 @@ func TestAnInterfaceHoldingATypeOfAnotherPackageGivesAnyValue(t *testing.T) {
 // The text of a month is always the one Go gives, which no sample stands for.
 func TestAnInterfaceHoldingAMonthGivesATextTheCheckDoesNotKnow(t *testing.T) {
 	for name, rule := range map[string]func(*named) bool{"Empty": isEmpty, "Text": hasText} {
-		scenariotest.UnfinishedBecause(t, scenariotest.One(heldMonth, (*named).name, name, rule), "", "reads Namer.String at dispatch.go")
+		scenariotest.UnfinishedBecause(t, scenariotest.One(heldMonth, (*named).name, name, rule), "reads Namer.String at dispatch.go")
 	}
 }
 
@@ -164,8 +164,8 @@ func hasText(n *named) bool { return !go2tla.Done("a") || n.got != "" }
 // time.After, does not keep the fakes beside it from running. Where the
 // interface holds a clockStore, the check ends there and names the call.
 func TestAMethodTheCheckCannotReadEndsTheCheckWhereItRuns(t *testing.T) {
-	one(withMem, "SawOne", sawOne).Verify(t, "")
-	scenariotest.UnfinishedBecause(t, one(withClock, "SawOne", sawOne), "",
+	one(withMem, "SawOne", sawOne).Verify(t)
+	scenariotest.UnfinishedBecause(t, one(withClock, "SawOne", sawOne),
 		"the interface holds a *dispatch.clockStore, whose Set the check cannot read", "time.After is outside the package the check reads")
 }
 

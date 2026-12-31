@@ -16,16 +16,16 @@ func counted(s *store) bool {
 // json.Unmarshal does: the any is nil or holds a value of another package,
 // so the code around it is read. The Marshal of what it holds reads it.
 func TestADecModeFillsANilAny(t *testing.T) {
-	scenariotest.Pair(fresh, (*store).check, "Counted", counted).Verify(t, "")
-	scenariotest.Pair(fresh, (*store).checkRelocked, "Counted", counted).ExpectViolation(t, "", "Counted")
+	scenariotest.Pair(fresh, (*store).check, "Counted", counted).Verify(t)
+	scenariotest.Pair(fresh, (*store).checkRelocked, "Counted", counted).ExpectViolation(t, "Counted")
 	// Marshal gives any bytes, so the check may pass or fail.
 	passed := func(s *store) bool { return !s.done || s.ok }
-	scenariotest.Pair(fresh, (*store).check, "Passed", passed).ExpectViolation(t, "", "Passed")
+	scenariotest.Pair(fresh, (*store).check, "Passed", passed).ExpectViolation(t, "Passed")
 	// The any stays nil or holds a value of another package.
 	empty := func(s *store) bool { return !s.done || !s.held }
-	scenariotest.Pair(fresh, (*store).decode, "Empty", empty).ExpectViolation(t, "", "Empty")
+	scenariotest.Pair(fresh, (*store).decode, "Empty", empty).ExpectViolation(t, "Empty")
 	held := func(s *store) bool { return !s.done || s.held }
-	scenariotest.Pair(fresh, (*store).decode, "Held", held).ExpectViolation(t, "", "Held")
+	scenariotest.Pair(fresh, (*store).decode, "Held", held).ExpectViolation(t, "Held")
 }
 
 // An any that already holds a pointer is refused: the decoder writes
@@ -40,26 +40,26 @@ func TestADecModeIntoAHeldAnyIsRefused(t *testing.T) {
 // readColumns. The map stays nil or holds one made-up entry, so the code
 // around it is read.
 func TestADecModeFillsANilMap(t *testing.T) {
-	scenariotest.Pair(fresh, (*store).peek, "Counted", counted).Verify(t, "")
-	scenariotest.Pair(fresh, (*store).peekRelocked, "Counted", counted).ExpectViolation(t, "", "Counted")
+	scenariotest.Pair(fresh, (*store).peek, "Counted", counted).Verify(t)
+	scenariotest.Pair(fresh, (*store).peekRelocked, "Counted", counted).ExpectViolation(t, "Counted")
 	empty := func(s *store) bool { return !s.done || s.keys == 0 }
 	filled := func(s *store) bool { return !s.done || s.keys == 1 }
 	for _, run := range []func(*store){(*store).peek, (*store).direct} {
-		scenariotest.Pair(fresh, run, "Empty", empty).ExpectViolation(t, "", "Empty")
-		scenariotest.Pair(fresh, run, "Filled", filled).ExpectViolation(t, "", "Filled")
+		scenariotest.Pair(fresh, run, "Empty", empty).ExpectViolation(t, "Empty")
+		scenariotest.Pair(fresh, run, "Filled", filled).ExpectViolation(t, "Filled")
 	}
 	// The entry of a map[uint64]any holds a value of another package,
 	// never nil.
 	valued := func(s *store) bool { return !s.done || s.keys == 0 || s.held }
-	scenariotest.Pair(fresh, (*store).entries, "Valued", valued).Verify(t, "")
+	scenariotest.Pair(fresh, (*store).entries, "Valued", valued).Verify(t)
 	unheld := func(s *store) bool { return !s.done || !s.held }
-	scenariotest.Pair(fresh, (*store).entries, "Unheld", unheld).ExpectViolation(t, "", "Unheld")
+	scenariotest.Pair(fresh, (*store).entries, "Unheld", unheld).ExpectViolation(t, "Unheld")
 }
 
 // A map that holds an entry already ends the check where the decoder runs:
 // Go adds the entries it decodes to the map, which other code may hold.
 func TestADecModeIntoAMapThatHoldsEntriesEnds(t *testing.T) {
-	stopped := scenariotest.Unfinished(t, scenariotest.Pair(fresh, (*store).merge, "Any", func(s *store) bool { return s.keys >= 0 }), "")
+	stopped := scenariotest.Unfinished(t, scenariotest.Pair(fresh, (*store).merge, "Any", func(s *store) bool { return s.keys >= 0 }))
 	want := "adds entries to the map[uint64]any that dst points to, which is not nil"
 	if !strings.Contains(stopped.Error(), want) {
 		t.Errorf("want %q, got: %v", want, stopped)

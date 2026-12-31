@@ -32,9 +32,9 @@ import (
 // does not test for them, so keep running go test -race.
 //
 // Write the check in the package under test, not in an external _test package,
-// so the functions can reach unexported fields. State rules in Rules and pass
-// "" as the contract argument to Verify, ExpectViolation, and Check, or leave
-// Rules empty and pass a hand-written .tla contract with a sibling .cfg file.
+// so the functions can reach unexported fields. State the rules in Rules, or
+// leave Rules empty and name a hand-written TLA+ contract in Contract. A check
+// needs one of the two and refuses both.
 type Scenario[T any] struct {
 	// Setup builds the shared state each run starts from and returns it. It
 	// runs once, alone, before any caller starts.
@@ -47,9 +47,13 @@ type Scenario[T any] struct {
 	// Rules holds the check's rules in Go, keyed by rule name. Each function
 	// takes what Setup returned and reports whether a state is allowed; rules
 	// are read, never run, and can use All and Done. This is the normal
-	// way to state rules: pass "" as the contract to Check, Verify, and
-	// ExpectViolation.
+	// way to state rules.
 	Rules map[string]func(T) bool
+	// Contract is the path of a hand-written .tla contract with a sibling .cfg
+	// file, for rules in TLA+ instead of Rules. A relative path starts at the
+	// working directory, which in a test is the directory of its package.
+	// Generate ignores it and takes a module name instead.
+	Contract string
 	// FollowLibrarySource lets a check with Go rules read three kinds of
 	// library function from source instead of sampling their results:
 	// functions that return a literal or empty struct, constructors and value
@@ -78,6 +82,9 @@ type SourceScenario struct {
 	// Actors maps each caller's name to the name of a function declared in the
 	// package.
 	Actors map[string]string
+	// Contract is the path of the .tla contract that holds the rules, with a
+	// sibling .cfg file, as in [Scenario].
+	Contract string
 }
 
 // scenario is a scenario's functions as found in a type-checked package.
@@ -295,32 +302,28 @@ func (s Scenario[T]) Generate(contractModule string) (string, error) {
 }
 
 // Check reads s, runs the Everystate checker, and returns nil when every
-// explored order satisfies every rule. Pass "" for contract when rules are in
-// s.Rules, or the path to a .tla contract (with a sibling .cfg file) when
-// s.Rules is empty. Otherwise Check returns a [*Violation], an [*Unfinished],
-// an error wrapping [ErrNoChecker], or an error explaining why code could not
-// be read, with its position.
-func (s Scenario[T]) Check(ctx context.Context, contract string, opts ...Option) error {
-	return checkScenario(ctx, s, contract, opts)
+// explored order satisfies every rule. Otherwise it returns a [*Violation], an
+// [*Unfinished], an error wrapping [ErrNoChecker], or an error explaining why
+// code could not be read, with its position.
+func (s Scenario[T]) Check(ctx context.Context, opts ...Option) error {
+	return checkScenario(ctx, s, s.Contract, opts)
 }
 
-// Verify runs [Scenario.Check] and fails t on any error. Pass "" for contract
-// when rules are in s.Rules, or a .tla contract path otherwise. On a developer
+// Verify runs [Scenario.Check] and fails t on any error. On a developer
 // machine it skips t when no checker is found and none can be fetched; in CI
 // (or with GO2TLA_REQUIRE_EVERYSTATE set) it fails t. See [ErrNoChecker].
-func (s Scenario[T]) Verify(t testing.TB, contract string, opts ...Option) {
+func (s Scenario[T]) Verify(t testing.TB, opts ...Option) {
 	t.Helper()
-	verifyScenario(t, s, contract, opts)
+	verifyScenario(t, s, s.Contract, opts)
 }
 
 // ExpectViolation requires a counterexample for the rule called name (or ""
 // for a deadlock) and returns it. Use it for a control test whose guard is
-// removed or misplaced. Pass "" for contract when rules are in s.Rules. A
-// panic does not satisfy an expectation. Missing checkers skip on a developer
-// machine and fail in CI; see [ErrNoChecker].
-func (s Scenario[T]) ExpectViolation(t testing.TB, contract, name string, opts ...Option) *Violation {
+// removed or misplaced. A panic does not satisfy an expectation. Missing
+// checkers skip on a developer machine and fail in CI; see [ErrNoChecker].
+func (s Scenario[T]) ExpectViolation(t testing.TB, name string, opts ...Option) *Violation {
 	t.Helper()
-	return expectScenarioViolation(t, s, contract, name, opts)
+	return expectScenarioViolation(t, s, s.Contract, name, opts)
 }
 
 // Generate returns the text of the generated GoFlow TLA+ module for s without
@@ -331,25 +334,25 @@ func (s SourceScenario) Generate(contractModule string) (string, error) {
 }
 
 // Check is [Scenario.Check] for a scenario whose functions are named in
-// source. contract is the path to a .tla contract with a sibling .cfg file.
-func (s SourceScenario) Check(ctx context.Context, contract string, opts ...Option) error {
-	return checkScenario(ctx, s, contract, opts)
+// source and whose rules are in s.Contract.
+func (s SourceScenario) Check(ctx context.Context, opts ...Option) error {
+	return checkScenario(ctx, s, s.Contract, opts)
 }
 
 // Verify runs [SourceScenario.Check] and fails t on any error. On a developer
 // machine it skips t when no checker is found and none can be fetched; in CI
 // it fails t. See [ErrNoChecker].
-func (s SourceScenario) Verify(t testing.TB, contract string, opts ...Option) {
+func (s SourceScenario) Verify(t testing.TB, opts ...Option) {
 	t.Helper()
-	verifyScenario(t, s, contract, opts)
+	verifyScenario(t, s, s.Contract, opts)
 }
 
 // ExpectViolation requires a counterexample for the rule called name (or ""
 // for a deadlock) and returns it. Missing checkers skip on a developer machine
 // and fail in CI; see [ErrNoChecker].
-func (s SourceScenario) ExpectViolation(t testing.TB, contract, name string, opts ...Option) *Violation {
+func (s SourceScenario) ExpectViolation(t testing.TB, name string, opts ...Option) *Violation {
 	t.Helper()
-	return expectScenarioViolation(t, s, contract, name, opts)
+	return expectScenarioViolation(t, s, s.Contract, name, opts)
 }
 
 // goRuleExprs translates the rules the scenario states in Go into TLA+ expressions.

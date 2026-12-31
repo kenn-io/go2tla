@@ -46,7 +46,7 @@ func TestAChannelNoOneWaitsOnChangesNothing(t *testing.T) {
 
 // Done on a nil interface stops the program, as Go's does.
 func TestDoneOnANilInterfaceStops(t *testing.T) {
-	scenariotest.PanicContaining(t, scenariotest.One(freshNil, (*box).only, "Any", func(b *box) bool { return !go2tla.Done("a") || b.done }), "",
+	scenariotest.PanicContaining(t, scenariotest.One(freshNil, (*box).only, "Any", func(b *box) bool { return !go2tla.Done("a") || b.done }),
 		"nil pointer dereference")
 }
 
@@ -117,7 +117,7 @@ func TestAWatcherThatHoldsAChannelOfTheScenarioStops(t *testing.T) {
 		t.Fatal("Go misses the closed channel")
 	}
 	check := scenariotest.One(freshShared, (*shared).closeAndPoll, "Seen", func(s *shared) bool { return !go2tla.Done("a") || s.seen })
-	scenariotest.UnfinishedBecause(t, check, "", "may give a channel of the scenario's")
+	scenariotest.UnfinishedBecause(t, check, "may give a channel of the scenario's")
 }
 
 // byDuration keys its channels by a duration.
@@ -140,7 +140,7 @@ func TestADurationTheCheckDoesNotKnowIsNoKey(t *testing.T) {
 		<-w.t.Done(time.Since(start))
 		w.seen = true
 	}
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, elapsed, "Seen", seen), "", "how much time passes between two readings of the clock")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, elapsed, "Seen", seen), "how much time passes between two readings of the clock")
 	known := func(w *waits) {
 		<-w.t.Done(time.Second)
 		w.seen = true

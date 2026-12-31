@@ -17,29 +17,30 @@ func callers(first, second func(*guarded)) go2tla.Scenario[*guarded] {
 // has still to return.
 func TestACallerThatReturnsHoldingALockLeavesTheOtherWaiting(t *testing.T) {
 	contract := scenariotest.Contract(t, "Held", anything, "INVARIANT Anything")
-	failure := scenariotest.Deadlock(t, callers((*guarded).keep, (*guarded).keep), contract)
+	failure := scenariotest.Deadlock(t, scenariotest.WithContract(callers((*guarded).keep, (*guarded).keep), contract))
 	if len(failure.Waiting) != 1 || !strings.Contains(failure.Waiting[0], " waits at held.go:16:2  g.mu.Lock") {
 		t.Errorf("want one caller waiting at held.go:16:2, got %q", failure.Waiting)
 	}
 	// Control: one such caller alone returns, and the run ends.
 	go2tla.Scenario[*guarded]{
-		Setup:  func() *guarded { return &guarded{} },
-		Actors: map[string]func(*guarded){"First": (*guarded).keep},
-	}.Verify(t, contract)
+		Setup:    func() *guarded { return &guarded{} },
+		Actors:   map[string]func(*guarded){"First": (*guarded).keep},
+		Contract: contract,
+	}.Verify(t)
 }
 
 // Go lets any goroutine unlock a mutex that is held, whoever locked it.
 func TestACallerMayUnlockALockAnotherHolds(t *testing.T) {
 	contract := scenariotest.Contract(t, "Free", anything, "INVARIANT Anything")
-	callers((*guarded).hold, (*guarded).release).Verify(t, contract)
+	scenariotest.WithContract(callers((*guarded).hold, (*guarded).release), contract).Verify(t)
 	// The second caller does free the first one's lock: a rule that says
 	// the first still holds it at the end fails.
 	kept := scenariotest.Contract(t, "Kept",
 		"EXTENDS GoData\nKept == GoDone(\"First\") /\\ GoDone(\"Second\") => goHeap[goRoot][\"mu\"] = \"First\"\n", "INVARIANT Kept")
-	callers((*guarded).hold, (*guarded).release).ExpectViolation(t, kept, "Kept")
+	scenariotest.WithContract(callers((*guarded).hold, (*guarded).release), kept).ExpectViolation(t, "Kept")
 
 	// Control: an unlock that finds the lock free stops the program.
-	scenariotest.PanicWithPrefix(t, callers((*guarded).hold, (*guarded).releaseAnyway), contract,
+	scenariotest.PanicWithPrefix(t, scenariotest.WithContract(callers((*guarded).hold, (*guarded).releaseAnyway), contract),
 		"sync: unlock of unlocked mutex")
 }
 
@@ -53,9 +54,9 @@ func TestTwoCallersMakeTwoObjectsAtOnePlace(t *testing.T) {
 		"  /\\ top # \"\" /\\ goHeap[top][\"below\"] \\notin {\"\", top}\n"+
 		"  /\\ goHeap[goHeap[top][\"below\"]][\"below\"] = \"\"\n", "INVARIANT Two")
 	fresh := func() *stack { return &stack{} }
-	scenariotest.TwoActors(fresh, (*stack).push, (*stack).push).Verify(t, contract)
+	scenariotest.WithContract(scenariotest.TwoActors(fresh, (*stack).push, (*stack).push), contract).Verify(t)
 	// Control: with one caller that adds nothing there is one entry.
-	scenariotest.TwoActors(fresh, (*stack).push, (*stack).idle).ExpectViolation(t, contract, "Two")
+	scenariotest.WithContract(scenariotest.TwoActors(fresh, (*stack).push, (*stack).idle), contract).ExpectViolation(t, "Two")
 }
 
 // A rule is tested in the states where every caller is at a synchronization
@@ -77,11 +78,11 @@ func TestARuleIsTestedWhereEveryCallerIsAtASynchronizationPoint(t *testing.T) {
 		Setup:  func() *seen { return &seen{} },
 		Actors: map[string]func(*seen){"Finisher": (*seen).finish, "Finder": (*seen).find},
 	}
-	check.Verify(t, contract)
+	scenariotest.WithContract(check, contract).Verify(t)
 	// Control: with a synchronization point between the unlock and the
 	// write, the state is one the model has, and the rule fails.
 	check.Actors["Finisher"] = (*seen).finishRelocked
-	check.ExpectViolation(t, contract, "DoneFirst")
+	scenariotest.WithContract(check, contract).ExpectViolation(t, "DoneFirst")
 }
 
 // A caller may have any name. The counterexample finds each caller in the
@@ -90,15 +91,17 @@ func TestACallerWithAQuoteInItsNameIsStillNamed(t *testing.T) {
 	const name = `A"B\C`
 	contract := scenariotest.Contract(t, "Held", anything, "INVARIANT Anything")
 	failure := scenariotest.Deadlock(t, go2tla.Scenario[*guarded]{
-		Setup:  func() *guarded { return &guarded{} },
-		Actors: map[string]func(*guarded){name: (*guarded).lockTwice},
-	}, contract)
+		Setup:    func() *guarded { return &guarded{} },
+		Actors:   map[string]func(*guarded){name: (*guarded).lockTwice},
+		Contract: contract,
+	})
 	if len(failure.Waiting) != 1 || !strings.HasPrefix(failure.Waiting[0], name+" waits at held.go:") {
 		t.Errorf("want the caller %s listed as waiting, got %q", name, failure.Waiting)
 	}
 	// Alone it stops the program, and the stop says where.
 	scenariotest.PanicWithPrefix(t, go2tla.Scenario[*guarded]{
-		Setup:  func() *guarded { return &guarded{} },
-		Actors: map[string]func(*guarded){name: (*guarded).releaseAnyway},
-	}, contract, "sync: unlock of unlocked mutex")
+		Setup:    func() *guarded { return &guarded{} },
+		Actors:   map[string]func(*guarded){name: (*guarded).releaseAnyway},
+		Contract: contract,
+	}, "sync: unlock of unlocked mutex")
 }

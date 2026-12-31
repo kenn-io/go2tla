@@ -26,14 +26,14 @@ func TestDirectSwapPreservesSum(t *testing.T) {
 		Setup:  fresh,
 		Actors: map[string]func(*state){"First": (*state).swap, "Second": (*state).swap},
 		Rules:  rules,
-	}.Verify(t, "")
+	}.Verify(t)
 
 	// Control: brokenSwap overwrites both fields with a, breaking SwapPreserved.
 	go2tla.Scenario[*state]{
 		Setup:  fresh,
 		Actors: map[string]func(*state){"First": (*state).brokenSwap, "Second": (*state).swap},
 		Rules:  rules,
-	}.ExpectViolation(t, "", "SwapPreserved")
+	}.ExpectViolation(t, "SwapPreserved")
 }
 
 func deepRules(s *state) bool {
@@ -78,9 +78,9 @@ func checkActor(t *testing.T, actor string, run, control func(*state), name stri
 		Actors: map[string]func(*state){actor: run},
 		Rules:  map[string]func(*state) bool{name: rule},
 	}
-	check.Verify(t, "")
+	check.Verify(t)
 	check.Actors[actor] = control
-	return check.ExpectViolation(t, "", name)
+	return check.ExpectViolation(t, name)
 }
 
 func TestNestedLocalsComputeExactTotals(t *testing.T) {

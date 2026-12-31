@@ -16,7 +16,7 @@ func TestTaggedCounter(t *testing.T) {
 			"Added": func(c *counter) bool { return !go2tla.Done("A") || c.n == 1 },
 		},
 	}
-	check.Verify(t, "")
+	check.Verify(t)
 	check.Actors["A"] = (*counter).idle
-	check.ExpectViolation(t, "", "Added")
+	check.ExpectViolation(t, "Added")
 }

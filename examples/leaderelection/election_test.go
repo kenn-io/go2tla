@@ -55,7 +55,7 @@ func TestNoSplitBrain(t *testing.T) {
 			"c": func(e *election) { newCandidate("c", e).campaign() },
 		},
 		Rules: rules,
-	}.Verify(t, "")
+	}.Verify(t)
 }
 
 // claimAnyway takes term next for id, under the lock, whatever the term is
@@ -92,7 +92,7 @@ func TestSplitBrainWithoutRecheck(t *testing.T) {
 			"c": func(e *election) { newCandidate("c", e).campaignWithoutRecheck() },
 		},
 		Rules: rules,
-	}.ExpectViolation(t, "", "NoSplitBrain")
+	}.ExpectViolation(t, "NoSplitBrain")
 	logSteps(t, failure)
 }
 
@@ -122,7 +122,7 @@ func TestNobodyLeadsFailsSomeoneLeads(t *testing.T) {
 			"c": func(e *election) { newCandidate("c", e).campaignWrongTerm() },
 		},
 		Rules: rules,
-	}.ExpectViolation(t, "", "SomeoneLeads")
+	}.ExpectViolation(t, "SomeoneLeads")
 	logSteps(t, failure)
 }
 

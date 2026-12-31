@@ -54,7 +54,7 @@ func TestAnErrorOfAnEncoder(t *testing.T) {
 				t.Fatal("Go changed the value")
 			}
 			reads(t, filed, run, sameArchive, changedArchive)
-			scenario(false, touched, run, sameArchive).ExpectViolation(t, "", "Same")
+			scenario(false, touched, run, sameArchive).ExpectViolation(t, "Same")
 		})
 	}
 }
@@ -84,7 +84,7 @@ func TestAnErrorAMethodGivesAnEncoder(t *testing.T) {
 				t.Fatal("Go did not change the value")
 			}
 			for _, follow := range modes {
-				err := scenario(follow, filed, run, sameArchive).Check(t.Context(), "")
+				err := scenario(follow, filed, run, sameArchive).Check(t.Context())
 				refused(t, err)
 				if !follow && !strings.Contains(err.Error(), "it passes it to a") {
 					t.Errorf("the refusal does not say what runs: %v", err)

@@ -24,7 +24,7 @@ func TestInterfaceReceiverIdentity(t *testing.T) {
 				t.Fatalf("Go gives %d, want 3", got)
 			}
 			check := scenariotest.One(empty, run, "NotThree", notThree)
-			scenariotest.UnfinishedBecause(t, check, "", "heldtypes.Coin", "Worth")
+			scenariotest.UnfinishedBecause(t, check, "heldtypes.Coin", "Worth")
 		})
 	}
 }

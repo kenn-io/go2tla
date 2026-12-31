@@ -58,34 +58,34 @@ func check(a, b func(*store), rules map[string]func(*store) bool) go2tla.Scenari
 // Two readers hold the lock at once; a writer holds it alone.
 func TestReadersShareAndAWriterHoldsAlone(t *testing.T) {
 	exclusive := map[string]func(*store) bool{"NoReaderBesideAWriter": noReaderBesideAWriter}
-	check((*store).reader, (*store).writer, exclusive).Verify(t, "")
-	check((*store).writer, (*store).writer, exclusive).Verify(t, "")
+	check((*store).reader, (*store).writer, exclusive).Verify(t)
+	check((*store).writer, (*store).writer, exclusive).Verify(t)
 	// Controls: a writer without the lock has a reader beside it, and two
 	// readers are in at once, each found by its rule.
-	check((*store).reader, (*store).unlockedWriter, exclusive).ExpectViolation(t, "", "NoReaderBesideAWriter")
-	check((*store).reader, (*store).reader, map[string]func(*store) bool{"NoTwoReaders": noTwoReaders}).ExpectViolation(t, "", "NoTwoReaders")
+	check((*store).reader, (*store).unlockedWriter, exclusive).ExpectViolation(t, "NoReaderBesideAWriter")
+	check((*store).reader, (*store).reader, map[string]func(*store) bool{"NoTwoReaders": noTwoReaders}).ExpectViolation(t, "NoTwoReaders")
 }
 
 // Two writers lose no update. Reading under the read lock and writing what
 // was read under the write lock loses one.
 func TestAnUpgradeFromTheReadLockLosesAnUpdate(t *testing.T) {
 	rule := map[string]func(*store) bool{"BothWrote": bothWrote}
-	check((*store).writer, (*store).writer, rule).Verify(t, "")
-	check((*store).upgrader, (*store).upgrader, rule).ExpectViolation(t, "", "BothWrote")
+	check((*store).writer, (*store).writer, rule).Verify(t)
+	check((*store).upgrader, (*store).upgrader, rule).ExpectViolation(t, "BothWrote")
 }
 
 // A reader that takes the read lock again while a writer waits deadlocks,
 // as in Go: the waiting writer keeps the second read out, and waits for
 // the first.
 func TestAReadLockTakenTwiceBesideAWriterDeadlocks(t *testing.T) {
-	check((*store).twiceReader, (*store).writer, anything).ExpectViolation(t, "", "")
+	check((*store).twiceReader, (*store).writer, anything).ExpectViolation(t, "")
 	// Control: with no writer, reading twice is fine.
-	check((*store).twiceReader, (*store).twiceReader, anything).Verify(t, "")
+	check((*store).twiceReader, (*store).twiceReader, anything).Verify(t)
 }
 
 // TryRLock may fail though nobody writes, as TryLock may.
 func TestTryRLockMayFail(t *testing.T) {
-	check((*store).tryReader, (*store).idle, map[string]func(*store) bool{"TookIt": tookIt}).ExpectViolation(t, "", "TookIt")
+	check((*store).tryReader, (*store).idle, map[string]func(*store) bool{"TookIt": tookIt}).ExpectViolation(t, "TookIt")
 }
 
 // Letting go of a lock nobody holds stops the program, with Go's message.
@@ -97,7 +97,7 @@ func TestUnlockingAnRWMutexNobodyHoldsStops(t *testing.T) {
 		{(*store).unlocker, "sync: Unlock of unlocked RWMutex"},
 		{(*store).runlocker, "sync: RUnlock of unlocked RWMutex"},
 	} {
-		scenariotest.PanicWithPrefix(t, check(test.run, (*store).idle, anything), "", test.want)
+		scenariotest.PanicWithPrefix(t, check(test.run, (*store).idle, anything), test.want)
 	}
 }
 
@@ -116,13 +116,13 @@ func neverTookIt(s *store) bool {
 // that took it share it.
 func TestTryLockAndTryRLockTakeTheLock(t *testing.T) {
 	exclusive := map[string]func(*store) bool{"NoReaderBesideAWriter": noReaderBesideAWriter}
-	check((*store).tryWriter, (*store).reader, exclusive).Verify(t, "")
-	check((*store).tryWriter, (*store).tryWriter, exclusive).Verify(t, "")
-	check((*store).tryHeldReader, (*store).writer, exclusive).Verify(t, "")
+	check((*store).tryWriter, (*store).reader, exclusive).Verify(t)
+	check((*store).tryWriter, (*store).tryWriter, exclusive).Verify(t)
+	check((*store).tryHeldReader, (*store).writer, exclusive).Verify(t)
 	// Controls: each can succeed, and two readers that tried are in at once.
-	check((*store).tryWriter, (*store).idle, map[string]func(*store) bool{"NeverTook": neverTookIt}).ExpectViolation(t, "", "NeverTook")
-	check((*store).tryHeldReader, (*store).idle, map[string]func(*store) bool{"NeverTook": neverTookIt}).ExpectViolation(t, "", "NeverTook")
-	check((*store).tryHeldReader, (*store).tryHeldReader, map[string]func(*store) bool{"NoTwoReaders": noTwoReaders}).ExpectViolation(t, "", "NoTwoReaders")
+	check((*store).tryWriter, (*store).idle, map[string]func(*store) bool{"NeverTook": neverTookIt}).ExpectViolation(t, "NeverTook")
+	check((*store).tryHeldReader, (*store).idle, map[string]func(*store) bool{"NeverTook": neverTookIt}).ExpectViolation(t, "NeverTook")
+	check((*store).tryHeldReader, (*store).tryHeldReader, map[string]func(*store) bool{"NoTwoReaders": noTwoReaders}).ExpectViolation(t, "NoTwoReaders")
 }
 
 // A message about an RWMutex names it.

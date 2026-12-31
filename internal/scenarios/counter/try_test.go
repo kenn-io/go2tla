@@ -30,13 +30,13 @@ func TestTryLockIsReadWhereverItIsWritten(t *testing.T) {
 			if c.n != 1 {
 				t.Fatalf("Go counts %d, and the fixture is written to count 1", c.n)
 			}
-			alone(run).ExpectViolation(t, rule("NotGos", gos), "NotGos")
-			alone(run).Verify(t, rule("Once", `Count # 11 /\ (Count = 10 => Held)`))
+			scenariotest.WithContract(alone(run), rule("NotGos", gos)).ExpectViolation(t, "NotGos")
+			scenariotest.WithContract(alone(run), rule("Once", `Count # 11 /\ (Count = 10 => Held)`)).Verify(t)
 		})
 	}
 	// Control: without the first attempt, a count of 1 is a second attempt
 	// that failed, with the lock free.
-	alone((*counter).tryNotMade).Verify(t, rule("NotGos", gos))
+	scenariotest.WithContract(alone((*counter).tryNotMade), rule("NotGos", gos)).Verify(t)
 }
 
 // Three calls that lock, in one statement, have one order: no call can
@@ -47,8 +47,8 @@ func TestCallsThatLockInOneStatementHaveOneOrder(t *testing.T) {
 	contract := scenariotest.Contract(t, "Six",
 		"EXTENDS GoData\nSix == GoDone(\"First\") /\\ GoDone(\"Second\") => goHeap[goRoot][\"n\"] = 6\n", "INVARIANT Six")
 	check := scenariotest.TwoActors(func() *tally { return &tally{} }, (*tally).threeLocked, (*tally).threeLocked)
-	check.Verify(t, contract, go2tla.MaxStates(1000))
+	scenariotest.WithContract(check, contract).Verify(t, go2tla.MaxStates(1000))
 	// Control: the limit is one this search can pass, so it stops one that
 	// is much larger.
-	scenariotest.Unfinished(t, check, contract, go2tla.MaxStates(100))
+	scenariotest.Unfinished(t, scenariotest.WithContract(check, contract), go2tla.MaxStates(100))
 }

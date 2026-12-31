@@ -84,14 +84,14 @@ func agrees(t *testing.T, run func(*box)) {
 		t.Fatal("Go does not set ok")
 	}
 	check := scenariotest.One(fresh, run, "Agrees", observed)
-	check.Verify(t, "")
+	check.Verify(t)
 	check.Rules["Agrees"] = opposite
-	check.ExpectViolation(t, "", "Agrees")
+	check.ExpectViolation(t, "Agrees")
 
 	check.FollowLibrarySource = true
 	check.Actors["b"] = func(b *box) { b.nilID = uuid.Nil() == uuid.UUID{} }
 	check.Rules["Agrees"] = observed
-	check.Verify(t, "")
+	check.Verify(t)
 }
 
 func TestDurationsAgreeWithGo(t *testing.T) {
@@ -276,7 +276,7 @@ func TestPrintingADuration(t *testing.T) {
 		"reads the text of a *wait at":          func(b *box) { p := &wait{b.d}; b.ok = fmt.Sprintf("%v", p) == "" },
 		"reads the text of a float64 at":        func(b *box) { b.ok = fmt.Sprintf("%v", b.d.Hours()) == "" },
 	} {
-		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Any", observed), "", want)
+		scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Any", observed), want)
 	}
 }
 
@@ -303,7 +303,7 @@ func TestNoDurationIsSampled(t *testing.T) {
 	scenariotest.Breaks(t, fresh, short, "NoBytes", opposite)
 	// What else Sprint is given may write as it prints itself.
 	writes := func(b *box) { _ = fmt.Sprint(b.d, noisy{&b.n}) }
-	if err := scenariotest.One(fresh, writes, "Any", observed).Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "noisy") {
+	if err := scenariotest.One(fresh, writes, "Any", observed).Check(t.Context()); err == nil || !strings.Contains(err.Error(), "noisy") {
 		t.Errorf("want the String method that writes refused, got %v", err)
 	}
 	for name, run := range map[string]func(*box){
@@ -314,18 +314,18 @@ func TestNoDurationIsSampled(t *testing.T) {
 	} {
 		for _, rule := range []func(*box) bool{observed, opposite} {
 			t.Run("Sprint of "+name, func(t *testing.T) {
-				scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Sampled", rule), "", "reads fmt.Sprint at")
+				scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Sampled", rule), "reads fmt.Sprint at")
 			})
 		}
 	}
 	through := func(b *box) { var s fmt.Stringer = b.d; b.ok = s.String() == "" }
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, through, "Sampled", observed), "", "reads fmt.Stringer.String at")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, through, "Sampled", observed), "reads fmt.Stringer.String at")
 	hours := func(b *box) { b.ok = b.d.Hours() != 3 }
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, hours, "Sampled", observed), "", "compares")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, hours, "Sampled", observed), "compares")
 	dropped := func(b *box) { var s fmt.Stringer = b.d; _ = s.String(); b.ok = true }
 	scenariotest.Verify(t, fresh, dropped, "Dropped", observed)
 	stored := func(b *box) { count := b.d.Milliseconds; b.ok = count() < 3 }
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, stored, "Sampled", observed), "", "a method of another package")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, stored, "Sampled", observed), "a method of another package")
 }
 
 // A number another package's call gives is a sample, and an exact count of a
@@ -350,10 +350,10 @@ func TestNoZeroHidesInWhatALibraryGives(t *testing.T) {
 			if test.run(inGo); inGo.ok {
 				t.Fatal("Go gives a duration that is not zero")
 			}
-			scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, test.run, "Zero", observed), "", test.reason)
+			scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, test.run, "Zero", observed), test.reason)
 			check := scenariotest.One(fresh, test.run, "Zero", observed)
 			check.Stubs = test.stub
-			check.ExpectViolation(t, "", "Zero")
+			check.ExpectViolation(t, "Zero")
 		})
 	}
 	// What stands beside a duration in a later element varies as before.
@@ -385,10 +385,10 @@ func TestNoZeroHidesInWhatALibraryGives(t *testing.T) {
 	keep := func(b *box) { b.waits = lib.Waits(b.d) }
 	none := func(b *box) bool { return b.waits["last"] == 0 }
 	const inRule = "a rule reads a time or a duration under a key a map does not hold"
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, keep, "None", none), "", inRule)
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, keep, "None", none), inRule)
 	byName := func(b *box) { p := lib.Draw(b.d); b.legs = p.Named }
 	copied := func(b *box) bool { leg := b.legs["last"]; return leg.Out == 0 }
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, byName, "None", copied), "", inRule)
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, byName, "None", copied), inRule)
 	own := func(b *box) { b.waits = map[string]time.Duration{"first": b.d} }
 	scenariotest.Verify(t, fresh, own, "None", none)
 	scenariotest.Breaks(t, fresh, own, "NoFirst", func(b *box) bool { return b.waits["first"] == 0 })
@@ -469,7 +469,7 @@ func TestACountIsNotComparedWithASample(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, rule := range []func(*box) bool{observed, opposite} {
-				scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Any", rule), "", "beside numbers or texts it made up")
+				scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Any", rule), "beside numbers or texts it made up")
 			}
 		})
 	}
@@ -481,9 +481,9 @@ func TestACountIsNotComparedWithASample(t *testing.T) {
 	// With a stub for the call, the check finds what Go does.
 	check := scenariotest.One(fresh, func(b *box) { n, _ := strconv.Atoi(b.text); b.ok = b.d.Milliseconds() >= int64(n) }, "Longer", observed)
 	check.Stubs = map[string]any{"strconv.Atoi": func(string) (int, error) { return 600_001, nil }}
-	check.ExpectViolation(t, "", "Longer")
+	check.ExpectViolation(t, "Longer")
 	check.Stubs = map[string]any{"strconv.Atoi": func(string) (int, error) { return 600_000, nil }}
-	check.Verify(t, "")
+	check.Verify(t)
 
 	// The message names every call to stub, also one the code reaches later.
 	later := func(b *box) {
@@ -491,16 +491,16 @@ func TestACountIsNotComparedWithASample(t *testing.T) {
 		b.ok = b.d.Milliseconds() >= int64(n)
 		b.text = strconv.Quote(b.text)
 	}
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, later, "Any", observed), "", "(strconv.Atoi, strconv.Quote)")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, later, "Any", observed), "(strconv.Atoi, strconv.Quote)")
 
 	// A call through a variable is named by the function, which takes the stub.
 	stored := func(b *box) { parse := strconv.Atoi; n, _ := parse(b.text); b.ok = b.d.Milliseconds() >= int64(n) }
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, stored, "Any", observed), "", "(strconv.Atoi)")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, stored, "Any", observed), "(strconv.Atoi)")
 	search := func(b *box) {
 		index := strings.IndexFunc
 		b.ok = b.d.Milliseconds() >= int64(index(b.text, func(r rune) bool { return r == 'x' }))
 	}
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, search, "Any", observed), "", "(strings.IndexFunc)")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, search, "Any", observed), "(strings.IndexFunc)")
 
 	// What a library gives may hide a number or a text in a field. It may also
 	// give none, and then nothing is compared.
@@ -531,11 +531,11 @@ func TestACountIsNotComparedWithASample(t *testing.T) {
 				t.Fatal("Go finds the number too large, or the texts equal")
 			}
 			for _, rule := range []func(*box) bool{compared, func(b *box) bool { return b.n != 7 || !b.ok }} {
-				scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, test.run, "Any", rule), "", "beside numbers or texts it made up")
+				scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, test.run, "Any", rule), "beside numbers or texts it made up")
 			}
 			check := scenariotest.One(fresh, test.run, "Any", compared)
 			check.Stubs = test.stub
-			check.ExpectViolation(t, "", "Any")
+			check.ExpectViolation(t, "Any")
 		})
 	}
 
@@ -605,11 +605,11 @@ func TestADurationTheModelCannotHoldEndsTheCheck(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			scenariotest.Run(t, fresh, tc.run)
 			for _, rule := range []func(*box) bool{observed, opposite} {
-				scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, tc.run, "Any", rule), "", tc.want)
+				scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, tc.run, "Any", rule), tc.want)
 			}
 		})
 	}
-	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, func(b *box) { b.d /= time.Duration(b.n - 3) }, "Any", observed), "", "panic: runtime error: integer divide by zero")
+	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, func(b *box) { b.d /= time.Duration(b.n - 3) }, "Any", observed), "panic: runtime error: integer divide by zero")
 }
 
 // A duration a library call gives compares either way, however long.

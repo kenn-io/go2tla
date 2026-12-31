@@ -50,9 +50,9 @@ func TestExclusiveOnce(t *testing.T) {
 			}
 			s := scenariotest.One(newGuard, run, "Once", func(g *guard) bool { return !go2tla.Done("a") || g.n == 1 && g.first == 1 })
 			s.FollowLibrarySource = true
-			s.Verify(t, "")
+			s.Verify(t)
 			s.Rules["Once"] = func(g *guard) bool { return !go2tla.Done("a") || g.n == 2 }
-			s.ExpectViolation(t, "", "Once")
+			s.ExpectViolation(t, "Once")
 		})
 	}
 }
@@ -68,7 +68,7 @@ func TestOnceFuncOutsideDomain(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := scenariotest.One(newGuard, tc.run, "Same", func(g *guard) bool { return g.first == g.n })
 			s.FollowLibrarySource = true
-			if err := s.Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if err := s.Check(t.Context()); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want %s, got %v", tc.want, err)
 			}
 		})

@@ -37,11 +37,11 @@ func TestTransactionHandle(t *testing.T) {
 		},
 		Rules: map[string]func(*store) bool{"Committed": ends},
 	}
-	s.Verify(t, "")
+	s.Verify(t)
 	s.Actors["a"] = func(s *store) {
 		tx, _ := s.db.Begin()
 		tx.Commit()
 		s.done = tx.Commit() == nil
 	}
-	s.ExpectViolation(t, "", "Committed")
+	s.ExpectViolation(t, "Committed")
 }

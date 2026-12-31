@@ -17,14 +17,14 @@ func pair(run func(*counter)) go2tla.Scenario[*counter] {
 // update under it is never lost. Each control lets the lock go in between.
 func TestADeferredUnlockHoldsTheLockToTheReturn(t *testing.T) {
 	contract := scenariotest.Contract(t, "Counted", "EXTENDS GoData\nCounted == GoDone(\"First\") /\\ GoDone(\"Second\") => goHeap[goRoot][\"n\"] = 2\n", "INVARIANT Counted")
-	pair((*counter).add).Verify(t, contract)
-	pair((*counter).addRelocked).ExpectViolation(t, contract, "Counted")
+	scenariotest.WithContract(pair((*counter).add), contract).Verify(t)
+	scenariotest.WithContract(pair((*counter).addRelocked), contract).ExpectViolation(t, "Counted")
 	// get returns under its lock and lets it go after: its caller then
 	// locks again, so the add is not atomic.
-	pair((*counter).addViaGet).ExpectViolation(t, contract, "Counted")
+	scenariotest.WithContract(pair((*counter).addViaGet), contract).ExpectViolation(t, "Counted")
 	// The same with the unlock in a deferred literal.
-	pair((*counter).addInALiteral).Verify(t, contract)
-	pair((*counter).addAfterTheUnlock).ExpectViolation(t, contract, "Counted")
+	scenariotest.WithContract(pair((*counter).addInALiteral), contract).Verify(t)
+	scenariotest.WithContract(pair((*counter).addAfterTheUnlock), contract).ExpectViolation(t, "Counted")
 }
 
 // Deferred calls run when the function returns, the last one deferred
@@ -56,8 +56,8 @@ func TestDeferredCallsRunAsGoRunsThem(t *testing.T) {
 				return scenariotest.Contract(t, name, "EXTENDS GoData\n"+name+" == GoDone(\"A\") => goHeap[goRoot][\"out\"] "+op+" "+strconv.Itoa(c.out)+"\n", "INVARIANT "+name)
 			}
 			check := scenariotest.Actor(fresh, run)
-			check.Verify(t, rule("AsGo", "="))
-			check.ExpectViolation(t, rule("NotGo", "#"), "NotGo")
+			scenariotest.WithContract(check, rule("AsGo", "=")).Verify(t)
+			scenariotest.WithContract(check, rule("NotGo", "#")).ExpectViolation(t, "NotGo")
 		})
 	}
 }

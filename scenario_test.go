@@ -103,15 +103,16 @@ func TestScenarioNamedBySourceReadsTheFunctionsItNames(t *testing.T) {
 		"EXTENDS GoData\nCounted == GoDone(\"First\") /\\ GoDone(\"Second\") => goHeap[goRoot][\"n\"] = 2\n", "Counted")
 	check := go2tla.SourceScenario{
 		File: "testdata/scenario/tally.go", Setup: "fresh",
-		Actors: map[string]string{"First": "add", "Second": "add"},
+		Actors:   map[string]string{"First": "add", "Second": "add"},
+		Contract: path,
 	}
 	checkModule(t, "Tally", check.Actors)
-	check.Verify(t, path)
+	check.Verify(t)
 
 	// Control: one caller named differently lets go of the lock between its
 	// read and its write, and an update is lost.
 	check.Actors = map[string]string{"First": "add", "Second": "addRelocked"}
-	failure := check.ExpectViolation(t, path, "Counted")
+	failure := check.ExpectViolation(t, "Counted")
 	// The caller named addRelocked is the one that locks a second time.
 	const relock = "Second  testdata/scenario/callers.go:20:2  t.mu.Lock"
 	if !slices.ContainsFunc(failure.Steps, func(step string) bool { return strings.HasPrefix(step, relock) }) {

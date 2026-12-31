@@ -39,10 +39,10 @@ func TestAContractReadsAStructFieldByField(t *testing.T) {
 		return scenariotest.Contract(t, name, "EXTENDS GoData, Integers\nSeg == goHeap[goRoot][\"seg\"]\n"+
 			name+" == GoDone(\"A\") => Seg[\"from\"][\"x\"] = 40 /\\ Seg[\"to\"][\"y\"] = 2 /\\ Seg[\"to\"][\"x\"] = "+x+" /\\ Seg[\"name\"] = \"a\"\n", "INVARIANT "+name)
 	}
-	scenariotest.Actor(fresh, (*box).nestedWrite).Verify(t, rule("Kept", "0"))
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).nestedWrite), rule("Kept", "0")).Verify(t)
 	// Control: the other function leaves another number there.
-	scenariotest.Actor(fresh, (*box).nestedWriteControl).ExpectViolation(t, rule("Kept", "0"), "Kept")
-	scenariotest.Actor(fresh, (*box).nestedWriteControl).Verify(t, rule("Kept", "5"))
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).nestedWriteControl), rule("Kept", "0")).ExpectViolation(t, "Kept")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).nestedWriteControl), rule("Kept", "5")).Verify(t)
 }
 
 // What stops a Go program on a struct stops the model, with Go's message
@@ -59,7 +59,7 @@ func TestWhatStopsAGoProgramOnAStructStopsTheModel(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			want := scenariotest.GoPanic(t, fresh(), test.run) + " at " + test.at
-			scenariotest.PanicWithPrefix(t, scenariotest.Actor(fresh, test.run), scenariotest.Stored(t, 42), want)
+			scenariotest.PanicWithPrefix(t, scenariotest.WithContract(scenariotest.Actor(fresh, test.run), scenariotest.Stored(t, 42)), want)
 		})
 	}
 }
@@ -79,15 +79,15 @@ func TestAMutexInsideAStructIsTheLockItIs(t *testing.T) {
 		return scenariotest.TwoActors(func() *guarded { return &guarded{} }, run, run)
 	}
 	rule := counted(t, `goHeap[goRoot]["n"]`, "2")
-	embedded((*guarded).add).Verify(t, rule)
-	embedded((*guarded).addRelocked).ExpectViolation(t, rule, "Counted")
+	scenariotest.WithContract(embedded((*guarded).add), rule).Verify(t)
+	scenariotest.WithContract(embedded((*guarded).addRelocked), rule).ExpectViolation(t, "Counted")
 
 	nested := func(run func(*vault)) go2tla.Scenario[*vault] {
 		return scenariotest.TwoActors(func() *vault { return &vault{} }, run, run)
 	}
 	rule = counted(t, `goHeap[goRoot]["in"]["n"]`, "2")
-	nested((*vault).add).Verify(t, rule)
-	nested((*vault).addRelocked).ExpectViolation(t, rule, "Counted")
+	scenariotest.WithContract(nested((*vault).add), rule).Verify(t)
+	scenariotest.WithContract(nested((*vault).addRelocked), rule).ExpectViolation(t, "Counted")
 }
 
 func freshDesk() *desk { return &desk{cur: &cell{}} }
@@ -123,7 +123,7 @@ func TestACopyOfAStructWithAMutexIsRefused(t *testing.T) {
 	}
 	// Control: locked where it is, the struct is read.
 	rule := scenariotest.Contract(t, "One", "EXTENDS GoData\nOne == GoDone(\"A\") => goHeap[goRoot][\"n\"] = 1\n", "INVARIANT One")
-	go2tla.SourceScenario{File: file, Setup: "fresh", Actors: map[string]string{"A": "inPlace"}}.Verify(t, rule)
+	go2tla.SourceScenario{File: file, Setup: "fresh", Actors: map[string]string{"A": "inPlace"}, Contract: rule}.Verify(t)
 }
 
 // asGo requires the model of a function to store what Go stores, and
@@ -137,8 +137,8 @@ func asGo[T any](t *testing.T, setup func() T, run func(T), out func(T) int) {
 	rule := func(name, body string) string {
 		return scenariotest.Contract(t, name, "EXTENDS GoData, Integers\nOut == goHeap[goRoot][\"out\"]\n"+name+" == GoDone(\"A\") => "+body+"\n", "INVARIANT "+name)
 	}
-	check.Verify(t, rule("AsGo", "Out = "+strconv.Itoa(out(own))))
-	check.ExpectViolation(t, rule("NotGo", "Out # "+strconv.Itoa(out(own))), "NotGo")
+	scenariotest.WithContract(check, rule("AsGo", "Out = "+strconv.Itoa(out(own)))).Verify(t)
+	scenariotest.WithContract(check, rule("NotGo", "Out # "+strconv.Itoa(out(own)))).ExpectViolation(t, "NotGo")
 }
 
 // A pointer kept in an object is read after the call beside it, and so is
@@ -167,9 +167,9 @@ func TestAFieldOnTheRightOfAndIsReadOnlyWhereGoGetsToIt(t *testing.T) {
 			t.Fatalf("Go stores %d, and the fixture is written to store 42", got)
 		}
 	}
-	scenariotest.Actor(fresh, (*box).skippedConversion).Verify(t, scenariotest.Stored(t, 42))
-	scenariotest.Actor(fresh, (*box).skippedConversion).ExpectViolation(t, scenariotest.Stored(t, 0), "Stored")
-	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, (*box).reachedConversion), scenariotest.Stored(t, 42),
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).skippedConversion), scenariotest.Stored(t, 42)).Verify(t)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).skippedConversion), scenariotest.Stored(t, 0)).ExpectViolation(t, "Stored")
+	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).reachedConversion), scenariotest.Stored(t, 42)),
 		"structs.go:")
 }
 
@@ -181,9 +181,9 @@ func TestAStoreThroughANilMapsEntryStopsAtThePointer(t *testing.T) {
 	rule := func(name string, n int) string {
 		return scenariotest.Contract(t, name, "EXTENDS GoData\n"+name+" == goFatal # \"\" => goHeap[goRoot][\"out\"] = "+strconv.Itoa(n)+"\n", "INVARIANT "+name)
 	}
-	failure := scenariotest.Panic(t, scenariotest.Actor(fresh, (*box).throughANilMap), rule("Stored", 42))
+	failure := scenariotest.Panic(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).throughANilMap), rule("Stored", 42)))
 	if got := failure.State["fatal error"]; !strings.HasPrefix(got, want+" at structs.go:") || failure.Broke != "" {
 		t.Errorf("fatal error %q and broken rule %q, want Go's %q and no rule", got, failure.Broke, want)
 	}
-	scenariotest.StopBreaks(t, scenariotest.Actor(fresh, (*box).throughANilMap), rule("NotStored", 0), "NotStored")
+	scenariotest.StopBreaks(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).throughANilMap), rule("NotStored", 0)), "NotStored")
 }

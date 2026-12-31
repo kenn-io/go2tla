@@ -31,9 +31,9 @@ func TestAContractReadsACellWithGoField(t *testing.T) {
 	// The record does not hold what GoField reads.
 	check := go2tla.Scenario[*Keeper]{Setup: NewKeeper, Actors: map[string]func(*Keeper){"a": (*Keeper).Field}}
 	direct := scenariotest.Contract(t, "Direct", "EXTENDS GoData, Integers\nDirect == GoDone(\"a\") => goHeap[goRoot][\"Box\"][\"N\"] = GoField(goRoot, \"Box.N\")\n", "INVARIANT Direct")
-	err := check.Check(t.Context(), direct)
+	err := scenariotest.WithContract(check, direct).Check(t.Context())
 	if errors.Is(err, go2tla.ErrNoChecker) {
-		check.Verify(t, direct)
+		scenariotest.WithContract(check, direct).Verify(t)
 	}
 	if want := `to argument "N", which is not in the domain of the function`; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("want %q, got: %v", want, err)

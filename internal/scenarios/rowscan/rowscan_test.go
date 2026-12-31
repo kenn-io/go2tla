@@ -13,8 +13,8 @@ func one(name string, rule func(*store) bool) go2tla.Scenario[*store] {
 
 // Scan fills the generation with a made-up value, or leaves it as it was.
 func TestAScanOfAnInterfaceFills(t *testing.T) {
-	one("Sample", func(s *store) bool { return s.gen == 5 || s.gen == 0 || s.gen == 1 }).Verify(t, "")
-	one("Kept", func(s *store) bool { return !s.done || s.gen == 5 }).ExpectViolation(t, "", "Kept")
+	one("Sample", func(s *store) bool { return s.gen == 5 || s.gen == 0 || s.gen == 1 }).Verify(t)
+	one("Kept", func(s *store) bool { return !s.done || s.gen == 5 }).ExpectViolation(t, "Kept")
 }
 
 // Scan fills bytes declared nil just before: they stay nil, or hold one

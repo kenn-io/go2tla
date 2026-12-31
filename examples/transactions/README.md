@@ -9,7 +9,7 @@
 It has two controls:
 
 - `TestAReadWithoutTheLockLosesAnUpdate` reads the balances before it takes the locks, as a plain `SELECT` before an `UPDATE` does, and fails on `NoLostUpdate`.
-- `TestOppositeLockOrdersDeadlock` locks the row it takes from first, so the two transfers lock the rows in opposite orders. It expects a deadlock: `ExpectViolation(t, "", "")`, where the empty rule name asks for one.
+- `TestOppositeLockOrdersDeadlock` locks the row it takes from first, so the two transfers lock the rows in opposite orders. It expects a deadlock: `ExpectViolation(t, "")`, where the empty rule name asks for one.
 
 ## Run it
 
