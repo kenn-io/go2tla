@@ -27,7 +27,10 @@ type Desk struct {
 	ends   time.Time
 	closed bool
 	late   int
-	now    func() time.Time
+	got    int
+
+	left, right chan int
+	now         func() time.Time
 }
 
 func (d *Desk) Put() { d.front.put() }
@@ -121,4 +124,27 @@ func (d *Desk) Load() {
 	d.mu.Lock()
 	d.late = c.id + c.year
 	d.mu.Unlock()
+}
+
+// Offer sends to a caller that waits already, on either of two channels, and
+// does the same on two lines. With no one there it lets a later one go on.
+func (d *Desk) Offer() {
+	select {
+	case d.left <- 1:
+		d.late = 5
+	case d.right <- 1:
+		d.late = 5
+	default:
+		close(d.left)
+	}
+}
+
+// Take waits on both of the channels Offer sends on.
+func (d *Desk) Take() {
+	select {
+	case <-d.left:
+		d.got = 1
+	case <-d.right:
+		d.got = 2
+	}
 }

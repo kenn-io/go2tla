@@ -262,6 +262,10 @@ func readable(state string) string {
 // whether the next one begins, as an instruction at a synchronization point
 // runs only as the first of its step.
 //
+// Two ways through a step may leave the same memory, as where either of two
+// waiting callers goes on. So a way counts only if it leaves all that the step
+// did: who is woken and with what, and what the goroutines it started hold.
+//
 // The front of the search is every state the instructions so far can lead to,
 // and the path is read back from the state the step ended in. Each is kept
 // behind its text, and texts are compared: the checker fails where it has to
@@ -276,7 +280,10 @@ GoReplayBegin(from, s, actor) == [s EXCEPT !.l = from.goLocals[actor], !.pc = fr
 GoReplayMet(to, s) == s.pc = to.goPC[s.me] /\ GoReplaySame(s.l, to.goLocals[s.me])
 GoReplayRest(t) == ~t.go /\ GoReplayStop(t.s)
 GoReplayLast(t) == t.left = <<>> \/ t.s.f # "" \/ t.s.x # ""
-GoReplayDone(to, t) == GoReplayRest(t) /\ GoReplayLast(t) /\ GoReplayMet(to, t.s) /\ GoReplaySameHeap(t.s.h, to.goHeap)
+GoReplayDone(to, t) ==
+  /\ GoReplayRest(t) /\ GoReplayLast(t) /\ GoReplayMet(to, t.s) /\ t.s.f = to.goFatal /\ t.s.x = to.goStop
+  /\ GoReplaySameHeap(t.s.h, to.goHeap) /\ GoReplaySame(t.s.k, to.goWake) /\ GoReplaySame(t.s.w, to.goRanged)
+  /\ \A g \in DOMAIN t.s.n : g \in DOMAIN to.goLocals /\ GoReplaySame(t.s.n[g], to.goLocals[g])
 GoReplayNexts(from, to, t, alone) ==
   IF ~GoReplayRest(t) THEN
     IF alone /\ GoReplayOne(t.s) THEN {<<"", [s |-> CHOOSE s \in GoReplayRun(t.s) : TRUE, left |-> t.left, go |-> FALSE]>>}
