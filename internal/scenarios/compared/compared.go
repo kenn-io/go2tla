@@ -341,6 +341,17 @@ func (b *box) nested() {
 	b.setHit(r.Meta.Code == 429)
 }
 
+// switched compares the number in the case of a type switch.
+func (b *box) switched() {
+	var x any = number(b.in)
+	switch v := x.(type) {
+	case string:
+		b.setHit(v == "")
+	case int:
+		b.setHit(v == 404)
+	}
+}
+
 func (b *box) allocated() {
 	p := new(number(b.in))
 	b.setHit(*p > 5)
