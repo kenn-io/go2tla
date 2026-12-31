@@ -1,7 +1,52 @@
-// Command go2tla helps write a check for code that already exists. It
-// finds functions worth checking, lists the calls and conditions a function
-// offers to bind, and writes a starter test, contract and config beside it.
-// The check itself runs in go test.
+// Command go2tla helps write Model-based checks for existing Go code and
+// inspects the Everystate checker installation. The checks themselves run in
+// go test.
+//
+// Install and run it as a Go tool:
+//
+//	go get -tool go.kenn.io/go2tla/cmd/go2tla
+//	go tool go2tla help
+//
+// # Commands
+//
+//	go2tla scan [-all] [DIR|FILE]
+//
+// Lists non-test functions under DIR (default ".") or in FILE that take a lock
+// or use a sync type with built-in meaning and can be modeled, followed by
+// sync values in shapes a Model cannot follow. In a Git repository it reads
+// tracked and untracked files while skipping ignored ones, vendor, testdata,
+// node_modules, and dot-directories. Pass -all to also list functions the
+// generator cannot model, with the reason.
+//
+//	go2tla inspect [-follow CALL=FUNCTION] FILE [FUNCTION]
+//
+// Lists the calls, assignments, conditions, channel operations, go statements,
+// and sync types that FUNCTION offers a Model to bind, along with functions
+// each call can follow. Without FUNCTION, it summarizes every function in
+// FILE. Repeat -follow CALL=FUNCTION (for example, r.reserve=Resolver.reserve)
+// to also list each followed function with keys spelled as the caller spells
+// them.
+//
+//	go2tla init [-contract NAME] [-actors A,B] [-follow CALL=FUNCTION] FILE FUNCTION...
+//
+// Writes a starter Model check beside FILE: NAME.tla, NAME.cfg, and
+// name_go2tla_test.go. One function runs across all actors; several functions
+// race each other, one caller each. It refuses to overwrite existing files or
+// model unsupported functions. Pass -contract NAME for the contract module
+// name (default: the function name, capitalized), -actors A,B for
+// comma-separated caller names (default: First,Second for one function, or one
+// name per function), and repeatable -follow CALL=FUNCTION to add Model.Follow
+// entries.
+//
+//	go2tla doctor
+//
+// Prints which Everystate checker a check runs, its version, and where it came
+// from, fetching go2tla's own copy if none is available. It fails if no
+// working checker is available, and warns if EVERYSTATE_BIN points to a
+// different version than go2tla.Version.
+//
+// FUNCTION is a function name, or Type.method when several types share the
+// name. Run "go2tla COMMAND -h" to see a command's flags.
 package main
 
 import (

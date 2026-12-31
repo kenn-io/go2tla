@@ -56,8 +56,8 @@ import (
 // callers by the test's name. In that second run Conform records and then
 // ends the test, so nothing after the call runs there.
 //
-// Like Verify it skips the test without the Everystate executable on a
-// developer machine, and fails it in CI.
+// Like [Verify], Conform skips the test on a developer machine when no checker
+// is found and none can be fetched, and fails it in CI; see [ErrNoChecker].
 func Conform(t testing.TB, model Model, contract string, callers func() map[string]func(), runs ...Run) {
 	t.Helper()
 	if dir := os.Getenv(recordDir); dir != "" {

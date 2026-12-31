@@ -40,6 +40,7 @@ const (
 // by its Go name: c.mu.Lock, c.mu.Unlock. The Go types must say the value is
 // of the Kind's type.
 type Primitive struct {
+	// Kind is the built-in Go sync type (Mutex, RWMutex, or Once).
 	Kind Kind
 	// Name says which object the key means. Entries with one Name are one
 	// object, so "r.mu" in a caller and "st.mu" in the function it calls can
@@ -109,13 +110,14 @@ type entry struct {
 	places map[*routineBody][]place
 }
 
-// SyncChoiceError reports a Sync entry of any Kind whose key the Go types
-// place at more than one fixed place, such as s.mu on two types. The model
-// cannot tell whether the callers share it, and either guess can hide a
-// race, so the entry needs Name for one shared value or ByActor for one value
-// per caller. A value not at a fixed place, such as a local mutex, is refused
-// with a SyncPlaceError instead, and a local that holds a function made by
-// sync.OnceFunc is each caller's own without a choice.
+// SyncChoiceError is returned by [Generate] and [Check] for a [Model.Sync]
+// entry of any [Kind] whose key the Go types place at more than one fixed
+// place, such as s.mu on two types. The model cannot tell whether the callers
+// share it, and either guess can hide a race, so the entry needs Name for one
+// shared value or ByActor for one value per caller. A value not at a fixed
+// place, such as a local mutex, is refused with a [*SyncPlaceError] instead; a
+// local holding a function made by sync.OnceFunc is each caller's own without
+// a choice.
 type SyncChoiceError struct {
 	// Key is the Model.Sync key. Kind is its Kind. Places describes where
 	// the types put the value.

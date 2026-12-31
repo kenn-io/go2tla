@@ -13,9 +13,10 @@ import (
 	"golang.org/x/tools/go/cfg"
 )
 
-// Outline lists what one function offers a Model: the exact text of each call
-// and branch condition, as Model.Calls and Model.Conditions must spell it, and
-// the constructs that keep the function out of the supported subset.
+// Outline is the result of [Inspect], [InspectFile], and [InspectModel], used
+// by tooling such as cmd/go2tla to list what one function offers a [Model]:
+// the exact keys for [Model.Calls], [Model.Assigns], and [Model.Conditions],
+// channel and goroutine sites, sync types, and unsupported constructs.
 type Outline struct {
 	// Package is the Go package name declared in File.
 	Package string
@@ -25,25 +26,34 @@ type Outline struct {
 	// Receiver is the name the function gives its receiver, such as "s". It
 	// is empty for a plain function.
 	Receiver string
-	Pos      token.Position
+	// Pos is the function declaration's position in the Go source.
+	Pos token.Position
 	// Call is the followed call that runs this function, as its caller writes
 	// it, and From is where that call is. InspectModel sets them; they are
 	// empty for a function an actor runs.
 	Call string
 	From token.Position
 	// group is the caller whose functions this one is listed with.
-	group      int
-	Calls      []CallSite
-	Assigns    []AssignSite
+	group int
+	// Calls lists the callees found in the function for Model.Calls and
+	// Model.Follow.
+	Calls []CallSite
+	// Assigns lists the assignment targets found in the function for
+	// Model.Assigns.
+	Assigns []AssignSite
+	// Conditions lists the branch and loop conditions found in the function
+	// for Model.Conditions.
 	Conditions []ConditionSite
 	// Channels lists the sends, receives and closes, and Goroutines the go
 	// statements.
-	Channels    []ChannelSite
-	Goroutines  []GoSite
+	Channels   []ChannelSite
+	Goroutines []GoSite
+	// Unsupported lists constructs that keep the function out of the subset
+	// Model supports.
 	Unsupported []Problem
 	// Sync lists the values of Go sync types the function uses, as the
 	// package's types identify them. Inspect fills it. InspectFile reads
-	// syntax only and leaves it empty.
+	// syntax only and leaves it empty unless LoadTypes loaded the file.
 	Sync []SyncSite
 	// Untyped says why the types could not be relied on in full: the package
 	// was not found, or does not type-check. It is empty when they could.
@@ -66,7 +76,8 @@ func (o *Outline) bodies() []*Outline {
 	return bodies
 }
 
-// ChannelSite is a channel the function sends on, receives from or closes.
+// ChannelSite describes a channel operation reported in [Outline.Channels] by
+// [Inspect], [InspectFile], and [InspectModel] for tooling such as cmd/go2tla.
 type ChannelSite struct {
 	// Op is "send", "receive" or "close". It selects Model.Sends,
 	// Model.Receives or Model.Closes.
@@ -92,7 +103,8 @@ type ChannelSite struct {
 	Nested bool
 }
 
-// GoSite is a go statement in the function.
+// GoSite describes a go statement reported in [Outline.Goroutines] by
+// [Inspect], [InspectFile], and [InspectModel] for tooling such as cmd/go2tla.
 type GoSite struct {
 	// Key is the Model.Go key: the callee as written, or "func" for a
 	// function literal, whose body the started actor runs.
@@ -102,8 +114,9 @@ type GoSite struct {
 	// have a go statement with the same Key.
 	Qualified string
 	// Pos is the first use. Uses counts every use.
-	Pos     token.Position
-	Uses    int
+	Pos  token.Position
+	Uses int
+	// Literal reports that the go statement starts a function literal.
 	Literal bool
 	// Variables counts the variables the callee's name starts with, such as
 	// the w of w.Run. Above one the key cannot be bound.
@@ -118,7 +131,8 @@ type GoSite struct {
 	Bind bool
 }
 
-// CallSite is a callee in the function.
+// CallSite describes a callee reported in [Outline.Calls] by [Inspect],
+// [InspectFile], and [InspectModel] for tooling such as cmd/go2tla.
 type CallSite struct {
 	// Key is the Model.Calls key.
 	Key string
@@ -156,8 +170,10 @@ type CallSite struct {
 	Sync string
 }
 
-// AssignSite is something the function assigns to. A local counts: it is where
-// a caller keeps what it read from shared state before acting on it.
+// AssignSite describes an assignment target reported in [Outline.Assigns] by
+// [Inspect], [InspectFile], and [InspectModel] for tooling such as cmd/go2tla.
+// A local counts: it is where a caller keeps what it read from shared state
+// before acting on it.
 type AssignSite struct {
 	// Key is the Model.Assigns key.
 	Key string
@@ -179,11 +195,14 @@ type AssignSite struct {
 	owners   []string
 }
 
-// ConditionSite is a branch condition in the function.
+// ConditionSite describes a branch or loop condition reported in
+// [Outline.Conditions] by [Inspect], [InspectFile], and [InspectModel] for
+// tooling such as cmd/go2tla.
 type ConditionSite struct {
 	// Key is the Model.Conditions key for the whole condition. An if
 	// statement with an initializer includes it: "err := f(); err != nil".
 	Key string
+	// Pos is the condition's position in the Go source.
 	Pos token.Position
 	// Terms are the operands of &&, || and ! that can be bound one at a time
 	// instead. It is empty when the condition has no such operators.
@@ -194,10 +213,14 @@ type ConditionSite struct {
 	Sync string
 }
 
-// Problem is a construct the generator cannot model.
+// Problem describes an unsupported Go construct reported in
+// [Outline.Unsupported] by [Inspect], [InspectFile], and [InspectModel] for
+// tooling such as cmd/go2tla.
 type Problem struct {
+	// Pos is the construct's position in the Go source.
 	Pos token.Position
-	// Kind is a short stable name, such as "range" or "select".
+	// Kind is a short stable name, such as "goto" or "select". Message
+	// explains why the construct is rejected.
 	Kind, Message string
 }
 
@@ -210,9 +233,10 @@ var pure = []string{
 	"max", "min", "new", "panic", "print", "println", "real", "recover",
 }
 
-// Inspect outlines one function. An empty function selects the single function
-// marked //tla:process in file. It loads the package's types to recognize the
-// sync types the function uses; see Outline.Sync.
+// Inspect outlines one function for tooling such as go2tla inspect, returning
+// what the function offers a [Model]. An empty function selects the single
+// function marked //tla:process in file. It loads the package's types to
+// recognize the sync types the function uses; see [Outline.Sync].
 func Inspect(file, function string) (Outline, error) {
 	seen := Model{}.usage(forInspection)
 	src, fn, err := seen.lookup(file, function)
@@ -227,10 +251,11 @@ func Inspect(file, function string) (Outline, error) {
 	return o, nil
 }
 
-// InspectModel outlines every function the model's actors run: each selected
-// function, then the functions its followed calls run, in the order of the
-// calls. A followed function is listed once for each call that runs it, with
-// its keys spelled as the model must spell them for that call.
+// InspectModel outlines every function a [Model]'s actors run, for tooling
+// such as go2tla inspect -follow: each selected function, then the functions
+// its followed calls run, in call order. A followed function is listed once
+// for each call that runs it, with its keys spelled as the model must spell
+// them for that call.
 func InspectModel(model Model) ([]Outline, error) {
 	// A go statement the model must bind is listed, not refused, so the
 	// author sees it with everything else the functions offer.
@@ -421,7 +446,9 @@ func (u usage) offer(o *Outline, src *checked, fn *ast.FuncDecl) {
 	}
 }
 
-// InspectFile outlines every function with a body in file, in source order.
+// InspectFile outlines every function with a body in file, in source order,
+// for tooling such as go2tla scan and inspect. Call [LoadTypes] first to
+// populate [Outline.Sync].
 func InspectFile(file string) ([]Outline, error) {
 	src, err := parse(file)
 	if err != nil {

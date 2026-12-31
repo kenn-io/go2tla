@@ -2,6 +2,8 @@
 
 `go.kenn.io/go2tla` turns a Go function's control flow into TLA+ and checks it with the [Everystate](https://github.com/mattzcarey/everystate) CLI from an ordinary `go test`. A check is a Go test, a TLA+ contract and a config that sit beside the code they read.
 
+**If you came to use go2tla in another repository**, read these instead of this file: [`skills/go2tla-write-check/SKILL.md`](skills/go2tla-write-check/SKILL.md) to write a check and prove that it can fail, and [`skills/go2tla-check-result/SKILL.md`](skills/go2tla-check-result/SKILL.md) to act on a violation, a refusal or a search that stopped. The rest of this file is for changing go2tla itself.
+
 ## Tools and tests
 
 - `mise install` puts the pinned Go and `everystate` on `PATH`. `go run ./cmd/go2tla doctor` says which checker a check runs. Without the pinned release on `PATH`, go2tla fetches its own copy into your cache directory, as it does for a user.

@@ -51,8 +51,10 @@ type routineBody struct {
 	probes  *probes // only for Conform
 }
 
-// Generate returns GoFlow.tla. The contract module supplies Init, vars, and
-// the operators in the annotations. The companion config checks GoInit/GoNext.
+// Generate returns the generated GoFlow.tla module for model without running
+// the checker. contractModule names the TLA+ contract module that supplies
+// Init, vars, and the actions named in model's bindings. The companion .cfg
+// file checks GoInit and GoNext.
 func Generate(model Model, contractModule string) (string, error) {
 	p, err := model.project(forGeneration)
 	if err != nil {
