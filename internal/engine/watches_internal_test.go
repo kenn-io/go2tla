@@ -246,13 +246,14 @@ func written(t *testing.T, source string) (*checked, func(name string) ast.Node)
 
 type panicsOnce struct {
 	reader
-	did *bool
+	did  *bool
+	with string
 }
 
 func (p panicsOnce) read(ctx context.Context) (*scenario, error) {
 	if !*p.did {
 		*p.did = true
-		panic("out of marks")
+		panic(p.with)
 	}
 	return p.reader.read(ctx)
 }
@@ -276,8 +277,9 @@ func TestADefectInTheLogCostsTheLogOnly(t *testing.T) {
 			t.Errorf("want the defect %q, got %+v", want, seen)
 		}
 	}
-	defect(panicsOnce{counts(inLimit), new(bool)}, true, "out of marks")
-	defect(panicsOnce{counts(func(c *tally) bool { return c.total == 0 }), new(bool)}, false, "out of marks")
+	defect(panicsOnce{counts(inLimit), new(bool), "out of marks"}, true, "out of marks")
+	defect(panicsOnce{counts(inLimit), new(bool), ""}, true, "panic: ")
+	defect(panicsOnce{counts(func(c *tally) bool { return c.total == 0 }), new(bool), ""}, false, "panic: ")
 
 	if runtime.GOOS == "windows" {
 		t.Skip("the wrapper around the checker is a shell script")
@@ -293,6 +295,85 @@ exec '`+found.Path+`' "$@"
 `, 0o700)
 	t.Setenv("EVERYSTATE_BIN", broken)
 	defect(counts(inLimit), true, "noSuchName")
+}
+
+type countsReads struct {
+	reader
+	reads *int
+}
+
+func (c countsReads) read(ctx context.Context) (*scenario, error) {
+	*c.reads++
+	return c.reader.read(ctx)
+}
+
+type kept struct {
+	mu   sync.Mutex
+	last *guardedNode
+}
+
+type guardedNode struct{ n int }
+
+func (k *kept) drop() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.last = nil
+}
+
+// A log that has nothing to add to the model cannot have stopped the check, so
+// the check runs once.
+func TestAFailureWithoutMarksIsFoundOnce(t *testing.T) {
+	check := Scenario[*kept]{
+		Setup:   func() *kept { return &kept{last: &guardedNode{}} },
+		Actors:  map[string]func(*kept){"Ann": (*kept).drop},
+		Rules:   map[string]func(*kept) bool{"Any": func(*kept) bool { return true }},
+		Reached: map[string]func(*kept) bool{"One": func(k *kept) bool { return k.last.n == 1 }},
+	}
+	for want, rule := range map[int]func(*kept) bool{
+		1: func(*kept) bool { return true },
+		2: func(k *kept) bool { return k.last == nil || k.last.n == 0 },
+	} {
+		check.Rules["Any"] = rule
+		var reads int
+		var seen oneway.Report
+		err := checkScenario(t.Context(), countsReads{check, &reads}, "", []Option{OneWay(&seen)})
+		if _, ok := errors.AsType[*checkerFailure](err); !ok || seen.Defect != "" {
+			t.Errorf("want a failure of the checker and no defect in the log, got %v and %+v", err, seen)
+		}
+		if reads != want {
+			t.Errorf("want %d runs, got %d", want, reads)
+		}
+	}
+}
+
+type endsAfterOne struct {
+	reader
+	reads *int
+	end   context.CancelFunc
+}
+
+func (e endsAfterOne) read(ctx context.Context) (*scenario, error) {
+	if *e.reads++; *e.reads == 2 {
+		e.end()
+	}
+	return e.reader.read(ctx)
+}
+
+// Where the time runs out in the second run, the first result stands.
+func TestTheSecondRunHidesNoFailure(t *testing.T) {
+	ctx, end := context.WithCancel(t.Context())
+	defer end()
+	check := Scenario[*kept]{
+		Setup:  func() *kept { return &kept{last: &guardedNode{}} },
+		Actors: map[string]func(*kept){"Ann": (*kept).drop},
+		Rules:  map[string]func(*kept) bool{"Reads": func(k *kept) bool { return k.last.n == 0 }},
+	}
+	var reads int
+	var seen oneway.Report
+	err := checkScenario(ctx, endsAfterOne{check, &reads, end}, "", []Option{OneWay(&seen)})
+	if _, ok := errors.AsType[*checkerFailure](err); !ok || reads != 2 || seen.Defect != "" {
+		t.Errorf("want the failure of the first of two runs, got %v after %d, and %+v", err, reads, seen)
+	}
 }
 
 // The numbers of the marks must not run into those of the values, in a check

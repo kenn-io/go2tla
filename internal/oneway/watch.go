@@ -36,6 +36,9 @@ type Value struct {
 	// Alias is set where code may write the value without naming its field, as
 	// an entry of a map through a copy of the map.
 	Alias bool
+	// Loop is set for a value of the object of a loop, which is another one for
+	// each object.
+	Loop bool
 }
 
 // facts is what the checker said beside the registers: the first value of each

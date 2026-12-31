@@ -1,6 +1,7 @@
 package oneway
 
 import (
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -372,10 +373,7 @@ func itself(i *item) bool { return i.self != i || i.n < 2 }
 func TestAPointerThatChangesHidesStates(t *testing.T) {
 	belts := func(rule func(*belt) bool) go2tla.Scenario[*belt] {
 		return go2tla.Scenario[*belt]{
-			Setup: func() *belt {
-				first := &item{}
-				return &belt{first: first, current: first, other: &item{}}
-			},
+			Setup:  newBelt,
 			Actors: map[string]func(*belt){"a": (*belt).loads},
 			Rules:  map[string]func(*belt) bool{"R": rule},
 		}
@@ -396,6 +394,165 @@ func TestAPointerThatChangesHidesStates(t *testing.T) {
 	})
 	if got != "" {
 		t.Errorf("the object the rule is about: got %s", got)
+	}
+}
+
+func openAndClosed() *halls {
+	h := newHalls()
+	h.right.closed = true
+	return h
+}
+
+func (h *halls) runBoth() {
+	h.left.runIfOpen()
+	h.right.runIfOpen()
+}
+
+func (h *halls) runBothAnyway() {
+	h.left.runApart()
+	h.right.runApart()
+}
+
+func noneRunsClosed(*halls) bool {
+	for _, p := range go2tla.All[*pool]() {
+		if p.running > 0 && p.closed {
+			return false
+		}
+	}
+	return true
+}
+
+// Nobody closes a pool, and one of them is closed. The condition in front keeps
+// the rule from reading that.
+func TestAnObjectThatIsHiddenDiffers(t *testing.T) {
+	check := go2tla.Scenario[*halls]{
+		Setup:  openAndClosed,
+		Actors: map[string]func(*halls){"a": (*halls).runBoth},
+		Rules:  map[string]func(*halls) bool{"R": noneRunsClosed},
+	}
+	if got := text(t, check); strings.Contains(got, untested) {
+		t.Errorf("got %s", got)
+	}
+	check.Actors["a"] = (*halls).runBothAnyway
+	check.ExpectViolation(t, "R")
+}
+
+func frozenIsNotActive(*bank) bool {
+	for _, a := range go2tla.All[*account]() {
+		if a.active && a.frozen {
+			return false
+		}
+	}
+	return true
+}
+
+func TestAnAccountThatIsLeftAloneDiffers(t *testing.T) {
+	check := go2tla.Scenario[*bank]{
+		Setup:  func() *bank { return &bank{first: &account{frozen: true}, second: &account{}} },
+		Actors: map[string]func(*bank){"a": (*bank).activate},
+		Rules:  map[string]func(*bank) bool{"R": frozenIsNotActive},
+	}
+	if got := text(t, check); strings.Contains(got, untested) {
+		t.Errorf("got %s", got)
+	}
+	check.Actors["a"] = (*bank).activateAll
+	check.ExpectViolation(t, "R")
+}
+
+// A condition that reads one value twice names it once.
+func TestAValueIsNamedOnce(t *testing.T) {
+	check := stepping((*step).both, stepRules{"R": func(s *step) bool {
+		if s.n > -2 && s.n < 3 {
+			return true
+		}
+		return s.delta < 0
+	}})
+	want := untested + "  s.n  is 0 wherever the rule reads it here, though the code writes it at  X, X | R  X  never came to  s.delta < 0 (L)\n"
+	if got := text(t, check); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
+func currentBelowTwo(b *belt) bool { return b.current.n < 2 }
+
+func currentInAVariable(b *belt) bool {
+	c := b.current
+	return c.n < 2
+}
+
+// The callers put another item in place while the count of the first moves.
+func TestACountBehindAPointerThatChanges(t *testing.T) {
+	for name, rule := range map[string]func(*belt) bool{"directly": currentBelowTwo, "by a variable": currentInAVariable} {
+		check := go2tla.Scenario[*belt]{
+			Setup:  newBelt,
+			Actors: map[string]func(*belt){"a": (*belt).loadsMany},
+			Rules:  map[string]func(*belt) bool{"R": rule},
+		}
+		if got := text(t, check); got != "" {
+			t.Errorf("%s: got %s", name, got)
+		}
+		check.Actors["a"] = (*belt).loadsManyInPlace
+		check.ExpectViolation(t, "R")
+	}
+}
+
+func newBelt() *belt {
+	first := &item{}
+	return &belt{first: first, current: first, other: &item{}}
+}
+
+// Values nobody sets fill the short list. The count that never moves has to be
+// in it, whatever the names of the rules.
+func TestACountThatNeverMovesIsNotCut(t *testing.T) {
+	check := jobs((*pool).run, nil)
+	check.Rules = map[string]func(*pool) bool{"Z": plain}
+	for i := range 6 {
+		check.Rules[fmt.Sprintf("Closed%d", i)] = ifClosed
+		check.Rules[fmt.Sprintf("Paused%d", i)] = neverPaused
+	}
+	got := text(t, check)
+	if want := untested + "  p.running  is 0 wherever the rule reads it here, though the code writes it at  X, X | Z  X  p.running <= p.limit\n"; !strings.HasPrefix(got, want) || !strings.Contains(got, "and 3 more") {
+		t.Errorf("got\n%swant it to start with\n%s", got, want)
+	}
+}
+
+func goodUnlessBusy(m *machine) bool { return m.busy || !m.bad }
+
+func goodUnlessBusyInFull(m *machine) bool { return m.busy || !m.settings.bad }
+
+// A caller puts other settings in place, which writes no field called bad of
+// settings that are there. What the rule reads changes all the same.
+func TestAFieldOfAnEmbeddedPointer(t *testing.T) {
+	for name, rule := range map[string]func(*machine) bool{"promoted": goodUnlessBusy, "in full": goodUnlessBusyInFull} {
+		check := go2tla.Scenario[*machine]{
+			Setup:   func() *machine { return &machine{settings: &settings{}, next: &settings{bad: true}} },
+			Actors:  map[string]func(*machine){"a": (*machine).reload},
+			Rules:   map[string]func(*machine) bool{"R": rule},
+			Reached: map[string]func(*machine) bool{"Bad": func(m *machine) bool { return m.bad }},
+		}
+		if got := text(t, check); got != "" {
+			t.Errorf("%s: got %s", name, got)
+		}
+		check.Reached = nil
+		check.Actors["a"] = (*machine).reloadUnseen
+		check.ExpectViolation(t, "R")
+	}
+}
+
+func belowOrOpen(s *shop) bool { return s.sold < s.limit || s.open }
+
+func atMostTheLimit(s *shop) bool { return s.sold < s.limit }
+
+// The count and its limit both move, so one mistake moves them by two.
+func TestACountAndItsLimitThatBothMove(t *testing.T) {
+	for name, rule := range map[string]func(*shop) bool{"in front": belowOrOpen, "alone": atMostTheLimit} {
+		check := shops(twoLeft, (*shop).transfer, rule)
+		delete(check.Actors, "b")
+		if got := text(t, check); got != "" {
+			t.Errorf("%s: got %s", name, got)
+		}
+		check.Actors["a"] = (*shop).transferAndKeep
+		check.ExpectViolation(t, "R")
 	}
 }
 
@@ -437,10 +594,9 @@ func inTwoPlaces(s *step) bool {
 // A line is about one place. The same condition may be read in one and never
 // reached in the other.
 func TestTheSameConditionInTwoPlaces(t *testing.T) {
-	want := untested + "  s.name  never changes wherever the rule reads it here, and no caller sets it | R  X  never came to  s.n > 1 (L)\n" +
-		"  s.swapped  is false wherever the rule reads it here, and no caller sets it | R  X  never came to  s.n < 3 (L)\n" +
-		"  s.n  is 0 wherever the rule reads it here, though the code writes it at  X, X | R  X  s.n < 3\n"
-	want = strings.Replace(want, "s.name", "o.name", 1)
+	want := untested + "  s.n  is 0 wherever the rule reads it here, though the code writes it at  X, X | R  X  s.n < 3\n" +
+		"  o.name  never changes wherever the rule reads it here, and no caller sets it | R  X  never came to  s.n > 1 (L)\n" +
+		"  s.swapped  is false wherever the rule reads it here, and no caller sets it | R  X  never came to  s.n < 3 (L)\n"
 	if got := text(t, stepping((*step).both, stepRules{"R": inTwoPlaces})); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}

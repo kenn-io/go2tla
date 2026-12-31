@@ -21,8 +21,9 @@ import (
 //   - The rule never came to it, since the condition before it read fixed
 //     values only, or since a loop had no object.
 //
-// A guard that went both ways hides states from what is behind it. A count may
-// move there, and a loop may have an object, so those are left out.
+// A guard that went both ways hides states and objects from what is behind it. A
+// count may move there, and an object may have another value, so those are left
+// out.
 //
 // Anything else may be what the rule is about. In sold > cap && open the first
 // condition is what a lock prevents, so that it never holds is a pass and no
@@ -199,7 +200,7 @@ func (r *Rule) untested(open map[int]bool, known facts) []cause {
 			continue
 		}
 		if !p.moved && (was(n, true) || was(n, false)) {
-			if c, counts, ok := r.fixed(p, open, known); ok && (!counts && c.zero || counts && !p.isEqual() && r.hasRoom(n, was, known) && !hidden(n)) {
+			if c, counts, ok := r.fixed(p, hidden(n), open, known); ok && (!counts && c.zero || counts && !p.isEqual() && r.hasRoom(n, was, known)) {
 				add(c, p)
 			}
 			continue
@@ -220,7 +221,7 @@ func (r *Rule) untested(open map[int]bool, known facts) []cause {
 			if p.moved || at.moved || !was(g.part, !g.way) || was(g.part, g.way) {
 				continue
 			}
-			if c, counts, ok := r.fixed(at, open, known); ok && (!counts || g.skips && r.hasRoom(g.part, was, known) && !hidden(g.part)) {
+			if c, counts, ok := r.fixed(at, hidden(g.part), open, known); ok && (!counts || g.skips && r.hasRoom(g.part, was, known)) {
 				add(c, at, p.Condition)
 				break
 			}
@@ -230,9 +231,22 @@ func (r *Rule) untested(open map[int]bool, known facts) []cause {
 }
 
 // fixed reports that a part read fixed values only, with the cause that says
-// so. counts is set where one of them is a count the code writes.
-func (r *Rule) fixed(p part, open map[int]bool, known facts) (c cause, counts, ok bool) {
+// so. counts is set where one of them is a count the code writes. hidden is set
+// for a part that may not have been read in every state, or for every object.
+//
+// A value is fixed where nothing the log did not see can differ. So no caller
+// writes a field on the way to it, since that would lead to another object. And
+// either it is one value for good, which nobody writes and which is not of a
+// loop's object, or the part is not hidden.
+func (r *Rule) fixed(p part, hidden bool, open map[int]bool, known facts) (c cause, counts, ok bool) {
 	var moved, unset []watch
+	// add leaves out a value the condition reads a second time.
+	add := func(to []watch, w watch) []watch {
+		if slices.ContainsFunc(to, func(o watch) bool { return o.Text == w.Text && known.first[o.mark] == known.first[w.mark] }) {
+			return to
+		}
+		return append(to, w)
+	}
 	var at []string
 	for _, i := range p.reads {
 		if i < 0 {
@@ -245,6 +259,11 @@ func (r *Rule) fixed(p part, open map[int]bool, known facts) (c cause, counts, o
 		if !open[w.mark+1] {
 			return cause{}, false, false
 		}
+		written := func(f any) bool { return r.marks.written[f] }
+		last := len(w.fields) - 1
+		if w.Alias || slices.ContainsFunc(w.fields[:last], written) {
+			return cause{}, false, false
+		}
 		wrote := false
 		for k, m := range r.marks.all {
 			if known.changed[[2]int{w.mark, first + 2*k}] {
@@ -255,12 +274,12 @@ func (r *Rule) fixed(p part, open map[int]bool, known facts) (c cause, counts, o
 			}
 		}
 		switch {
-		case wrote:
-			moved = append(moved, w)
-		case w.Alias || slices.ContainsFunc(w.fields, func(f any) bool { return r.marks.written[f] }):
+		case !wrote && written(w.fields[last]) || hidden && (wrote || w.Loop):
 			return cause{}, false, false
+		case wrote:
+			moved = add(moved, w)
 		default:
-			unset = append(unset, w)
+			unset = add(unset, w)
 		}
 	}
 	switch {
@@ -276,7 +295,8 @@ func (p part) isEqual() bool { return p.room != nil && p.room.Equal }
 
 // hasRoom reports that the answer of a part would be the same for a count one
 // further too. At its edge it is put to the test each time it is read: the next
-// step of the count gives the other answer.
+// step of the count gives the other answer. Two counts that both move may meet
+// anywhere between them, so for those there is none.
 func (r *Rule) hasRoom(n int, was func(n int, way bool) bool, known facts) bool {
 	p := r.parts[n]
 	if len(p.operands) > 0 {
@@ -309,10 +329,26 @@ func (r *Rule) hasRoom(n int, was func(n int, way bool) bool, known facts) bool 
 	if !ok1 || !ok2 {
 		return false
 	}
+	if r.moves(p.room.Low, known) && r.moves(p.room.High, known) {
+		return false
+	}
 	if was(n, true) {
 		return high-low-1 >= p.room.Least
 	}
 	return high-low+1 < p.room.Least
+}
+
+// moves reports a side that is a count the code writes.
+func (r *Rule) moves(s Side, known facts) bool {
+	if s.Constant || s.Value < 0 {
+		return false
+	}
+	for i := range r.marks.all {
+		if known.changed[[2]int{r.watches[s.Value].mark, first + 2*i}] {
+			return true
+		}
+	}
+	return false
 }
 
 // cause is why conditions were not put to the test, with the places in the
@@ -364,11 +400,14 @@ func counted(counts []watch, known facts, at []string) cause {
 	}
 }
 
-func nobody(unset []watch, known facts) cause {
-	is := say(unset, known)
+// unset is the key of every value nobody sets.
+const unset = "nobody"
+
+func nobody(all []watch, known facts) cause {
+	is := say(all, known)
 	return cause{
-		zero: slices.ContainsFunc(unset, func(w watch) bool { return slices.Contains([]string{"0", "false", "nil", `""`}, known.first[w.mark]) }),
-		key:  "nobody", is: is, text: is + " wherever the rule reads " + them(unset) + " here, and no caller sets " + them(unset),
+		zero: slices.ContainsFunc(all, func(w watch) bool { return slices.Contains([]string{"0", "false", "nil", `""`}, known.first[w.mark]) }),
+		key:  unset, is: is, text: is + " wherever the rule reads " + them(all) + " here, and no caller sets " + them(all),
 	}
 }
 
@@ -387,8 +426,9 @@ type Untested struct {
 	Places []string
 }
 
-// untestedBy puts the causes in the order of the rules, and the places of one
-// cause together.
+// untestedBy puts the places of one cause together, and the causes in the order
+// of the rules. What nobody sets comes last: it often belongs to a set of rules
+// that several checks share, where a count that never moves is mostly a gap.
 func untestedBy(causes []cause) []Untested {
 	var groups [][]cause
 	for _, c := range causes {
@@ -399,6 +439,7 @@ func untestedBy(causes []cause) []Untested {
 		}
 		groups[i] = append(groups[i], c)
 	}
+	slices.SortStableFunc(groups, func(a, b []cause) int { return btoi(a[0].key == unset) - btoi(b[0].key == unset) })
 	var out []Untested
 	for _, g := range groups {
 		// Values nobody sets are together where they are of several rules, and

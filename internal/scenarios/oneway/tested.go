@@ -139,6 +139,77 @@ func (s *shop) stockTakeLetsGo() {
 	s.sold -= 3
 }
 
+// machine reads its settings by the fields of what it embeds.
+type machine struct {
+	mu   sync.Mutex
+	busy bool
+	*settings
+	next *settings
+}
+
+type settings struct{ bad bool }
+
+// reload takes other settings while the machine is busy.
+func (m *machine) reload() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.busy = true
+	m.settings = m.next
+}
+
+func (m *machine) reloadUnseen() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.settings = m.next
+}
+
+// transfer sells one and takes one from the limit, and cancel puts both back.
+func (s *shop) transfer() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sold++
+	s.limit--
+	s.cancel()
+}
+
+func (s *shop) transferAndKeep() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sold++
+	s.limit--
+}
+
+func (s *shop) cancel() {
+	s.sold--
+	s.limit++
+}
+
+// bank activates the accounts that are not frozen.
+type bank struct {
+	mu            sync.Mutex
+	first, second *account
+}
+
+type account struct{ active, frozen bool }
+
+func (b *bank) activate() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.first.frozen {
+		b.first.active = true
+	}
+	if !b.second.frozen {
+		b.second.active = true
+	}
+}
+
+func (b *bank) activateAll() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.first.active = true
+	b.second.active = true
+}
+
 // belt loads its first item while another one is the current one.
 type belt struct {
 	mu                    sync.Mutex
@@ -159,6 +230,27 @@ func (b *belt) loads() {
 	b.mu.Lock()
 	b.first.n--
 	b.current = b.first
+	b.mu.Unlock()
+}
+
+func (b *belt) loadsMany() {
+	b.mu.Lock()
+	b.current = b.other
+	b.first.n += 3
+	b.mu.Unlock()
+	b.mu.Lock()
+	b.first.n -= 3
+	b.current = b.first
+	b.mu.Unlock()
+}
+
+// loadsManyInPlace forgets to put the other item in place.
+func (b *belt) loadsManyInPlace() {
+	b.mu.Lock()
+	b.first.n += 3
+	b.mu.Unlock()
+	b.mu.Lock()
+	b.first.n -= 3
 	b.mu.Unlock()
 }
 

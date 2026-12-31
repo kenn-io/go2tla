@@ -32,6 +32,20 @@ func (p *pool) runApart() {
 	p.mu.Unlock()
 }
 
+// runIfOpen lets go of the lock while the job runs, and runs none once closed.
+func (p *pool) runIfOpen() {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	p.running++
+	p.mu.Unlock()
+	p.mu.Lock()
+	p.running--
+	p.mu.Unlock()
+}
+
 // lookups holds what the callbacks below are for.
 type lookups struct {
 	mu     sync.Mutex

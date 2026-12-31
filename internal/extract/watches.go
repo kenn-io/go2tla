@@ -82,7 +82,7 @@ func (w *watcher) read(e ast.Expr, value string, from int) string {
 	if _, table := typ.Underlying().(*types.Map); table {
 		return value // read for its entry, which is recorded
 	}
-	fields, way := w.fields(path)
+	fields, way, root := w.fields(path)
 	way += load // the pointer to an atomic is a value of its own
 	// A number or a text the check does not know cannot be compared with
 	// another. There is none among booleans and pointers.
@@ -102,7 +102,7 @@ func (w *watcher) read(e ast.Expr, value string, from int) string {
 		alias = alias || slices.ContainsFunc(fields, func(f any) bool { return w.t.model.inCell(f.(*types.Var)) })
 		c := oneway.Condition{Pos: w.t.model.position(e.Pos()), Text: types.ExprString(e)}
 		n = w.rule.Watch(c, fields, way, oneway.Value{
-			Pointer: isPointer(typ), Hidden: isString(typ), Alias: alias || strings.Contains(way, "["),
+			Pointer: isPointer(typ), Hidden: isString(typ), Alias: alias || strings.Contains(way, "["), Loop: root != nil && w.varies(root),
 		}, at != "")
 		w.known[e] = n
 	}
@@ -113,18 +113,20 @@ func (w *watcher) read(e ast.Expr, value string, from int) string {
 
 // fields gives the fields a value is read from, outermost first, or nil where
 // it is not read from fields alone, and the way to it: the fields by their
-// declaration, and the keys of map entries as written.
-func (w *watcher) fields(path ast.Expr) (fields []any, way string) {
+// declaration, and the keys of map entries as written. root is the variable it
+// starts at.
+func (w *watcher) fields(path ast.Expr) (fields []any, way string, root *ast.Ident) {
 	for {
 		switch x := ast.Unparen(path).(type) {
 		case *ast.SelectorExpr:
 			sel := w.t.info.Selections[x]
 			if sel == nil || sel.Kind() != types.FieldVal {
-				return nil, ""
+				return nil, "", nil
 			}
-			v := sel.Obj().(*types.Var).Origin()
-			fields = append(fields, v)
-			way = fmt.Sprintf(".%p", v) + way
+			for _, v := range slices.Backward(selected(sel)) {
+				fields = append(fields, v)
+				way = fmt.Sprintf(".%p", v) + way
+			}
 			path = x.X
 		case *ast.IndexExpr:
 			way = "[" + types.ExprString(x.Index) + "]" + way
@@ -135,11 +137,27 @@ func (w *watcher) fields(path ast.Expr) (fields []any, way string) {
 				continue
 			}
 			slices.Reverse(fields)
-			return fields, way
+			return fields, way, x
 		default:
-			return nil, ""
+			return nil, "", nil
 		}
 	}
+}
+
+// selected gives the fields a selector goes through, with those of embedded
+// structs that the source leaves out.
+func selected(sel *types.Selection) []*types.Var {
+	var fields []*types.Var
+	t := sel.Recv()
+	for _, i := range sel.Index() {
+		if p, ok := t.Underlying().(*types.Pointer); ok {
+			t = p.Elem()
+		}
+		f := t.Underlying().(*types.Struct).Field(i)
+		fields = append(fields, f.Origin())
+		t = f.Type()
+	}
+	return fields
 }
 
 // isPointer reports a pointer. A rule with a type error has no types, and is

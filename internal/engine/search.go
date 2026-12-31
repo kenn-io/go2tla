@@ -86,13 +86,15 @@ func (s *search) result(r *verdict) error {
 	case "invariant", "invariant-init", "action-property", "implied-init", "liveness", "deadlock":
 		return &Violation{Status: r.Status, Name: r.Name}
 	}
-	return &checkerFailure{s.contract, r.Status, r.Message, s.dir}
+	return &checkerFailure{contract: s.contract, status: r.Status, message: r.Message, dir: s.dir}
 }
 
 // A scenario can explain some checker errors using the generated program.
 // Keep the model only if the caller receives this diagnostic.
 type checkerFailure struct {
 	contract, status, message, dir string
+	// marked is set for a model that had marks of the log.
+	marked bool
 }
 
 func (e *checkerFailure) Error() string {

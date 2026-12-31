@@ -42,20 +42,27 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 	if o.OneWay == nil {
 		return searchScenario(ctx, r, contract, opts)
 	}
-	defect, err := func() (defect string, err error) {
+	panicked, defect := true, ""
+	err := func() error {
 		defer func() {
-			if v := recover(); v != nil {
-				defect = fmt.Sprint(v)
+			if v := recover(); panicked {
+				defect = fmt.Sprint("panic: ", v)
 			}
 		}()
-		return "", searchScenario(ctx, r, contract, opts)
+		err := searchScenario(ctx, r, contract, opts)
+		panicked = false
+		return err
 	}()
 	failure, stopped := errors.AsType[*checkerFailure](err)
-	if defect == "" && (!stopped || ctx.Err() != nil) {
+	stopped = stopped && failure.marked
+	if !panicked && (!stopped || ctx.Err() != nil) {
 		return err
 	}
 	again := searchScenario(ctx, r, contract, append(slices.Clip(opts), OneWay(nil)))
 	if stopped {
+		if ctx.Err() != nil {
+			return err // the second run says nothing
+		}
 		if _, same := errors.AsType[*checkerFailure](again); same {
 			// The rule or the code did it, and the first model tells no more.
 			os.RemoveAll(failure.dir)
@@ -129,6 +136,9 @@ func searchScenario(ctx context.Context, r reader, contract string, opts []Optio
 		return err
 	}
 	report, err := check.run(ctx, p.Flow(contractModule, defs+reached.Definitions()+marks))
+	if failure, ok := errors.AsType[*checkerFailure](err); ok {
+		failure.marked = p.Marks().Len() > 0
+	}
 	if err == nil && check.oneWay != nil {
 		*check.oneWay = p.Marks().Read(report.printed)
 	}
