@@ -296,6 +296,31 @@ func (b *box) panicsTwice() {
 	b.n = b.next.n
 }
 
+// recoverInto is a generic function whose recover stops the panic.
+func recoverInto[T any](to *T, value T) {
+	if recover() != nil {
+		*to = value
+	}
+}
+
+// throughAGenericRecover names the type argument of its deferred recover,
+// and lets the lock go in the call the panic leaves.
+func (b *box) throughAGenericRecover() {
+	b.recoverGenerically()
+	b.lockAndAdd()
+}
+
+func (b *box) recoverGenerically() {
+	defer recoverInto[int](&b.n, 1)
+	b.n = b.readLocked()
+}
+
+// keepsTheLockGenerically leaves the lock held after the recover.
+func (b *box) keepsTheLockGenerically() {
+	defer recoverInto[int](&b.n, 1)
+	b.n = b.readKeepingTheLock()
+}
+
 type recoverer interface{ stop() }
 
 func (b *box) stop() { recover() }

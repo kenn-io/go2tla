@@ -169,7 +169,7 @@ func (l *lowerer) defersRecover(body *ast.BlockStmt) bool {
 		case *ast.DeferStmt:
 			if lit, ok := ast.Unparen(n.Call.Fun).(*ast.FuncLit); ok {
 				found = found || callsRecover(l.info, lit.Body)
-			} else if fn := l.functionOf(n.Call.Fun); fn != nil {
+			} else if fn := l.functionOf(unindexed(n.Call.Fun)); fn != nil {
 				if decl := l.home.decls[fn.Origin()]; decl != nil && decl.Body != nil {
 					found = found || callsRecover(typeView{base: l.home.Info}, decl.Body)
 				}
