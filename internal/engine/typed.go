@@ -57,18 +57,20 @@ type checked struct {
 	build *scenarioBuild
 }
 
-// A directory and build select both the importer and the package it sees.
+// A directory and build select the export data and the package it is for.
 type directoryImports struct {
-	importer types.Importer
-	path     string
-	packages int
+	files map[string]string
+	path  string
 }
 
-// importing reads the types of the packages a checked package imports from
-// the compiler's export data, which go list -export finds or builds in the
-// build cache. It does so once per process for each directory, run in that
-// directory, so an import path means what that directory's go.mod says. The
-// importers are not safe for concurrent use.
+// importing remembers where the compiler's export data is for the packages a
+// checked package imports. go list -export finds it or builds it in the build
+// cache. It runs once per process for each directory, in that directory, so
+// an import path means what that directory's go.mod says.
+//
+// Each check reads the export data into types of its own. Shared types would
+// be a data race: a check reads some without a lock while the user of an
+// earlier check completes them (go.dev/issue/81122).
 var importing struct {
 	sync.Mutex
 	dirs map[string]directoryImports
@@ -405,15 +407,7 @@ func parseFresh(ctx context.Context, path string, project *sources) (*checked, e
 		if err != nil {
 			return nil, err
 		}
-		imports.importer = importer.ForCompiler(importing.fset, "gc", func(path string) (io.ReadCloser, error) {
-			file, ok := files[path]
-			if !ok {
-				return nil, fmt.Errorf("no export data for %s", path)
-			}
-			return os.Open(file)
-		})
-		imports.path = path
-		imports.packages = len(files) + 1
+		imports = directoryImports{files, path}
 		importing.dirs[key] = imports
 	}
 	// The package is checked under its import path, so a package named like
@@ -425,13 +419,21 @@ func parseFresh(ctx context.Context, path string, project *sources) (*checked, e
 	if strings.HasSuffix(file.Name.Name, "_test") {
 		as += "_test"
 	}
-	load.SetAttributes(attribute.Int("go2tla.packages", imports.packages), attribute.Int("go2tla.files", len(files)))
+	packages := len(imports.files) + 1
+	load.SetAttributes(attribute.Int("go2tla.packages", packages), attribute.Int("go2tla.files", len(files)))
 	load.End()
 	_, check := telemetry.StartChild(ctx, "go2tla.typecheck", attribute.String("go2tla.package", as))
-	conf := types.Config{Importer: imports.importer, FakeImportC: true, Error: func(error) {}}
+	from := importer.ForCompiler(importing.fset, "gc", func(path string) (io.ReadCloser, error) {
+		file, ok := imports.files[path]
+		if !ok {
+			return nil, fmt.Errorf("no export data for %s", path)
+		}
+		return os.Open(file)
+	})
+	conf := types.Config{Importer: from, FakeImportC: true, Error: func(error) {}}
 	pkg, _ := conf.Check(as, fset, ordered, info)
 	check.End()
-	src := &checked{fset: fset, file: file, info: info, pkg: pkg, files: files, beside: beside, packages: imports.packages, facts: &extract.Facts{}, peers: peers}
+	src := &checked{fset: fset, file: file, info: info, pkg: pkg, files: files, beside: beside, packages: packages, facts: &extract.Facts{}, peers: peers}
 	for _, s := range skipped {
 		s.fn.Body = s.body
 	}

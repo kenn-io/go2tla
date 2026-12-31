@@ -2,8 +2,12 @@ package engine
 
 import (
 	"context"
+	"fmt"
+	"go/ast"
+	"go/types"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -88,5 +92,44 @@ func TestAnEditThroughASymbolicLinkIsRead(t *testing.T) {
 	edited := mustParseIn(t, file)
 	if edited.pkg.Scope().Lookup("Z") == nil {
 		t.Fatal("the edit to the linked file was not read")
+	}
+}
+
+// Two model checks of one directory read its files at the same time, and one
+// asks for the underlying type of a result while the other checks a call that
+// returns that type. The iter.Seq[string] of strings.SplitSeq comes incomplete,
+// so shared types would be a data race (see importing). CI runs this with
+// -race, without which it only tests that the files load.
+func TestFilesOfOneDirectoryLoadWithoutARace(t *testing.T) {
+	const count = 8
+	for range 3 {
+		dir := t.TempDir()
+		WriteTestFile(t, filepath.Join(dir, "go.mod"), "module example.org/m\n\ngo 1.24\n", 0o644)
+		for i := range count {
+			WriteTestFile(t, filepath.Join(dir, fmt.Sprintf("p%d.go", i)), fmt.Sprintf("package p\n\nimport \"strings\"\n\nfunc Split%d(s string) {\n\tstrings.SplitSeq(s, \",\")\n}\n", i), 0o644)
+		}
+		var group sync.WaitGroup
+		for i := range count {
+			group.Go(func() {
+				src, err := parse(filepath.Join(dir, fmt.Sprintf("p%d.go", i)))
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				calls := 0
+				ast.Inspect(src.file, func(n ast.Node) bool {
+					if call, ok := n.(*ast.CallExpr); ok {
+						if _, ok := src.typeOf(call).Underlying().(*types.Signature); ok {
+							calls++
+						}
+					}
+					return true
+				})
+				if calls != 1 {
+					t.Errorf("p%d.go: found the type of %d calls, want 1", i, calls)
+				}
+			})
+		}
+		group.Wait()
 	}
 }
