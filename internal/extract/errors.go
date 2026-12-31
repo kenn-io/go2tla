@@ -199,7 +199,7 @@ func (l *lowerer) outsideAs(call *ast.CallExpr, t types.Type, name, walk, found 
 		at = writtenAt(1)
 		l.makesUpIn(call, 1, t)
 	} else {
-		l.makesUp(madeUp{call: idOf(call)}, t)
+		l.makesUp(madeUp{call: l.id(call)}, t)
 	}
 	if l.freshPointer(t) {
 		named := types.Unalias(t.Underlying().(*types.Pointer).Elem()).(*types.Named)

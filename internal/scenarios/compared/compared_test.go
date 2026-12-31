@@ -67,6 +67,11 @@ func TestABranchOnALibraryResultIsTaken(t *testing.T) {
 		"held":      {(*box).held, "101"},
 		"holding":   {(*box).holding, "101"},
 		"expressed": {(*box).expressed, "100"},
+		"copied":    {(*box).throughCopy, "6"},
+		"allocated": {(*box).allocated, "6"},
+		"by type":   {(*box).byType, "101"},
+		"by stored": {(*box).byStoredType, "101"},
+		"replaced":  {(*box).replaced, "429"},
 		"raised by": {(*box).raisedBy, "6"},
 		"added to":  {(*box).addedTo, "5"},
 		"errno":     {(*box).errno, "/no/such/file"},
@@ -89,6 +94,8 @@ func TestABranchOnALibraryResultIsTaken(t *testing.T) {
 func TestABranchNoResultTakesIsNotTaken(t *testing.T) {
 	scenariotest.Verify(t, fresh, (*box).never, "NoHit", noHit)
 	scenariotest.Verify(t, fresh, (*box).kept, "NoHit", noHit)
+	// A duration keeps the one length it has beside a number that varies.
+	scenariotest.Verify(t, fresh, (*box).steady, "NoHit", noHit)
 }
 
 // A rule compares too: this one holds for -1, 0 and 1 only.

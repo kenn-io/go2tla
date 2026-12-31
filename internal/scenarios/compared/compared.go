@@ -17,6 +17,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
+
+	"go.kenn.io/go2tla/internal/scenarios/compared/fill"
 )
 
 type box struct {
@@ -252,6 +255,43 @@ func (l limit) reached() bool { return l >= 100 }
 // expressed gives a method whose receiver is the element.
 func (b *box) expressed() {
 	b.setHit(slices.ContainsFunc([]limit{limit(number(b.in))}, limit.reached))
+}
+
+// throughCopy reads the number from a copy of the map it was put in.
+func (b *box) throughCopy() {
+	to := map[string]int{}
+	maps.Copy(to, map[string]int{"n": number(b.in)})
+	b.setHit(to["n"] > 5)
+}
+
+func (b *box) allocated() {
+	p := new(number(b.in))
+	b.setHit(*p > 5)
+}
+
+// byType and byStoredType call a method through its type.
+func (b *box) byType() { b.setHit(limit.above(limit(100), number(b.in))) }
+
+func (b *box) byStoredType() {
+	over := limit.above
+	b.setHit(over(limit(100), number(b.in)))
+}
+
+// replaced lets a library of the module replace a struct in another.
+func (b *box) replaced() {
+	var o fill.Order
+	fill.Reset(&o, b.in)
+	b.setHit(o.Part.Code == 429)
+}
+
+// steady asks twice about a duration beside a number the code compares.
+func (b *box) steady() {
+	m, err := fill.Load(b.in)
+	if err != nil || m.Size == 7 {
+		return
+	}
+	long := m.Wait > time.Minute
+	b.setHit(long != (m.Wait > time.Minute))
 }
 
 func (b *box) raisedBy() {

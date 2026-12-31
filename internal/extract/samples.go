@@ -181,7 +181,7 @@ func (l *lowerer) moreFilled(call *ast.CallExpr, at int, t types.Type, own []str
 	var paths []string
 	var choices [][]string
 	for _, field := range l.madeFields(t) {
-		made := madeUp{idOf(call), at, field.v.Origin()}
+		made := madeUp{l.id(call), at, field.v.Origin()}
 		zero := l.zero(field.v.Type())
 		other, _ := nonzero(l.anyValues(field.v.Type()), zero)
 		each := []string{other, zero}
@@ -229,7 +229,7 @@ func (l *lowerer) moreOf(call *ast.CallExpr, at int, t types.Type, own ...string
 	if array := l.heldArray(t); array != nil {
 		// The policy's other array has its other value at the first index only, so
 		// that counts for none. Every element takes one from here.
-		for _, v := range l.moreValues(madeUp{call: idOf(call), at: at}, array.Elem(), []string{l.zero(array.Elem())}) {
+		for _, v := range l.moreValues(madeUp{call: l.id(call), at: at}, array.Elem(), []string{l.zero(array.Elem())}) {
 			more = append(more, "<<"+strings.TrimSuffix(strings.Repeat(v+", ", int(array.Len())), ", ")+">>")
 		}
 	} else if k, _ := l.kindOf(t); k == record {
@@ -238,7 +238,7 @@ func (l *lowerer) moreOf(call *ast.CallExpr, at int, t types.Type, own ...string
 			more[i] = l.ownLengths(v)
 		}
 	} else {
-		more = l.moreValues(madeUp{call: idOf(call), at: at}, t, own)
+		more = l.moreValues(madeUp{call: l.id(call), at: at}, t, own)
 	}
 	if len(more) > 0 {
 		l.receivers.tried[l.supplierName(call)] = true
@@ -253,6 +253,8 @@ func (l *lowerer) oneOf(call *ast.CallExpr, at int, t types.Type, own string) st
 	if len(more) == 0 {
 		return own
 	}
+	// Each has durations of its own, which what is kept here names from now on.
+	own = l.ownLengths(own)
 	key := l.local("made", t)
 	values := "{" + strings.Join(append([]string{own}, more...), ", ") + "}"
 	if l.giving.chosen != "" {

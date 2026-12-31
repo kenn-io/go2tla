@@ -1282,13 +1282,20 @@ func (l *lowerer) fillFields(call *ast.CallExpr, argument int, fields [][]string
 		zero := l.zero(t)
 		other, _ := nonzero(values, zero)
 		zeroes, others = append(zeroes, zero), append(others, other)
-		made := madeUp{idOf(call), writtenAt(argument), last}
+		made := madeUp{l.id(call), writtenAt(argument), last}
 		l.makesUp(made, t)
 		each := []string{other, zero}
 		more := l.moreValues(made, t, each)
 		if l.receivers != nil {
 			if _, compared := l.receivers.demands[made]; !compared {
 				each = each[:1]
+			}
+		}
+		if k, _ := l.kindOf(t); k == record {
+			for _, v := range values {
+				if v != zero && v != other {
+					more = append(more, v) // Another struct for the whole field.
+				}
 			}
 		}
 		further = further || len(more) > 0

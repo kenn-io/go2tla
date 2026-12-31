@@ -15,7 +15,7 @@ func (l *lowerer) outsideValues(call *ast.CallExpr, at int, t types.Type, droppe
 	l.approximate(call)
 	if !dropped {
 		l.makesNumbers(call, t)
-		l.makesUp(madeUp{call: idOf(call), at: at}, t)
+		l.makesUp(madeUp{call: l.id(call), at: at}, t)
 	}
 	if values := l.anyValues(t); values != nil {
 		var more []string
