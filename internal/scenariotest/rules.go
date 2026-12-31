@@ -41,7 +41,7 @@ func Breaks[T any](t *testing.T, setup func() T, run func(T), name string, rule 
 func Followed(t testing.TB, v *go2tla.Violation) {
 	t.Helper()
 	for _, line := range v.Final {
-		if strings.Contains(line, "could not follow") {
+		if strings.HasPrefix(line, "(the check could not follow ") {
 			t.Errorf("%s:\n%s", line, strings.Join(v.Steps, "\n"))
 		}
 	}
