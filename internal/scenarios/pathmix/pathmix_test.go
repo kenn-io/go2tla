@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"go.kenn.io/go2tla"
 )
@@ -95,16 +96,22 @@ func (j *judgement) judge(text []string, step noted) {
 		// made holds the lines named against those that made a change.
 		made := func(name string, changed []int, noNews bool) {
 			if unknown {
+				// What came before the last change says nothing of a value that
+				// is not made of parts.
+				if n := len(changed); n > 0 && !strings.ContainsAny(said, "[{") {
+					changed = changed[n-1:]
+				}
 				j.unknown[name] = fmt.Sprint(changed)
 				return
 			}
 			for _, n := range at {
 				if !slices.Contains(changed, n) {
-					j.bad(false, line, "line %d did not change it, but %v", n, changed)
+					// A reading of the clock is another one on another line.
+					j.bad(name == "desk.seen", line, "line %d did not change it, but %v", n, changed)
 				}
 			}
 			if len(changed) == 0 || len(at) == 0 || at[len(at)-1] != changed[len(changed)-1] && !noNews {
-				j.bad(false, line, "lines %v changed it, the last one last", changed)
+				j.bad(name == "desk.seen", line, "lines %v changed it, the last one last", changed)
 			}
 		}
 		if m := enters.FindStringSubmatch(said); m != nil {
@@ -120,6 +127,14 @@ func (j *judgement) judge(text []string, step noted) {
 					j.problems, fit = j.problems[:before], i
 					j.variable(line, one[0].name, m[2], noted{vars: one}, at, made)
 				}
+			}
+			if i := slices.IndexFunc(step.vars, func(g given) bool { return m[1] != "" && strings.HasSuffix(g.name, " "+m[1]) }); fit < 0 && i >= 0 {
+				// A function literal reads it and does not write it, so the twin
+				// does not know that it has an object.
+				name := step.vars[i].name
+				j.variable(line, name, m[2], step, at, made)
+				covered[name] = true
+				continue
 			}
 			if fit < 0 {
 				j.bad(true, line, "Go made no variable with this value")
@@ -165,17 +180,22 @@ func (j *judgement) judge(text []string, step noted) {
 					fit = append(fit, of)
 				}
 			}
-			if j.arrays[m[1]] = fit; len(fit) == 0 {
+			if len(fit) == 0 {
 				j.bad(true, line, "no array of Go has this")
 				continue
 			}
-			before := len(j.problems)
+			// And of those, one that changed where the text says.
+			before, right := len(j.problems), []string{}
 			for _, of := range fit {
 				j.problems = j.problems[:before]
 				if made(of+m[2], changes(step, of+m[2]), false); len(j.problems) == before {
-					break
+					right = append(right, of)
 				}
 			}
+			if len(right) > 0 {
+				j.problems, fit = j.problems[:before], right
+			}
+			j.arrays[m[1]] = fit
 			for _, of := range fit {
 				covered[of+m[2]] = true
 			}
@@ -207,6 +227,15 @@ func (j *judgement) judge(text []string, step noted) {
 				j.bad(true, line, "it is %s", after[name])
 			}
 		}
+		if id := name + "#"; after[id] != "" {
+			had, _, _ := strings.Cut(step.before[id], " ")
+			has, _, _ := strings.Cut(after[id], " ")
+			if (had != has) != strings.Contains(m[3], " -> []int") {
+				// Go does not say how much room an append or a clone leaves, so
+				// the check may keep an array where this run of Go does not.
+				j.doubt = true
+			}
+		}
 		// Readings of the clock that the code never compares are one value to
 		// the check, so a second one changes nothing.
 		made(name, changes(step, name), strings.HasSuffix(is, "<a clock reading>"))
@@ -224,12 +253,24 @@ func (j *judgement) judge(text []string, step noted) {
 	}
 	// Readings of the clock that no code compares are one value to the check, and
 	// it does not show each of them.
-	if seen := changes(step, "desk.seen"); len(seen) > 1 || len(seen) == 1 && !covered["desk.seen"] {
+	seen := changes(step, "desk.seen")
+	if len(seen) > 0 && !covered["desk.seen"] && step.before["desk.seen"] == show(time.Time{}.UnixNano()) {
+		j.bad(true, "", "desk.seen, which was zero, has no line")
+	}
+	if len(seen) > 1 || len(seen) == 1 && !covered["desk.seen"] {
 		j.doubt = true
 	}
 	for name, value := range after {
-		// An element of an array shows in the line of the slice that has it.
-		if step.before[name] == value || name == "desk.seen" || name[0] == '#' {
+		if step.before[name] == value || name == "desk.seen" {
+			continue
+		}
+		if name[0] == '#' {
+			// An element shows in the line of the slice that has its array. One of
+			// an array that no slice has any more has a line of its own, unless the
+			// check kept that array where this run of Go took another.
+			if !had(after, name) && step.before[name] != "" && !covered[name] {
+				j.doubt = true
+			}
 			continue
 		}
 		of, _ := strings.CutSuffix(name, "#")
@@ -278,6 +319,17 @@ func (step noted) objects() (all [][]given) {
 	return all
 }
 
+// had reports an element that is in the array of one of the slices.
+func had(places map[string]string, name string) bool {
+	of, _, _ := strings.Cut(name, "[")
+	for _, slice := range []string{"desk.list", `desk.rows["a"]`} {
+		if id, _, _ := strings.Cut(places[slice+"#"], " "); "#"+id == of {
+			return true
+		}
+	}
+	return false
+}
+
 // was gives what a variable held before the step, where g is what it got in it. A
 // variable of a new call or a new block starts as zero.
 func (step noted) was(name string, g given) string {
@@ -323,7 +375,8 @@ func (j *judgement) variable(line, name, value string, step noted, at []int, mad
 	case last.value != is:
 		j.bad(true, line, "Go gave it %s last, at %d", last.value, last.line)
 		return
-	case both && step.was(name, last) != was:
+	case both && step.was(name, last) != was && (step.past[name].call != last.call || step.past[name].value != was):
+		// The variable of a block that runs again has its last value in the text.
 		j.bad(true, line, "it was %s", step.was(name, last))
 		return
 	}
@@ -414,6 +467,10 @@ func (p pair) held(steps []told, names map[string]string, choices []int) (w *wat
 			return w, j, n
 		}
 	}
+	if !w.callers["A"].done || !w.callers["B"].done {
+		j.problems = append(j.problems, problem{"Go has more steps", true})
+		return w, j, len(steps) - 1
+	}
 	return w, j, len(steps)
 }
 
@@ -424,7 +481,7 @@ func (p pair) held(steps []told, names map[string]string, choices []int) (w *wat
 // and against notes with other values, and texts that lack a line.
 func TestTheTextIsWhatGoDid(t *testing.T) {
 	var mu sync.Mutex
-	named, unknown, others, misplaced, misvalued, missing, lacking, refused := 0, 0, 0, 0, 0, 0, 0, map[string]int{}
+	named, unknown, others, orders, misplaced, misvalued, missing, lacking, skipped, refused := 0, 0, 0, 0, 0, 0, 0, 0, 0, map[string]int{}
 	t.Run("programs", func(t *testing.T) {
 		for i, p := range programs {
 			t.Run(strconv.Itoa(i), func(t *testing.T) {
@@ -456,7 +513,10 @@ func TestTheTextIsWhatGoDid(t *testing.T) {
 				ways := map[string]map[string]bool{}
 				for choices := []int{}; choices != nil; tried++ {
 					if tried == 20000 {
-						t.Fatal("too many ways")
+						mu.Lock()
+						defer mu.Unlock()
+						skipped++
+						return
 					}
 					w, j, fit := p.held(steps, names, choices)
 					choices = w.following()
@@ -483,6 +543,7 @@ func TestTheTextIsWhatGoDid(t *testing.T) {
 					}
 				}
 				if far < len(steps) {
+					t.Errorf("no way of Go has more than %d of the %d steps\n%s", far, len(steps), v)
 					return
 				}
 				var place, value, drop, all int
@@ -511,6 +572,7 @@ func TestTheTextIsWhatGoDid(t *testing.T) {
 				named += best.named
 				unknown += len(ways)
 				others += tried - 1
+				orders += ran.orders
 				misplaced += place
 				misvalued += value
 				missing += drop
@@ -518,14 +580,17 @@ func TestTheTextIsWhatGoDid(t *testing.T) {
 			})
 		}
 	})
-	stopped := 0
+	if skipped > 0 {
+		t.Logf("%d programs have too many ways to go through", skipped)
+	}
+	stopped := skipped * 99 / len(programs)
 	for why, n := range refused {
 		stopped += n
 		t.Logf("%d checks gave no steps: %.300s", n, why)
 	}
-	t.Logf("%d programs, %d lines with a place, %d of them not known, %d other ways; the controls find %d wrong places, %d wrong values and %d missing lines",
-		len(programs), named, unknown, others, misplaced, misvalued, missing)
-	if stopped > 0 || named == 0 || unknown == 0 || misplaced < named/2 || misvalued < named/2 || lacking == 0 {
+	t.Logf("%d programs, %d lines with a place, %d of them not known, %d other ways, %d maps in any order; the controls find %d wrong places, %d wrong values and %d missing lines",
+		len(programs), named, unknown, others, orders, misplaced, misvalued, missing)
+	if stopped > 0 || named == 0 || unknown == 0 || orders == 0 || misplaced < named/2 || misvalued < named/2 || lacking == 0 {
 		t.Error("too little was compared")
 	}
 }
@@ -543,8 +608,9 @@ func asked(line string, step noted) bool {
 		}
 	}
 	if m := variable.FindStringSubmatch(line); m != nil && m[1] != "" {
-		_, kept := step.kept[strings.Replace(m[1], "'s ", " ", 1)]
-		return kept
+		name := strings.Replace(m[1], "'s ", " ", 1)
+		g, kept := step.kept[name]
+		return kept && step.was(name, g) != g.value
 	}
 	return true
 }

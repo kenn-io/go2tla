@@ -422,6 +422,10 @@ func (p *program) chooses(size int) {
 func (p *program) empties() {
 	k, n := p.variable(), p.variable()
 	over := p.pick("named", "other")
+	if p.r.IntN(2) == 0 {
+		p.line("d.%s[\"a\"] = %s", over, p.pick("1", "2"))
+		p.line("d.%s[\"b\"] = %s", over, p.number())
+	}
 	p.open("if len(d.%s) < 4 {", over)
 	p.depth++
 	at := p.plain("%sfor %s, %s := range d.%s {", p.tabs(), k, n, over)

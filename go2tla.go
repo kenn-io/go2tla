@@ -251,7 +251,7 @@ func Verify(t testing.TB, model Model, contract string, opts ...Option) {
 func ExpectViolation(t testing.TB, model Model, contract, name string, opts ...Option) *Violation {
 	t.Helper()
 	err := engine.Check(engine.TestContext(t), model.inner(), contract, inner(opts)...)
-	return (*Violation)(engine.Expected(t, err, public(err), contract, name))
+	return violation(engine.Expected(t, err, public(err), contract, name))
 }
 
 // Conform runs the real code a model was read from and fails the test when

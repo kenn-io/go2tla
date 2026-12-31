@@ -43,7 +43,11 @@ func fill(t *testing.T, v reflect.Value) {
 		v.SetMapIndex(key, value)
 	case reflect.Struct:
 		for i := range v.NumField() {
-			fill(t, v.Field(i))
+			// The text that an expected violation has when it is printed takes a
+			// check. TestAnExpectedViolationIsToldWhenPrinted has one.
+			if v.Field(i).Type() != reflect.TypeFor[*engine.Printed]() {
+				fill(t, v.Field(i))
+			}
 		}
 	default:
 		t.Fatalf("no value for a %s: teach fill about it", v.Type())
@@ -117,7 +121,7 @@ func twins(t *testing.T) []error {
 // This package declares its types again, so that their fields are in its
 // documentation. A field that one side has and the other forgets, or that a
 // conversion leaves out, fails here. The types that Go converts as a whole,
-// as Violation and Scenario, would not even compile.
+// as Scenario and Mismatch, would not even compile.
 func TestEveryFieldCrossesTheBorder(t *testing.T) {
 	var model Model
 	fill(t, reflect.ValueOf(&model).Elem())

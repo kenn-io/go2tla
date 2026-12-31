@@ -109,9 +109,9 @@ Ann  desk.go:125:2  d.mu.Lock
 `},
 	} {
 		t.Run(name, func(t *testing.T) {
-			v := go2tla.Scenario[*Desk]{
+			v := scenariotest.Printed(t, go2tla.Scenario[*Desk]{
 				Setup: newDesk, Actors: map[string]func(*Desk){"Ann": test.run}, Rules: map[string]func(*Desk) bool{"Rule": test.rule},
-			}.ExpectViolation(t, "Rule")
+			}, "Rule")
 			if got, want := strings.Join(v.Steps[1:], "\n"), strings.TrimSpace(test.want); got != want {
 				t.Errorf("got steps\n%s\nwant\n%s", got, want)
 			}
@@ -130,11 +130,11 @@ func TestTheLineIsThatOfTheWayTaken(t *testing.T) {
 		"right": {func(d *Desk) bool { return d.got != 2 || d.late == 0 }, "Desk.late: 0 -> 5  (desk.go:137)", "(desk.go:135)"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			v := go2tla.Scenario[*Desk]{
+			v := scenariotest.Printed(t, go2tla.Scenario[*Desk]{
 				Setup:  func() *Desk { return &Desk{left: make(chan int), right: make(chan int)} },
 				Actors: map[string]func(*Desk){"Offer": (*Desk).Offer, "Take": (*Desk).Take},
 				Rules:  map[string]func(*Desk) bool{"Rule": test.rule},
-			}.ExpectViolation(t, "Rule")
+			}, "Rule")
 			text := strings.Join(v.Steps, "\n")
 			if !strings.Contains(text, test.took) || strings.Contains(text, test.passed) {
 				t.Errorf("want the line of the case taken, %s:\n%s", test.took, text)
@@ -145,7 +145,7 @@ func TestTheLineIsThatOfTheWayTaken(t *testing.T) {
 
 // Which goroutines a step started tells two ways apart too.
 func TestTheLineIsThatOfTheWayThatStartsAGoroutine(t *testing.T) {
-	v := go2tla.Scenario[*Desk]{
+	v := scenariotest.Printed(t, go2tla.Scenario[*Desk]{
 		Setup: func() *Desk {
 			d := &Desk{left: make(chan int), right: make(chan int)}
 			close(d.left)
@@ -154,7 +154,7 @@ func TestTheLineIsThatOfTheWayThatStartsAGoroutine(t *testing.T) {
 		},
 		Actors: map[string]func(*Desk){"Ann": (*Desk).Start},
 		Rules:  map[string]func(*Desk) bool{"Rule": func(d *Desk) bool { return d.got != 2 }},
-	}.ExpectViolation(t, "Rule")
+	}, "Rule")
 	if text := strings.Join(v.Steps, "\n"); !strings.Contains(text, "Desk.late: 0 -> 5  (desk.go:159)") {
 		t.Errorf("want the line before the go statement:\n%s", text)
 	}
@@ -162,11 +162,11 @@ func TestTheLineIsThatOfTheWayThatStartsAGoroutine(t *testing.T) {
 
 // A step can use a character that no state of the trace has.
 func TestAStepWithATextOfItsOwnIsFollowed(t *testing.T) {
-	v := go2tla.Scenario[*Desk]{
+	v := scenariotest.Printed(t, go2tla.Scenario[*Desk]{
 		Setup:  func() *Desk { return &Desk{raw: []byte("é")} },
 		Actors: map[string]func(*Desk){"Ann": (*Desk).Measure},
 		Rules:  map[string]func(*Desk) bool{"Rule": func(d *Desk) bool { return d.late == 0 }},
-	}.ExpectViolation(t, "Rule")
+	}, "Rule")
 	scenariotest.Followed(t, v)
 	if text := strings.Join(v.Steps, "\n"); !strings.Contains(text, "Desk.late: 0 -> 5  (desk.go:175)") {
 		t.Errorf("the step names no line:\n%s", text)

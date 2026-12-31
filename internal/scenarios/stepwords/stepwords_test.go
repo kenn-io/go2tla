@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
 func newDesk() *desk {
@@ -360,10 +361,10 @@ A  stepwords.go:287:2  d.mu.Unlock
 `},
 	} {
 		t.Run(name, func(t *testing.T) {
-			v := go2tla.Scenario[*desk]{
+			v := scenariotest.Printed(t, go2tla.Scenario[*desk]{
 				Setup: newDesk, Actors: test.actors,
 				Rules: map[string]func(*desk) bool{"Never": func(d *desk) bool { return !go2tla.Done("A") }},
-			}.ExpectViolation(t, "Never")
+			}, "Never")
 			if got := strings.Join(v.Steps[1:], "\n"); got != strings.TrimSpace(test.want) {
 				t.Errorf("got steps\n%s\nwant\n%s", got, strings.TrimSpace(test.want))
 			}
@@ -374,10 +375,10 @@ A  stepwords.go:287:2  d.mu.Unlock
 // The final state has a line for each object that a step changed, and counts
 // the others. State keeps the checker's text.
 func TestTheFinalStateInGo(t *testing.T) {
-	v := go2tla.Scenario[*desk]{
+	v := scenariotest.Printed(t, go2tla.Scenario[*desk]{
 		Setup: newDesk, Actors: map[string]func(*desk){"A": func(d *desk) { d.appends(); d.tally(); d.send() }},
 		Rules: map[string]func(*desk) bool{"Never": func(d *desk) bool { return !go2tla.Done("A") }},
-	}.ExpectViolation(t, "Never")
+	}, "Never")
 	final := strings.Join(v.Final, "\n")
 	for _, want := range []string{"[]int#A.1 [5, 6]", "ids: [5, 6]", "old: [6] of []int#A.1 from element 1", "chan int#1 {buffer: [3], capacity: 1", "map[string]int#1 {}", "map[int]*job#1 {1: job}", "(objects that no step changed, not shown: 1)"} {
 		if !strings.Contains(final, want) {

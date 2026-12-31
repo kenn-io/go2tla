@@ -1,6 +1,9 @@
 package scenariotest
 
 import (
+	"context"
+	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -48,11 +51,26 @@ func Followed(t testing.TB, v *go2tla.Violation) {
 			t.Errorf("a step has the name it has in the model: %s", step)
 		}
 	}
-	for _, line := range v.Final {
-		if strings.HasPrefix(line, "(the check could not follow ") {
-			t.Errorf("%s:\n%s", line, strings.Join(v.Steps, "\n"))
-		}
+	if text := v.Error(); strings.Contains(text, "\n      (the check could not follow ") {
+		t.Error(text)
 	}
+}
+
+// Printed requires a counterexample as ExpectViolation does, and gives it with
+// the Go lines of its steps, as somebody who prints it reads them.
+func Printed(t testing.TB, check interface {
+	Check(context.Context, ...go2tla.Option) error
+}, name string) *go2tla.Violation {
+	t.Helper()
+	err := check.Check(t.Context())
+	if errors.Is(err, go2tla.ErrNoChecker) && os.Getenv("CI") == "" {
+		t.Skip(err)
+	}
+	v, ok := errors.AsType[*go2tla.Violation](err)
+	if !ok || v.Name != name || v.Status == "panic" {
+		t.Fatalf("want a violation of %q, got: %v", name, err)
+	}
+	return v
 }
 
 type RuleCase[T any] = struct {

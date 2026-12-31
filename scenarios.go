@@ -106,11 +106,12 @@ func (s Scenario[T]) Verify(t testing.TB, opts ...Option) {
 // removed or misplaced. A panic does not satisfy an expectation. The search
 // ends at the counterexample, so states in Reached that it did not come to do
 // not matter. Missing checkers skip on a developer machine and fail in CI; see
-// [ErrNoChecker].
+// [ErrNoChecker]. The Steps of the result name no Go lines for what changed. Its
+// Error does.
 func (s Scenario[T]) ExpectViolation(t testing.TB, name string, opts ...Option) *Violation {
 	t.Helper()
-	err := engine.Scenario[T](s).Check(engine.TestContext(t), inner(opts)...)
-	return (*Violation)(engine.Expected(t, err, public(err), s.Contract, name))
+	err := engine.Scenario[T](s).Check(engine.TestContext(t), append(inner(opts), engine.Unprinted)...)
+	return violation(engine.Expected(t, err, public(err), s.Contract, name))
 }
 
 // SourceScenario is a [Scenario] whose functions are named as strings rather
@@ -159,8 +160,8 @@ func (s SourceScenario) Verify(t testing.TB, opts ...Option) {
 // and fail in CI; see [ErrNoChecker].
 func (s SourceScenario) ExpectViolation(t testing.TB, name string, opts ...Option) *Violation {
 	t.Helper()
-	err := engine.SourceScenario(s).Check(engine.TestContext(t), inner(opts)...)
-	return (*Violation)(engine.Expected(t, err, public(err), s.Contract, name))
+	err := engine.SourceScenario(s).Check(engine.TestContext(t), append(inner(opts), engine.Unprinted)...)
+	return violation(engine.Expected(t, err, public(err), s.Contract, name))
 }
 
 // All stands, in a rule of a Scenario, for every object of the type P that

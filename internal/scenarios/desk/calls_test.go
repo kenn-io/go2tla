@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
 func newHall() *Hall { return &Hall{items: []int{1, 2, 3}} }
@@ -153,9 +154,9 @@ Ann  calls.go:80:2  mu.Unlock
 `},
 	} {
 		t.Run(name, func(t *testing.T) {
-			v := go2tla.Scenario[*Hall]{
+			v := scenariotest.Printed(t, go2tla.Scenario[*Hall]{
 				Setup: newHall, Actors: map[string]func(*Hall){"Ann": test.run}, Rules: map[string]func(*Hall) bool{"Rule": done},
-			}.ExpectViolation(t, "Rule")
+			}, "Rule")
 			if got, want := strings.Join(v.Steps[1:], "\n"), strings.TrimSpace(test.want); got != want {
 				t.Errorf("got steps\n%s\nwant\n%s", got, want)
 			}
@@ -166,10 +167,10 @@ Ann  calls.go:80:2  mu.Unlock
 // A read that has no name yet when its step ends shows, also where it is zero:
 // that the two do not belong together is the whole bug.
 func TestAnUnusedReadShows(t *testing.T) {
-	v := go2tla.Scenario[*Hall]{
+	v := scenariotest.Printed(t, go2tla.Scenario[*Hall]{
 		Setup: newHall, Actors: map[string]func(*Hall){"Ann": (*Hall).Compare, "Bob": (*Hall).Raise},
 		Rules: map[string]func(*Hall) bool{"Rule": func(h *Hall) bool { return h.code == 0 }},
-	}.ExpectViolation(t, "Rule")
+	}, "Rule")
 	text := strings.Join(v.Steps, "\n")
 	for _, want := range []string{"Ann has the result of h.first(), not used yet: 0", "Ann is about to return 1 from Hall.last"} {
 		if !strings.Contains(text, want) {
@@ -181,10 +182,10 @@ func TestAnUnusedReadShows(t *testing.T) {
 // A writer that waits for the readers has not got the lock, also where it reaches
 // it through a struct of its own.
 func TestAWaitingWriterHasNoLock(t *testing.T) {
-	v := go2tla.Scenario[*vault]{
+	v := scenariotest.Printed(t, go2tla.Scenario[*vault]{
 		Setup: func() *vault { return &vault{} }, Actors: map[string]func(*vault){"Reader": (*vault).Look, "Writer": (*vault).Store},
 		Rules: map[string]func(*vault) bool{"Rule": func(v *vault) bool { return v.gold < 2 }},
-	}.ExpectViolation(t, "")
+	}, "")
 	want := "Reader waits at calls.go:159:2  v.mu.RLock, which Writer has asked for\nWriter waits at calls.go:145:2  k.to.mu.Lock, for the readers to leave"
 	if got := strings.Join(v.Waiting, "\n"); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
@@ -207,9 +208,9 @@ func TestWhoHasALock(t *testing.T) {
 			"Setup waits at calls.go:91:26  h.mu.Lock, held by Setup"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			v := go2tla.Scenario[*Hall]{
+			v := scenariotest.Printed(t, go2tla.Scenario[*Hall]{
 				Setup: test.setup, Actors: test.actors, Rules: map[string]func(*Hall) bool{"Rule": func(h *Hall) bool { return h != nil }},
-			}.ExpectViolation(t, "")
+			}, "")
 			if got := strings.Join(v.Waiting, "\n"); got != test.want {
 				t.Errorf("got %s, want %s", got, test.want)
 			}

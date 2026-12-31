@@ -33,6 +33,11 @@ type Violation struct {
 	// contract variables the step changed follow on the same line. In a
 	// Scenario check each change follows on an indented line of its own, in
 	// the words of the Go code.
+	//
+	// In a Violation that ExpectViolation of a scenario returns, Steps and Final
+	// only compare the states around each step. The Go line of each change, and
+	// what a step read or did on its way, take another run of the checker, so
+	// Error makes that run the first time it is called, and its text has them.
 	Steps []string
 	// State holds the final variable values. For "panic" (and fatal sync
 	// errors in a Model), it holds Go's message under "fatal error".
@@ -49,9 +54,26 @@ type Violation struct {
 	// Broke holds, for Status "panic", the rule that the stopped state also
 	// breaks when the checker reached that state through that rule.
 	Broke string
+	// printed has the text of Error where Steps and Final are less than that.
+	printed *engine.Printed
 }
 
-func (v *Violation) Error() string { return (*engine.Violation)(v).Error() }
+func (v *Violation) Error() string {
+	return (&engine.Violation{
+		Status: v.Status, Name: v.Name, Steps: v.Steps, State: v.State, Final: v.Final,
+		Waiting: v.Waiting, Broke: v.Broke, Printed: v.printed,
+	}).Error()
+}
+
+func violation(v *engine.Violation) *Violation {
+	if v == nil {
+		return nil
+	}
+	return &Violation{
+		Status: v.Status, Name: v.Name, Steps: v.Steps, State: v.State, Final: v.Final,
+		Waiting: v.Waiting, Broke: v.Broke, printed: v.Printed,
+	}
+}
 
 // Unfinished reports a search that stopped with states left to explore, so
 // the check neither passed nor found a counterexample.
@@ -213,7 +235,7 @@ func public(err error) error {
 // the type of this package.
 func declared(err error) (inner, outer error) {
 	if e, ok := errors.AsType[*engine.Violation](err); ok {
-		return e, (*Violation)(e)
+		return e, violation(e)
 	}
 	if e, ok := errors.AsType[*engine.Unfinished](err); ok {
 		return e, unfinished(e)

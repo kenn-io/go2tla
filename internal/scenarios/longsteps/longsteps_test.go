@@ -1,11 +1,14 @@
 package longsteps
 
 import (
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
 func lines(text string) string { return strings.TrimSpace(text) }
@@ -20,11 +23,11 @@ func compare(t testing.TB, what string, got []string, want string) {
 // The whole text of a failure in a service with large values, two copies of
 // one caller and a read-write lock.
 func TestALongFailureKeepsWhatAReaderNeeds(t *testing.T) {
-	v := go2tla.Scenario[*service]{
+	v := scenariotest.Printed(t, go2tla.Scenario[*service]{
 		Setup:  newService,
 		Actors: map[string]func(*service){"Client": client, "Second": client, "Admin": admin},
 		Rules:  map[string]func(*service) bool{"NoTunnelOnAGoneLease": noTunnelOnAGoneLease},
-	}.ExpectViolation(t, "NoTunnelOnAGoneLease")
+	}, "NoTunnelOnAGoneLease")
 	compare(t, "steps", v.Steps[1:], `
 Admin  longsteps.go:149:1  starts; Client  longsteps.go:144:1  starts; Second  longsteps.go:144:1  starts
           Admin enters admin(s: service)
@@ -87,7 +90,7 @@ service {mu: locked by Client, phase: draining (4), leases: map[string]*lease#1,
 // Two callers read that there is room before either takes it. Each read gives
 // the zero value, and is all there is to see of the bug.
 func TestAReadOfAZeroValueShows(t *testing.T) {
-	v := twoClaims().ExpectViolation(t, "OneSeat")
+	v := scenariotest.Printed(t, twoClaims(), "OneSeat")
 	compare(t, "steps", v.Steps[1:], `
 A  fakes_test.go:45:9  starts; B  fakes_test.go:46:9  starts
           A enters function literal(s: seats)
@@ -128,11 +131,11 @@ func TestAnAssignmentThatDidNotRunIsNotStated(t *testing.T) {
 		{func(s *seats) { s.resize(false) }, false},
 		{func(s *seats) { s.resize(true) }, true},
 	} {
-		v := go2tla.Scenario[*seats]{
+		v := scenariotest.Printed(t, go2tla.Scenario[*seats]{
 			Setup:  func() *seats { return &seats{max: 1} },
 			Actors: map[string]func(*seats){"A": test.run},
 			Rules:  map[string]func(*seats) bool{"Never": func(*seats) bool { return !go2tla.Done("A") }},
-		}.ExpectViolation(t, "Never")
+		}, "Never")
 		if text := strings.Join(v.Steps, "\n"); strings.Contains(text, "A's by is 0  (seats.go:69)") != test.says || strings.Contains(text, "A's by") != test.says {
 			t.Errorf("want a line for by: %v\n%s", test.says, text)
 		}
@@ -143,7 +146,7 @@ func TestAnAssignmentThatDidNotRunIsNotStated(t *testing.T) {
 // under check that leads to it, and so does what the fake writes. The fake's
 // own variables that hold zero stay out.
 func TestAStepInAFakeNamesTheCallThatLeadsThere(t *testing.T) {
-	v := twoCounts().ExpectViolation(t, "BothCount")
+	v := scenariotest.Printed(t, twoCounts(), "BothCount")
 	compare(t, "steps", v.Steps[1:], `
 A  fakes_test.go:56:9  starts
           A enters function literal(c: tally)
@@ -226,14 +229,14 @@ func TestADeadlockSaysWhoHasTheLock(t *testing.T) {
 Reader waits at seats.go:85:2  b.mu.RLock, which Writer has asked for
 Writer waits at seats.go:91:2  b.mu.Lock, for the readers to leave`},
 		"a writer that waits for another lock": {func(t testing.TB) *go2tla.Violation {
-			v := go2tla.Scenario[*pair]{
+			v := scenariotest.Printed(t, go2tla.Scenario[*pair]{
 				Setup: func() *pair { return &pair{} },
 				Actors: map[string]func(*pair){
 					"Down": func(p *pair) { p.down() },
 					"Up":   func(p *pair) { p.up() },
 				},
 				Rules: map[string]func(*pair) bool{"Any": func(p *pair) bool { return p != nil }},
-			}.ExpectViolation(t, "")
+			}, "")
 			compare(t, "the final state", v.Final, `pair {outer: locked by Down, inner: 1 reading, Down waits to write}`)
 			return v
 		}, `
@@ -252,7 +255,7 @@ func TestAReadShowsInTheStepThatMadeIt(t *testing.T) {
 		Actors: map[string]func(*poll){"A": (*poll).wait, "B": (*poll).hit},
 		Rules:  map[string]func(*poll) bool{"Never": func(*poll) bool { return !go2tla.Done("A") || !go2tla.Done("B") }},
 	}
-	compare(t, "steps", check.ExpectViolation(t, "Never").Steps[1:], `
+	compare(t, "steps", scenariotest.Printed(t, check, "Never").Steps[1:], `
 B  seats.go:111:1  starts
           B enters poll.hit(p: poll)
 A  seats.go:102:1  starts
@@ -267,7 +270,7 @@ A  seats.go:104:11  p.hits.Load
 `)
 	check.Actors = map[string]func(*poll){"A": (*poll).wait}
 	check.Rules = map[string]func(*poll) bool{"Never": func(*poll) bool { return !go2tla.Done("A") }}
-	compare(t, "steps", check.ExpectViolation(t, "Never").Steps[1:], `
+	compare(t, "steps", scenariotest.Printed(t, check, "Never").Steps[1:], `
 A  seats.go:102:1  starts
           A enters poll.wait(p: poll)
 A  seats.go:104:11  p.hits.Load
@@ -287,4 +290,38 @@ func TestARuleSetupBreaksShowsTheState(t *testing.T) {
 		Rules:  map[string]func(*quota) bool{"NoDebt": func(q *quota) bool { return q.left >= 0 }},
 	}.ExpectViolation(t, "NoDebt")
 	compare(t, "the final state", v.Final, `quota {left: -1}`)
+}
+
+// The steps of an expected violation name no Go lines, and do not change. Its
+// text has them, whoever asks for it and when: twice, from several goroutines,
+// and after the test that found it. It is that of a check nobody expected to fail.
+func TestAnExpectedViolationIsToldWhenPrinted(t *testing.T) {
+	var v *go2tla.Violation
+	if !t.Run("the test that finds it", func(t *testing.T) { v = twoClaims().ExpectViolation(t, "OneSeat") }) || v == nil {
+		return
+	}
+	steps, final := slices.Clone(v.Steps), slices.Clone(v.Final)
+	placed := regexp.MustCompile(` -> .*  \(seats\.go:`)
+	if text := strings.Join(slices.Concat(steps, final), "\n"); placed.MatchString(text) ||
+		!strings.Contains(text, " -> ") || !strings.Contains(text, "the text of Error does") {
+		t.Errorf("want the changes, no line, and where to find those:\n%s", text)
+	}
+	var texts [4]string
+	var all sync.WaitGroup
+	for i := range texts {
+		all.Go(func() { texts[i] = v.Error() })
+	}
+	all.Wait()
+	want := scenariotest.Printed(t, twoClaims(), "OneSeat").Error()
+	if !placed.MatchString(want) {
+		t.Errorf("no line in\n%s", want)
+	}
+	for _, text := range texts {
+		if text != want {
+			t.Errorf("got\n%s\nwant\n%s", text, want)
+		}
+	}
+	if !slices.Equal(v.Steps, steps) || !slices.Equal(v.Final, final) {
+		t.Errorf("the fields changed:\n%s", strings.Join(v.Steps, "\n"))
+	}
 }

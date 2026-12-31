@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
 // Two ways through a step may end alike. A change then names its line where all
@@ -29,9 +30,9 @@ func TestAChangeNamesALineOnlyWhereEveryWayAgrees(t *testing.T) {
 			`new map[string]int#Ann.1 {"a": 3}  (ways.go:89, 90, 91)`, "new [2]int = [7, 8]  (ways.go:94, 95)"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			v := go2tla.Scenario[*Post]{
+			v := scenariotest.Printed(t, go2tla.Scenario[*Post]{
 				Setup: newPost, Actors: map[string]func(*Post){"Ann": test.run}, Rules: map[string]func(*Post) bool{"Rule": test.rule},
-			}.ExpectViolation(t, "Rule")
+			}, "Rule")
 			text := strings.Join(v.Steps, "\n") + "\n"
 			for _, want := range test.want {
 				if !strings.Contains(text, " "+want+"\n") {

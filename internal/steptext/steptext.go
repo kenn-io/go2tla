@@ -57,6 +57,8 @@ type leftOut struct {
 	working int
 	// untraced counts the steps whose instructions the checker did not tell.
 	untraced int
+	// unprinted is set where nobody asked for the lines yet.
+	unprinted bool
 }
 
 // at is a caller at a program counter.
@@ -92,6 +94,17 @@ func New(p Program, states []map[string]string, readable func(string) string) *R
 // Ran sets the caller whose step led to each state, or "" for a step that is
 // no one caller's. It comes before the first Step.
 func (r *Reader) Ran(actors []string) { r.ran = actors }
+
+// Unprinted has the text say that the lines of Go are in the printed one.
+func (r *Reader) Unprinted() { r.left.unprinted = true }
+
+// Text gives each step under its line, and then the final state.
+func (r *Reader) Text(lines []string) (steps, final []string) {
+	for i, line := range lines {
+		steps = append(steps, r.Step(i, line))
+	}
+	return steps, r.Final()
+}
 
 // Step gives the line of the nth step, and under it a line for each change. A
 // long line goes on in the next, set in further.
@@ -320,7 +333,10 @@ func (r *Reader) touched(key string) bool {
 // text says what is left out, or nothing.
 func (l leftOut) text() []string {
 	var lines []string
-	if l.untraced > 0 {
+	switch {
+	case l.unprinted && l.untraced > 0:
+		lines = append(lines, "(Steps and Final name no lines of Go for the changes: the text of Error does)")
+	case l.untraced > 0:
 		lines = append(lines, fmt.Sprintf("(the check could not follow %d of the steps line by line, so their changes name no line)", l.untraced))
 	}
 	if l.working > 0 {

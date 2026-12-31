@@ -99,20 +99,24 @@ func (d *desk) seen1(w *watch) {
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
 	w.at(58)
+	d.named["a"] = 2
+	w.at(59)
+	d.named["b"] = d.sum
+	w.at(60)
 	if len(d.named) < 4 {
 		for _, v7 := range order(w, d.named) {
 			v8 := d.named[v7]
-			w.set(60, "v7", v7)
-			w.set(60, "v8", v8)
+			w.set(62, "v7", v7)
+			w.set(62, "v8", v8)
 			if v8 > 0 {
 				d.sum = 1
-				w.at(62)
+				w.at(64)
 			} else {
 				d.sum = 1
-				w.at(64)
+				w.at(66)
 			}
 			delete(d.named, v7)
-			w.at(66)
+			w.at(68)
 		}
 		w.gone("v7", "v8")
 	}
@@ -122,11 +126,18 @@ func (d *desk) seen1(w *watch) {
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(71)
-	d.seen = time.Now()
-	w.at(72)
-	d.in.y = 0
 	w.at(73)
+	v9 := d.sum
+	w.at(74)
+	w.set(74, "v9", v9)
+	d.sum = v9
+	w.at(75)
+	v10 := 0
+	w.at(76)
+	w.set(76, "v10", v10)
+	d.sum = v10
+	w.at(77)
+	w.gone("v9", "v10")
 	w.step()
 	d.mu.Unlock()
 }
@@ -135,31 +146,42 @@ func (d *desk) seenwith1(w *watch) {
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 2
-	w.at(79)
+	w.at(83)
+	w.step()
+	switch w.choose(2) {
+	case 0:
+		d.n = 2
+		w.at(86)
+	case 1:
+		d.n = 2
+		w.at(88)
+	}
 	d.name = ""
-	w.at(80)
+	w.at(90)
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 2
-	w.at(83)
-	w.step()
-	switch w.choose(2) {
-	case 0:
-		v9 := 0
-		w.at(86)
-		w.set(86, "v9", v9)
-		v9 = 2
-		w.at(87)
-		w.set(87, "v9", v9)
-		d.sum = v9
-		w.at(88)
-		w.gone("v9")
-	case 1:
-		d.n++
-		w.at(90)
-	}
+	w.at(93)
+	d.in.x = 2
+	w.at(94)
+	d.in.y = 2
+	w.at(95)
+	v11, v12 := 1, d.sum
+	w.at(96)
+	w.makes(96, "v11", v11)
+	w.makes(96, "v12", v12)
+	v13, v14 := &v11, &v12
+	*v14 = d.ids[1]
+	w.at(98)
+	w.set(98, "v12", v12)
+	*v13 = d.named["a"]
+	w.at(99)
+	w.set(99, "v11", v11)
+	d.sum = *v13 + v12
+	w.at(100)
+	w.gone("v11", "v12", "v13", "v14")
 	w.step()
 	d.mu.Unlock()
 }
@@ -175,12 +197,12 @@ func (d *desk) seenwork2(by int, w *watch) {
 	switch w.choose(2) {
 	case 0:
 		d.in.y = 1
-		w.at(100)
+		w.at(109)
 	case 1:
 		d.in.y = 1
-		w.at(102)
+		w.at(111)
 		d.in.x = d.n
-		w.at(103)
+		w.at(112)
 	}
 }
 
@@ -188,74 +210,74 @@ func (d *desk) seenhelp2_0(by int, w *watch) {
 	w.enter("help2_0")
 	defer w.leave()
 	d.sum = 2
-	w.at(108)
+	w.at(117)
 }
 
 func (d *desk) seenhelp2_1(by int, w *watch) {
 	w.enter("help2_1")
 	defer w.leave()
 	d.named["b"] = d.in.x
-	w.at(112)
+	w.at(121)
 	d.named["a"] = 2
-	w.at(113)
+	w.at(122)
 }
 
 func (d *desk) seen2(w *watch) {
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(118)
+	w.at(127)
 	d.rows["a"][0] = d.in.x
-	w.at(119)
+	w.at(128)
 	d.rows["a"] = d.rows["a"][:2]
-	w.at(120)
+	w.at(129)
 	d.rows["a"][1] = 0
-	w.at(121)
+	w.at(130)
 	d.in = inner{x: 1}
-	w.at(122)
+	w.at(131)
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(125)
+	w.at(134)
 	d.seen = time.Now()
-	w.at(126)
+	w.at(135)
 	for v1 := range 2 {
-		w.set(127, "v1", v1)
+		w.set(136, "v1", v1)
 		d.seenwork2(v1, w)
 	}
 	w.gone("v1")
 	d.list = append(d.list, 0)
-	w.at(130)
+	w.at(139)
 	w.gone("v1")
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(133)
+	w.at(142)
 	v2, v3 := d.sum, d.in.x
-	w.at(134)
-	w.makes(134, "v2", v2)
-	w.makes(134, "v3", v3)
+	w.at(143)
+	w.makes(143, "v2", v2)
+	w.makes(143, "v3", v3)
 	v4, v5 := &v2, &v3
 	*v5 = d.sum
-	w.at(136)
-	w.set(136, "v3", v3)
+	w.at(145)
+	w.set(145, "v3", v3)
 	d.sum = *v4 + v3
-	w.at(137)
+	w.at(146)
 	d.name = "b"
-	w.at(138)
+	w.at(147)
 	w.gone("v2", "v3", "v4", "v5")
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(141)
+	w.at(150)
 	delete(d.other, "a")
-	w.at(142)
+	w.at(151)
 	w.step()
 	d.mu.Unlock()
 }
@@ -264,30 +286,30 @@ func (d *desk) seenwith2(w *watch) {
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 2
-	w.at(148)
+	w.at(157)
 	d.list[0] = len(d.list)
-	w.at(149)
+	w.at(158)
 	d.list = d.list[:1]
-	w.at(150)
+	w.at(159)
 	d.list[0] = 1
-	w.at(151)
+	w.at(160)
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 2
-	w.at(154)
+	w.at(163)
 	switch len(d.list) {
 	case 0:
 		d.rows["a"][1] = d.sum
-		w.at(157)
+		w.at(166)
 		d.rows["a"] = d.rows["a"][:2]
-		w.at(158)
+		w.at(167)
 		d.rows["a"][0] = 1
-		w.at(159)
+		w.at(168)
 	default:
 		d.seen = time.Now()
-		w.at(161)
+		w.at(170)
 	}
 	w.step()
 	d.mu.Unlock()
@@ -300,184 +322,147 @@ func (d *desk) seenwork3(by int, w *watch) {
 	w.step()
 	w.has(d.own.TryLock())
 	v1 := 0
-	w.at(168)
-	w.set(168, "v1", v1)
+	w.at(177)
+	w.set(177, "v1", v1)
 	v2 := by >= 0
-	w.at(169)
-	w.set(169, "v2", v2)
+	w.at(178)
+	w.set(178, "v2", v2)
 	d.name = "a"
-	w.at(170)
+	w.at(179)
 	w.step()
 	switch w.choose(2) {
 	case 0:
 		d.sum = 2
-		w.at(173)
+		w.at(182)
+		d.other["a"] = 1
+		w.at(183)
+		d.other["b"] = 1
+		w.at(184)
 		if len(d.other) < 4 {
 			for _, v3 := range order(w, d.other) {
 				v4 := d.other[v3]
-				w.set(175, "v3", v3)
-				w.set(175, "v4", v4)
+				w.set(186, "v3", v3)
+				w.set(186, "v4", v4)
 				if v4 > 0 {
-					d.sum = 1
-					w.at(177)
+					d.sum = v4
+					w.at(188)
 				} else {
 					d.sum = 1
-					w.at(179)
+					w.at(190)
 				}
 				delete(d.other, v3)
-				w.at(181)
+				w.at(192)
 			}
 			w.gone("v3", "v4")
 		}
 		w.gone("v3", "v4")
 	case 1:
 		d.sum = 2
-		w.at(185)
+		w.at(196)
 	}
 	w.step()
 	d.own.Unlock()
 	if v2 {
 		d.sum = v1
-		w.at(189)
+		w.at(200)
 	}
 }
 
 func (d *desk) seenhelp3_0(by int, w *watch) {
 	w.enter("help3_0")
 	defer w.leave()
-	switch d.ids[1] {
+	d.in.x = d.sum
+	w.at(205)
+	d.in.y = len(d.list)
+	w.at(206)
+	w.step()
+	switch w.choose(2) {
 	case 0:
-		d.in.x = d.sum
-		w.at(196)
-		d.in.y = len(d.list)
-		w.at(197)
-	default:
-		v5 := d.named["a"]
-		w.at(199)
-		w.set(199, "v5", v5)
-		d.sum = v5
-		w.at(200)
-		w.gone("v5")
+		d.sum = 1
+		w.at(209)
+	case 1:
+		d.sum = 1
+		w.at(211)
+		v5, v6 := d.in.x, len(d.list)
+		w.at(212)
+		w.makes(212, "v5", v5)
+		w.makes(212, "v6", v6)
+		v7, v8 := &v5, &v6
+		*v8 = d.sum
+		w.at(214)
+		w.set(214, "v6", v6)
+		*v7 = 2
+		w.at(215)
+		w.set(215, "v5", v5)
+		d.sum = *v7 + v6
+		w.at(216)
+		w.gone("v5", "v6", "v7", "v8")
 	}
 }
 
 func (d *desk) seenhelp3_1(by int, w *watch) {
 	w.enter("help3_1")
 	defer w.leave()
-	v6, v7 := d.in.x, len(d.list)
-	w.at(205)
-	w.makes(205, "v6", v6)
-	w.makes(205, "v7", v7)
-	v8, v9 := &v6, &v7
-	*v9 = d.sum
-	w.at(207)
-	w.set(207, "v7", v7)
-	*v8 = 2
-	w.at(208)
-	w.set(208, "v6", v6)
-	d.sum = *v8 + v7
-	w.at(209)
-	w.step()
-	switch w.choose(2) {
+	switch by {
 	case 0:
-		d.in.y = 1
-		w.at(212)
-	case 1:
-		d.in.y = 1
-		w.at(214)
+		d.n++
+		w.at(223)
+	default:
+		d.n++
+		w.at(225)
 	}
-	w.gone("v6", "v7", "v8", "v9")
+	for v9 := range 2 {
+		w.set(227, "v9", v9)
+		d.n = v9
+		w.at(228)
+		v10, v11 := d.named["a"], d.in.x
+		w.at(229)
+		w.makes(229, "v10", v10)
+		w.makes(229, "v11", v11)
+		v12, v13 := &v10, &v11
+		*v13 = d.n
+		w.at(231)
+		w.set(231, "v11", v11)
+		*v12 = by
+		w.at(232)
+		w.set(232, "v10", v10)
+		d.sum = *v12 + v11
+		w.at(233)
+		w.gone("v10", "v11", "v12", "v13")
+	}
+	w.gone("v9")
+	w.gone("v9")
 }
 
 func (d *desk) seen3(w *watch) {
-	defer d.seenhelp3_0(d.n, w)
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(221)
-	v10, v11 := d.in.x, len(d.list)
-	w.at(222)
-	w.makes(222, "v10", v10)
-	w.makes(222, "v11", v11)
-	v12, v13 := &v10, &v11
-	*v13 = 2
-	w.at(224)
-	w.set(224, "v11", v11)
-	*v12 = d.ids[1]
-	w.at(225)
-	w.set(225, "v10", v10)
-	d.sum = *v12 + v11
-	w.at(226)
-	w.step()
-	switch w.choose(2) {
-	case 0:
-		d.n = 1
-		w.at(229)
-	case 1:
-		d.n = 1
-		w.at(231)
-		d.other["a"] = 0
-		w.at(232)
-	}
-	w.gone("v10", "v11", "v12", "v13")
-	w.step()
-	d.mu.Unlock()
-	w.step()
-	w.has(d.mu.TryLock())
-	d.before, d.last = d.last, 1
-	w.at(236)
-	d.name = "a"
-	w.at(237)
-	slices.Sort(d.list)
-	w.at(238)
-	w.step()
-	switch w.choose(2) {
-	case 0:
-		d.n++
+	w.at(239)
+	if d.open {
+		d.in.x = d.named["a"]
 		w.at(241)
-	case 1:
-		v14 := 1
-		w.at(243)
-		w.makes(243, "v14", v14)
-		v15 := func() { v14 += d.n; w.set(244, "v14", v14) }
-		v15()
-		d.sum = v14
-		w.at(246)
-		w.gone("v14", "v15")
 	}
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(250)
-	v16 := d.ids[1]
+	w.at(245)
+	for v14 := range 3 {
+		w.set(246, "v14", v14)
+		d.seenwork3(v14, w)
+	}
+	w.gone("v14")
+	w.gone("v14")
+	w.step()
+	d.mu.Unlock()
+	w.step()
+	w.has(d.mu.TryLock())
+	d.before, d.last = d.last, 1
 	w.at(251)
-	w.set(251, "v16", v16)
-	d.sum = v16
+	slices.Sort(d.list)
 	w.at(252)
-	d.in.x += 2
-	w.at(253)
-	w.step()
-	switch w.choose(2) {
-	case 0:
-		d.n = 2
-		w.at(256)
-	case 1:
-		d.n = 2
-		w.at(258)
-		d.in.x = 1
-		w.at(259)
-	}
-	w.gone("v16")
-	w.step()
-	d.mu.Unlock()
-	w.step()
-	w.has(d.mu.TryLock())
-	d.before, d.last = d.last, 1
-	w.at(263)
-	d.list = append(d.list, d.sum)
-	w.at(264)
 	w.step()
 	d.mu.Unlock()
 }
@@ -486,17 +471,31 @@ func (d *desk) seenwith3(w *watch) {
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 2
-	w.at(270)
-	d.name = ""
-	w.at(271)
+	w.at(258)
+	d.list = append(d.list, d.sum)
+	w.at(259)
+	d.rows["a"][0] = d.sum
+	w.at(260)
+	d.rows["a"] = append(d.rows["a"], 5)
+	w.at(261)
+	d.rows["a"][0] = d.n
+	w.at(262)
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 2
-	w.at(274)
-	d.other[d.name] = d.named["a"]
-	w.at(275)
+	w.at(265)
+	d.sum = d.ids[1]
+	w.at(266)
+	switch 1 {
+	case 0:
+		d.n++
+		w.at(269)
+	default:
+		d.open = true
+		w.at(271)
+	}
 	w.step()
 	d.mu.Unlock()
 }
@@ -508,18 +507,18 @@ func (d *desk) seenwork4(by int, w *watch) {
 	w.step()
 	w.has(d.own.TryLock())
 	v1 := d.n
-	w.at(281)
-	w.set(281, "v1", v1)
+	w.at(278)
+	w.set(278, "v1", v1)
 	v2 := by >= 0
-	w.at(282)
-	w.set(282, "v2", v2)
+	w.at(279)
+	w.set(279, "v2", v2)
 	d.list = append(d.list, by)
-	w.at(283)
+	w.at(280)
 	w.step()
 	d.own.Unlock()
 	if v2 {
 		d.sum = v1
-		w.at(286)
+		w.at(283)
 	}
 }
 
@@ -528,15 +527,15 @@ func (d *desk) seenhelp4_0(by int, w *watch) {
 	defer w.leave()
 	if d.sum == 0 {
 		d.in.y = 2
-		w.at(292)
+		w.at(289)
 	} else {
 		v3 := d.sum
-		w.at(294)
-		w.makes(294, "v3", v3)
-		v4 := func() { v3 += 1; w.set(295, "v3", v3) }
+		w.at(291)
+		w.makes(291, "v3", v3)
+		v4 := func() { v3 += 1; w.set(292, "v3", v3) }
 		v4()
 		d.sum = v3
-		w.at(297)
+		w.at(294)
 		w.gone("v3", "v4")
 	}
 }
@@ -545,66 +544,66 @@ func (d *desk) seenhelp4_1(by int, w *watch) {
 	w.enter("help4_1")
 	defer w.leave()
 	d.name = "b"
-	w.at(302)
+	w.at(299)
 	d.sum = d.ids[1]
-	w.at(303)
+	w.at(300)
 }
 
 func (d *desk) seen4(w *watch) {
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(308)
+	w.at(305)
 	d.n = 0
+	w.at(306)
+	w.step()
+	d.mu.Unlock()
+	w.step()
+	w.has(d.mu.TryLock())
+	d.before, d.last = d.last, 1
 	w.at(309)
-	w.step()
-	d.mu.Unlock()
-	w.step()
-	w.has(d.mu.TryLock())
-	d.before, d.last = d.last, 1
-	w.at(312)
 	d.list[0] = 0
-	w.at(313)
+	w.at(310)
 	d.list = append(d.list, 4)
-	w.at(314)
+	w.at(311)
 	d.list[0] = 0
+	w.at(312)
+	w.step()
+	d.mu.Unlock()
+	w.step()
+	w.has(d.mu.TryLock())
+	d.before, d.last = d.last, 1
 	w.at(315)
-	w.step()
-	d.mu.Unlock()
-	w.step()
-	w.has(d.mu.TryLock())
-	d.before, d.last = d.last, 1
-	w.at(318)
 	d.list = slices.Clone(d.list)
-	w.at(319)
+	w.at(316)
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(322)
+	w.at(319)
 	v5 := 0
-	w.at(323)
-	w.makes(323, "v5", v5)
-	v6 := func() { v5 += 0; w.set(324, "v5", v5) }
+	w.at(320)
+	w.makes(320, "v5", v5)
+	v6 := func() { v5 += 0; w.set(321, "v5", v5) }
 	v6()
 	d.sum = v5
-	w.at(326)
+	w.at(323)
 	switch 0 {
 	case 0:
 		d.list = append(d.list, d.ids[1])
-		w.at(329)
+		w.at(326)
 	default:
 		w.step()
 		switch w.choose(2) {
 		case 0:
 			d.n = 1
-			w.at(333)
+			w.at(330)
 		case 1:
 			d.n = 1
-			w.at(335)
+			w.at(332)
 			d.sum = 2
-			w.at(336)
+			w.at(333)
 		}
 	}
 	w.gone("v5", "v6")
@@ -616,29 +615,29 @@ func (d *desk) seenwith4(w *watch) {
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 2
-	w.at(344)
+	w.at(341)
 	d.list[0] = 1
-	w.at(345)
+	w.at(342)
 	d.list = append(d.list, 4)
-	w.at(346)
+	w.at(343)
 	d.list[0] = 1
-	w.at(347)
+	w.at(344)
 	d.n = d.named["a"]
-	w.at(348)
+	w.at(345)
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 2
-	w.at(351)
+	w.at(348)
 	d.rows["a"][0] = d.in.x
-	w.at(352)
+	w.at(349)
 	d.rows["a"] = d.rows["a"][:2]
-	w.at(353)
+	w.at(350)
 	d.rows["a"][1] = len(d.list)
-	w.at(354)
+	w.at(351)
 	for v7 := range 2 {
-		w.set(355, "v7", v7)
+		w.set(352, "v7", v7)
 		d.seenwork4(v7, w)
 	}
 	w.gone("v7")
@@ -653,20 +652,20 @@ func (d *desk) seenwork5(by int, w *watch) {
 	w.step()
 	w.has(d.own.TryRLock())
 	v1 := d.ids[1]
-	w.at(363)
-	w.set(363, "v1", v1)
+	w.at(360)
+	w.set(360, "v1", v1)
 	v2 := by >= 0
-	w.at(364)
-	w.set(364, "v2", v2)
+	w.at(361)
+	w.set(361, "v2", v2)
 	d.in.x = d.named["a"]
-	w.at(365)
+	w.at(362)
 	d.in.x = 0
-	w.at(366)
+	w.at(363)
 	w.step()
 	d.own.RUnlock()
 	if v2 {
 		d.sum = v1
-		w.at(369)
+		w.at(366)
 	}
 }
 
@@ -674,25 +673,25 @@ func (d *desk) seenhelp5_0(by int, w *watch) {
 	w.enter("help5_0")
 	defer w.leave()
 	d.n += len(d.list)
-	w.at(374)
+	w.at(371)
 }
 
 func (d *desk) seenhelp5_1(by int, w *watch) {
 	w.enter("help5_1")
 	defer w.leave()
 	d.name = "a"
-	w.at(378)
+	w.at(375)
 	switch 0 {
 	case 0:
 		d.list[0] = len(d.list)
-		w.at(381)
+		w.at(378)
 		d.list = make([]int, 2)
-		w.at(382)
+		w.at(379)
 		d.list[0] = len(d.list)
-		w.at(383)
+		w.at(380)
 	default:
 		d.open = d.ends.After(d.starts)
-		w.at(385)
+		w.at(382)
 	}
 }
 
@@ -700,18 +699,18 @@ func (d *desk) seen5(w *watch) {
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(391)
+	w.at(388)
 	w.step()
 	switch w.choose(2) {
 	case 0:
 		d.in.y = d.ids[1]
-		w.at(394)
+		w.at(391)
 	case 1:
 		d.list = slices.Clone(d.list)
-		w.at(396)
+		w.at(393)
 	}
 	for v3 := range 3 {
-		w.set(398, "v3", v3)
+		w.set(395, "v3", v3)
 		d.seenwork5(v3, w)
 	}
 	w.gone("v3")
@@ -721,30 +720,30 @@ func (d *desk) seen5(w *watch) {
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(403)
+	w.at(400)
 	d.sum += 1
-	w.at(404)
+	w.at(401)
 	d.sum = len(d.list)
-	w.at(405)
+	w.at(402)
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(408)
+	w.at(405)
 	d.seenhelp5_0(1, w)
 	d.in = inner{x: d.in.x}
-	w.at(410)
+	w.at(407)
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(413)
+	w.at(410)
 	d.list[0] = len(d.list)
-	w.at(414)
+	w.at(411)
 	d.name = ""
-	w.at(415)
+	w.at(412)
 	w.step()
 	d.mu.Unlock()
 }
@@ -753,25 +752,25 @@ func (d *desk) seenwith5(w *watch) {
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 2
-	w.at(421)
+	w.at(418)
 	d.in = inner{x: 0}
-	w.at(422)
+	w.at(419)
 	d.other["a"] = d.ids[1]
-	w.at(423)
+	w.at(420)
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 2
-	w.at(426)
+	w.at(423)
 	w.step()
 	switch w.choose(2) {
 	case 0:
 		d.in.x = 0
-		w.at(429)
+		w.at(426)
 	case 1:
 		d.in.y = 0
-		w.at(431)
+		w.at(428)
 	}
 	w.step()
 	d.mu.Unlock()
@@ -785,9 +784,9 @@ func (d *desk) seenwork6(by int, w *watch) {
 	w.has(d.own.TryLock())
 	defer func() { w.step(); d.own.Unlock() }()
 	for v1 := range d.list {
-		w.set(439, "v1", v1)
+		w.set(436, "v1", v1)
 		d.n = v1
-		w.at(440)
+		w.at(437)
 	}
 	w.gone("v1")
 	w.gone("v1")
@@ -797,7 +796,7 @@ func (d *desk) seenhelp6_0(by int, w *watch) {
 	w.enter("help6_0")
 	defer w.leave()
 	d.list = append(d.list, d.sum)
-	w.at(445)
+	w.at(442)
 }
 
 func (d *desk) seenhelp6_1(by int, w *watch) {
@@ -806,10 +805,10 @@ func (d *desk) seenhelp6_1(by int, w *watch) {
 	switch d.n {
 	case 0:
 		delete(d.other, "a")
-		w.at(451)
+		w.at(448)
 	default:
 		d.in = inner{x: d.n}
-		w.at(453)
+		w.at(450)
 	}
 }
 
@@ -817,53 +816,53 @@ func (d *desk) seen6(w *watch) {
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(459)
+	w.at(456)
 	d.sum = 0
-	w.at(460)
+	w.at(457)
 	d.in.y = d.in.x
-	w.at(461)
+	w.at(458)
 	if d.open {
 		d.open = true
-		w.at(463)
+		w.at(460)
 	}
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(467)
+	w.at(464)
 	for v2 := range 3 {
-		w.set(468, "v2", v2)
+		w.set(465, "v2", v2)
 		d.seenwork6(v2, w)
 	}
 	w.gone("v2")
 	d.seen = time.Now()
-	w.at(471)
+	w.at(468)
 	w.gone("v2")
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(474)
+	w.at(471)
 	d.rows["a"][1] = 2
-	w.at(475)
+	w.at(472)
 	d.rows["a"] = append(d.rows["a"], 5)
-	w.at(476)
+	w.at(473)
 	d.rows["a"][0] = 0
-	w.at(477)
+	w.at(474)
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(480)
+	w.at(477)
 	if d.n > 1 {
 		delete(d.named, "b")
-		w.at(482)
+		w.at(479)
 	} else {
 		d.list = slices.Clone(d.list)
-		w.at(484)
+		w.at(481)
 	}
 	w.step()
 	d.mu.Unlock()
@@ -873,32 +872,32 @@ func (d *desk) seenwith6(w *watch) {
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 2
-	w.at(491)
+	w.at(488)
 	d.rows["a"][1] = 0
-	w.at(492)
+	w.at(489)
 	d.rows["a"] = make([]int, 3)
-	w.at(493)
+	w.at(490)
 	d.rows["a"][0] = d.ids[1]
-	w.at(494)
+	w.at(491)
 	v3, v4 := d.named["a"], 0
-	w.at(495)
-	w.makes(495, "v3", v3)
-	w.makes(495, "v4", v4)
+	w.at(492)
+	w.makes(492, "v3", v3)
+	w.makes(492, "v4", v4)
 	v5, v6 := &v3, &v4
 	*v6 = d.n
-	w.at(497)
-	w.set(497, "v4", v4)
+	w.at(494)
+	w.set(494, "v4", v4)
 	d.sum = *v5 + v4
-	w.at(498)
+	w.at(495)
 	w.gone("v3", "v4", "v5", "v6")
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 2
-	w.at(501)
+	w.at(498)
 	d.seen = time.Now()
-	w.at(502)
+	w.at(499)
 	w.step()
 	d.mu.Unlock()
 }
@@ -910,141 +909,131 @@ func (d *desk) seenwork7(by int, w *watch) {
 	w.step()
 	w.has(d.own.TryLock())
 	defer func() { w.step(); d.own.Unlock() }()
+	d.other["a"] = 2
+	w.at(506)
+	d.other["b"] = 1
+	w.at(507)
 	if len(d.other) < 4 {
 		for _, v1 := range order(w, d.other) {
 			v2 := d.other[v1]
-			w.set(510, "v1", v1)
-			w.set(510, "v2", v2)
+			w.set(509, "v1", v1)
+			w.set(509, "v2", v2)
 			if v2 > 0 {
-				d.sum = 1
-				w.at(512)
+				d.sum = v2
+				w.at(511)
 			} else {
 				d.sum = 1
-				w.at(514)
+				w.at(513)
 			}
 			delete(d.other, v1)
-			w.at(516)
+			w.at(515)
 		}
 		w.gone("v1", "v2")
 	}
-	d.list = append(d.list, 1)
-	w.at(519)
-	d.list = slices.Clone(d.list)
-	w.at(520)
+	switch d.sum {
+	case 0:
+		if d.open {
+			d.list[0] = len(d.list)
+			w.at(521)
+			d.list = slices.Clone(d.list)
+			w.at(522)
+			d.list[0] = d.ids[1]
+			w.at(523)
+		}
+	default:
+		v3 := d.ids[1]
+		w.at(526)
+		w.set(526, "v3", v3)
+		d.sum = v3
+		w.at(527)
+		w.gone("v3")
+	}
+	d.rows["a"][1] = 1
+	w.at(529)
+	d.rows["a"] = make([]int, 3)
+	w.at(530)
+	d.rows["a"][1] = by
+	w.at(531)
 	w.gone("v1", "v2")
 }
 
 func (d *desk) seenhelp7_0(by int, w *watch) {
 	w.enter("help7_0")
 	defer w.leave()
-	d.in.x = 1
-	w.at(524)
-	d.in.y = d.sum
-	w.at(525)
-	d.named["b"] = 1
-	w.at(526)
+	d.list = append(d.list, d.sum)
+	w.at(535)
+	d.n = d.ids[1]
+	w.at(536)
 }
 
 func (d *desk) seenhelp7_1(by int, w *watch) {
 	w.enter("help7_1")
 	defer w.leave()
-	d.ids[1]++
-	w.at(530)
-	v3 := d.ids[1]
-	w.at(531)
-	w.set(531, "v3", v3)
-	d.sum = v3
-	w.at(532)
-	w.gone("v3")
+	d.list = append(d.list, d.in.x)
+	w.at(540)
 }
 
 func (d *desk) seen7(w *watch) {
+	defer d.seenhelp7_0(d.sum, w)
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(537)
-	d.list = slices.Clone(d.list)
-	w.at(538)
+	w.at(546)
+	d.seenhelp7_1(d.in.x, w)
+	delete(d.other, "b")
+	w.at(548)
 	w.step()
-	d.mu.Unlock()
-	w.step()
-	w.has(d.mu.TryLock())
-	d.before, d.last = d.last, 1
-	w.at(541)
-	if d.name == "" {
-		d.n = d.ids[1]
-		w.at(543)
-	} else {
-		d.sum = 0
-		w.at(545)
-		w.step()
-		switch w.choose(2) {
-		case 0:
-			v4, v5 := d.in.x, 0
-			w.at(548)
-			w.makes(548, "v4", v4)
-			w.makes(548, "v5", v5)
-			v6, v7 := &v4, &v5
-			*v7 = d.sum
-			w.at(550)
-			w.set(550, "v5", v5)
-			d.sum = *v6 + v5
-			w.at(551)
-			w.gone("v4", "v5", "v6", "v7")
-		case 1:
-			d.ok = d.sum == 0
-			w.at(553)
-		}
+	switch w.choose(2) {
+	case 0:
+		d.sum = 2
+		w.at(551)
+	case 1:
+		d.sum = 2
+		w.at(553)
 	}
-	v8 := d.in.x
-	w.at(556)
-	w.set(556, "v8", v8)
-	d.sum = v8
+	w.step()
+	d.mu.Unlock()
+	w.step()
+	w.has(d.mu.TryLock())
+	d.before, d.last = d.last, 1
 	w.at(557)
-	v9, v10 := d.named["a"], v8
-	w.at(558)
-	w.makes(558, "v9", v9)
-	w.makes(558, "v10", v10)
-	v11, v12 := &v9, &v10
-	*v12 = d.sum
-	w.at(560)
-	w.set(560, "v10", v10)
-	*v11 = 1
-	w.at(561)
-	w.set(561, "v9", v9)
-	d.sum = *v11 + v10
-	w.at(562)
-	w.gone("v8", "v9", "v10", "v11", "v12")
 	w.step()
-	d.mu.Unlock()
-	w.step()
-	w.has(d.mu.TryLock())
-	d.before, d.last = d.last, 1
+	switch w.choose(2) {
+	case 0:
+		d.sum = 0
+		w.at(560)
+	case 1:
+		d.list[len(d.list)-1] = 1
+		w.at(562)
+	}
+	d.rows["a"][1] = 0
+	w.at(564)
+	d.rows["a"] = d.rows["a"][:2]
 	w.at(565)
-	d.list[0] = len(d.list)
+	d.rows["a"][1] = d.ids[1]
 	w.at(566)
-	d.list = slices.Clone(d.list)
+	slices.Sort(d.list)
 	w.at(567)
-	d.list[0] = 0
-	w.at(568)
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
+	w.at(570)
+	d.rows["a"][0] = 2
 	w.at(571)
-	v13 := len(d.list)
-	w.at(572)
-	w.set(572, "v13", v13)
-	d.sum = v13
-	w.at(573)
-	d.rows["a"][0] = d.n
-	w.at(574)
 	d.rows["a"] = append(d.rows["a"], 5)
-	w.at(575)
+	w.at(572)
 	d.rows["a"][0] = 0
+	w.at(573)
+	w.step()
+	d.mu.Unlock()
+	w.step()
+	w.has(d.mu.TryLock())
+	d.before, d.last = d.last, 1
 	w.at(576)
-	w.gone("v13")
+	d.name = ""
+	w.at(577)
 	w.step()
 	d.mu.Unlock()
 }
@@ -1053,28 +1042,32 @@ func (d *desk) seenwith7(w *watch) {
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 2
-	w.at(582)
-	for v14 := range 3 {
-		w.set(583, "v14", v14)
-		d.seenwork7(v14, w)
+	w.at(583)
+	v4 := d.open
+	w.at(584)
+	w.set(584, "v4", v4)
+	if v4 {
+		d.n++
+		w.at(586)
 	}
-	w.gone("v14")
-	d.in.x = 1
-	w.at(586)
-	w.gone("v14")
+	w.gone("v4")
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 2
-	w.at(589)
-	for v15 := range d.list {
-		w.set(590, "v15", v15)
-		d.n = v15
-		w.at(591)
+	w.at(590)
+	w.step()
+	switch w.choose(2) {
+	case 0:
+		delete(d.named, "b")
+		w.at(593)
+	case 1:
+		slices.Sort(d.list)
+		w.at(595)
 	}
-	w.gone("v15")
-	w.gone("v15")
+	d.other["b"] = 2
+	w.at(597)
 	w.step()
 	d.mu.Unlock()
 }
@@ -1086,27 +1079,27 @@ func (d *desk) seenwork8(by int, w *watch) {
 	w.step()
 	w.has(d.own.TryLock())
 	v1 := len(d.list)
-	w.at(598)
-	w.set(598, "v1", v1)
+	w.at(603)
+	w.set(603, "v1", v1)
 	v2 := by >= 0
-	w.at(599)
-	w.set(599, "v2", v2)
+	w.at(604)
+	w.set(604, "v2", v2)
 	d.named["a"] = v1
-	w.at(600)
+	w.at(605)
 	w.step()
 	switch w.choose(2) {
 	case 0:
 		d.in.y = 2
-		w.at(603)
+		w.at(608)
 	case 1:
 		d.in.y = 2
-		w.at(605)
+		w.at(610)
 	}
 	w.step()
 	d.own.Unlock()
 	if v2 {
 		d.sum = v1
-		w.at(609)
+		w.at(614)
 	}
 }
 
@@ -1116,26 +1109,26 @@ func (d *desk) seenhelp8_0(by int, w *watch) {
 	switch len(d.list) {
 	case 0:
 		d.in.y = by
-		w.at(616)
+		w.at(621)
 	default:
 		d.in.x = by
-		w.at(618)
+		w.at(623)
 	}
 	d.seen = time.Now()
-	w.at(620)
+	w.at(625)
 }
 
 func (d *desk) seenhelp8_1(by int, w *watch) {
 	w.enter("help8_1")
 	defer w.leave()
 	d.in.x = d.named["a"]
-	w.at(624)
+	w.at(629)
 	d.in.y = d.sum
-	w.at(625)
+	w.at(630)
 	for v3 := range d.list {
-		w.set(626, "v3", v3)
+		w.set(631, "v3", v3)
 		d.n = v3
-		w.at(627)
+		w.at(632)
 	}
 	w.gone("v3")
 	w.gone("v3")
@@ -1145,131 +1138,140 @@ func (d *desk) seen8(w *watch) {
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(633)
+	w.at(638)
 	switch d.in.x {
 	case 0:
 		v4 := d.n
-		w.at(636)
-		w.set(636, "v4", v4)
+		w.at(641)
+		w.set(641, "v4", v4)
 		v4 = 0
-		w.at(637)
-		w.set(637, "v4", v4)
+		w.at(642)
+		w.set(642, "v4", v4)
 		d.sum = v4
-		w.at(638)
+		w.at(643)
 		w.gone("v4")
 	default:
 		for v5 := range d.in.x % 3 {
-			w.set(640, "v5", v5)
+			w.set(645, "v5", v5)
 			d.n = v5
-			w.at(641)
+			w.at(646)
+			d.named["a"] = 1
+			w.at(647)
+			d.named["b"] = 2
+			w.at(648)
 			if len(d.named) < 4 {
 				for _, v6 := range order(w, d.named) {
 					v7 := d.named[v6]
-					w.set(643, "v6", v6)
-					w.set(643, "v7", v7)
+					w.set(650, "v6", v6)
+					w.set(650, "v7", v7)
 					if v7 > 0 {
 						d.sum = 1
-						w.at(645)
+						w.at(652)
 					} else {
 						d.sum = 1
-						w.at(647)
+						w.at(654)
 					}
 					delete(d.named, v6)
-					w.at(649)
+					w.at(656)
 				}
 				w.gone("v6", "v7")
 			}
 			w.gone("v6", "v7")
 		}
 		w.gone("v5")
-		d.in.y = 0
-		w.at(653)
-		w.gone("v5")
-	}
-	if d.starts.After(d.ends) {
-		if d.name == "" {
-			for v8 := range 3 {
-				w.set(657, "v8", v8)
-				d.seenwork8(v8, w)
-			}
-			w.gone("v8")
-			w.gone("v8")
-		} else {
+		if d.starts.After(d.ends) {
 			d.n++
 			w.at(661)
 		}
+		w.gone("v5")
 	}
-	d.name = "a"
+	v8 := 0
 	w.at(664)
-	w.step()
-	d.mu.Unlock()
-	w.step()
-	w.has(d.mu.TryLock())
-	d.before, d.last = d.last, 1
+	w.set(664, "v8", v8)
+	v8 = d.n
+	w.at(665)
+	w.set(665, "v8", v8)
+	d.sum = v8
+	w.at(666)
+	v9 := d.ids[1]
 	w.at(667)
-	delete(d.named, "b")
+	w.set(667, "v9", v9)
+	v9 = d.in.x
 	w.at(668)
-	d.sum += d.ids[1]
+	w.set(668, "v9", v9)
+	d.sum = v9
 	w.at(669)
-	d.in = inner{x: d.n}
-	w.at(670)
+	w.gone("v8", "v9")
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
+	w.at(672)
+	d.sum += d.ids[1]
 	w.at(673)
-	d.seenhelp8_1(0, w)
+	w.step()
+	d.mu.Unlock()
+	w.step()
+	w.has(d.mu.TryLock())
+	d.before, d.last = d.last, 1
+	w.at(676)
+	d.ok = true
+	w.at(677)
+	d.ids[1]++
+	w.at(678)
 	w.step()
 	switch w.choose(2) {
 	case 0:
 		d.n = 3
-		w.at(677)
+		w.at(681)
+		d.other["a"] = 2
+		w.at(682)
+		d.other["b"] = d.n
+		w.at(683)
 		if len(d.other) < 4 {
-			for _, v9 := range order(w, d.other) {
-				v10 := d.other[v9]
-				w.set(679, "v9", v9)
-				w.set(679, "v10", v10)
-				if v10 > 0 {
+			for _, v10 := range order(w, d.other) {
+				v11 := d.other[v10]
+				w.set(685, "v10", v10)
+				w.set(685, "v11", v11)
+				if v11 > 0 {
 					d.sum = 1
-					w.at(681)
+					w.at(687)
 				} else {
 					d.sum = 1
-					w.at(683)
+					w.at(689)
 				}
-				delete(d.other, v9)
-				w.at(685)
+				delete(d.other, v10)
+				w.at(691)
 			}
-			w.gone("v9", "v10")
+			w.gone("v10", "v11")
 		}
-		w.gone("v9", "v10")
+		w.gone("v10", "v11")
 	case 1:
 		d.n = 3
-		w.at(689)
+		w.at(695)
 	}
-	d.n = d.in.x
-	w.at(691)
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 1
-	w.at(694)
-	d.rows["a"][0] = d.ids[1]
-	w.at(695)
-	d.rows["a"] = make([]int, 3)
-	w.at(696)
-	d.rows["a"][1] = 2
-	w.at(697)
-	v11 := 1
-	w.at(698)
-	w.set(698, "v11", v11)
-	v11 = d.named["a"]
 	w.at(699)
-	w.set(699, "v11", v11)
-	d.sum = v11
+	d.rows["a"][0] = d.ids[1]
 	w.at(700)
-	w.gone("v11")
+	d.rows["a"] = make([]int, 3)
+	w.at(701)
+	d.rows["a"][1] = 2
+	w.at(702)
+	v12 := 1
+	w.at(703)
+	w.set(703, "v12", v12)
+	v12 = d.named["a"]
+	w.at(704)
+	w.set(704, "v12", v12)
+	d.sum = v12
+	w.at(705)
+	w.gone("v12")
 	w.step()
 	d.mu.Unlock()
 }
@@ -1278,25 +1280,25 @@ func (d *desk) seenwith8(w *watch) {
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 2
-	w.at(706)
+	w.at(711)
 	d.list[0] = d.in.x
-	w.at(707)
+	w.at(712)
 	d.in.y = 0
-	w.at(708)
+	w.at(713)
 	w.step()
 	d.mu.Unlock()
 	w.step()
 	w.has(d.mu.TryLock())
 	d.before, d.last = d.last, 2
-	w.at(711)
+	w.at(716)
 	d.list[0] = d.n
-	w.at(712)
+	w.at(717)
 	d.list = make([]int, 2)
-	w.at(713)
+	w.at(718)
 	d.list[0] = d.in.x
-	w.at(714)
+	w.at(719)
 	d.seen = time.Now()
-	w.at(715)
+	w.at(720)
 	w.step()
 	d.mu.Unlock()
 }

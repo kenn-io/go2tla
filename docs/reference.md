@@ -672,7 +672,7 @@ Step 1 is where the callers start. Every caller runs its code up to its first sy
 
 #### What a step changed
 
-The indented lines under a step list what it changed, one line per change. Each entry in `Violation.Steps` is one string: the step line and the indented lines under it. Changes other callers can see come first, then locks, new objects, and the caller's own variables.
+The indented lines under a step list what it changed, one line per change. Each entry in `Violation.Steps` is one string: the step line and the indented lines under it. `ExpectViolation` gives a violation that most tests never print, so its `Steps` and `Final` only compare the states around each step, and name no Go line for a change. `Error`, and so `t.Log(v)`, has the checker find the lines the first time it is called, and gives the whole text. The two fields stay as they are. Changes other callers can see come first, then locks, new objects, and the caller's own variables.
 
 Each change ends with the Go line that made it, as in `(account.go:24)`. It leaves out the position when the change was made at the step's own line, or when the change itself already names that line. When several lines set the parts of a slice or struct that are shown, it names each line, as in `(account.go:24, 25)`. The value is what it was after the last of those lines.
 
@@ -693,7 +693,7 @@ For a file outside the package, such as a library file, the position includes th
 | `desk.old: nil -> [6] of []int#A.1 from element 1` | A slice that names its backing array when the array existed before the step, another slice shares it, or the slice shows only part of it. A starting element past 0 follows. |
 | `desk.calls buffer: [] -> [3]` | A channel: its buffer, whether it is closed, and callers waiting to send or receive. |
 | `account.mu: unlocked -> locked by ann` | A mutex. A `sync.RWMutex` also shows the number of readers, as in `1 reading`. Its `Lock` is two steps: one marked `(waits for the readers)`, which keeps new readers out, and one marked `(has the lock)`. |
-| `a enters election.claim(e: election, read: 1, next: 1, id: "a")` | The caller entered this call. A parameter shows its value only when the check knows what the call passed. Otherwise its name stands alone, and a line below such as `A's n is 2` may give its value after the step. A variable that starts at zero appears once a step gives it a value. |
+| `a enters election.claim(e: election, read: 1, next: 1, id: "a")` | The caller entered this call. A parameter shows its value only when the check knows what the call passed. Otherwise its name stands alone, and a line below such as `A's n is 2` may give its value after the step. A variable that starts at zero appears once a step gives it a value. One in a block that runs again shows what it was the time before, as `A's i: 2 -> 0`. |
 | `a returns` | The caller finished running. |
 | `a returns from election.claim` | The step left this call and entered another call of the same function, as in the next turn of a loop. Its variables start again. |
 | `a defers e.mu.Unlock() with e = election` | A `defer` statement ran, with the values the deferred call keeps. |

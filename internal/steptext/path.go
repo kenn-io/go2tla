@@ -29,10 +29,11 @@ type ran struct {
 }
 
 // ways are those through a step. from has the instructions that go on from each
-// point, and one has those of one way, in order.
+// point, and one has those of one way, in order. alone says that there is no other.
 type ways struct {
-	from map[int][]ran
-	one  []ran
+	from  map[int][]ran
+	one   []ran
+	alone bool
 }
 
 type ranSlot struct {
@@ -54,6 +55,7 @@ func (r *Reader) Paths(steps map[int][]extract.Ran) {
 			all.from[in.From] = append(all.from[in.From], one)
 		}
 		all.one = all.shortest()
+		all.alone = len(all.one) == len(step)
 		r.paths[n] = all
 	}
 }
@@ -83,6 +85,12 @@ func along[T any](s *step, start T, key func(T) string, next func(T, ran) T) (en
 	type met struct {
 		point int
 		state T
+	}
+	if s.ways.alone {
+		for _, in := range s.ways.one {
+			start = next(start, in)
+		}
+		return []T{start}, true
 	}
 	const most = 20000
 	seen := map[int]map[string]bool{}

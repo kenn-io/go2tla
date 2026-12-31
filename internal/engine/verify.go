@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -100,6 +101,9 @@ type Options struct {
 	// OneWay receives the conditions a scenario check that passes saw go only
 	// one way. Nil leaves them out of the model.
 	OneWay *oneway.Report
+	// Unprinted says that nobody may read the text of a counterexample. A
+	// scenario check then finds the Go lines of its steps when it is printed.
+	Unprinted bool
 }
 
 func (s *search) configure(opts []Option) error {
@@ -110,7 +114,7 @@ func (s *search) configure(opts []Option) error {
 	if o.MaxStates < 0 {
 		return fmt.Errorf("go2tla: MaxStates(%d): want a positive limit, or 0 for none", o.MaxStates)
 	}
-	s.maxStates, s.oneWay = o.MaxStates, o.OneWay
+	s.maxStates, s.oneWay, s.unprinted = o.MaxStates, o.OneWay, o.Unprinted
 	return nil
 }
 
@@ -119,6 +123,9 @@ func MaxStates(n int) Option { return func(o *Options) { o.MaxStates = n } }
 
 // OneWay asks a scenario check for the conditions that went only one way.
 func OneWay(to *oneway.Report) Option { return func(o *Options) { o.OneWay = to } }
+
+// Unprinted is set for a check that is expected to find a counterexample.
+func Unprinted(o *Options) { o.Unprinted = true }
 
 // LogOneWay writes them to the test's log, where there is anything to say.
 func LogOneWay(t testing.TB, r oneway.Report) {
@@ -359,9 +366,33 @@ type Violation struct {
 	Final        []string
 	Waiting      []string
 	Broke        string
+	// Printed has the steps and the final state with the Go lines, where Steps
+	// and Final leave them out.
+	Printed *Printed
+}
+
+// Printed is the text of a counterexample that costs another run of the checker,
+// which it makes when somebody asks for the text.
+type Printed struct {
+	once         sync.Once
+	tell         func() (steps, final []string)
+	steps, final []string
+}
+
+func (p *Printed) text() (steps, final []string) {
+	p.once.Do(func() {
+		p.steps, p.final = p.tell()
+		// It holds the program and the trace.
+		p.tell = nil
+	})
+	return p.steps, p.final
 }
 
 func (v *Violation) Error() string {
+	steps, final := v.Steps, v.Final
+	if v.Printed != nil {
+		steps, final = v.Printed.text()
+	}
 	var b strings.Builder
 	switch v.Status {
 	case "deadlock":
@@ -374,17 +405,17 @@ func (v *Violation) Error() string {
 	default:
 		fmt.Fprintf(&b, "go2tla: %s %s violated after %d steps", v.Status, v.Name, max(len(v.Steps)-1, 0))
 	}
-	for i, step := range v.Steps {
+	for i, step := range steps {
 		fmt.Fprintf(&b, "\n%4d  %s", i, step)
 	}
 	for _, waiting := range v.Waiting {
 		fmt.Fprintf(&b, "\n      %s", waiting)
 	}
 	b.WriteString("\nfinal state:")
-	for _, object := range v.Final {
+	for _, object := range final {
 		b.WriteString("\n      " + object)
 	}
-	if v.Final != nil {
+	if final != nil {
 		return b.String()
 	}
 	for _, name := range slices.Sorted(maps.Keys(v.State)) {

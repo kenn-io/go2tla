@@ -58,8 +58,10 @@ type watch struct {
 	callers map[string]*caller
 	made    int
 	// held has the values of the variables that the calls have now, each under
-	// its caller and its name.
-	held map[string]given
+	// its caller and its name, and past has what those of ended blocks had last.
+	held, past map[string]given
+	// orders counts the loops that could take a map in more than one order.
+	orders int
 	// choices says which way the run takes where Go may take any, and ways how
 	// many there were at each choice so far.
 	choices, ways []int
@@ -83,6 +85,8 @@ type noted struct {
 	// held has what the variables had where the step began, and kept where it
 	// ended.
 	held, kept map[string]given
+	// past has the last values of variables whose block had ended by then.
+	past map[string]given
 	// calls has the numbers of the calls the caller is in after it.
 	calls []int
 	// before and after are the desk's places where the step began and after each
@@ -113,14 +117,14 @@ type call struct {
 }
 
 func watching(d *desk, choices []int) *watch {
-	w := &watch{d: d, choices: choices, callers: map[string]*caller{}, held: map[string]given{}}
+	w := &watch{d: d, choices: choices, callers: map[string]*caller{}, held: map[string]given{}, past: map[string]given{}}
 	w.begins()
 	return w
 }
 
 // begins opens the notes of the next step.
 func (w *watch) begins() {
-	w.steps = append(w.steps, noted{before: w.d.places(w), held: maps.Clone(w.held)})
+	w.steps = append(w.steps, noted{before: w.d.places(w), held: maps.Clone(w.held), past: maps.Clone(w.past)})
 }
 
 // starts runs a caller up to the first operation it may wait at. All do that in
@@ -220,6 +224,9 @@ func (w *watch) following() []int {
 // order gives the keys of a map in some order.
 func order[K cmp.Ordered](w *watch, m map[K]int) (keys []K) {
 	left := slices.Sorted(maps.Keys(m))
+	if len(left) > 1 {
+		w.orders++
+	}
 	for len(left) > 0 {
 		i := w.choose(len(left))
 		keys, left = append(keys, left[i]), slices.Delete(left, i, i+1)
@@ -233,10 +240,8 @@ func (w *watch) enter(name string) {
 }
 
 func (w *watch) leave() {
-	for name, g := range w.held {
-		if g.call == w.calls[len(w.calls)-1].number {
-			delete(w.held, name)
-		}
+	for _, of := range []map[string]given{w.held, w.past} {
+		maps.DeleteFunc(of, func(_ string, g given) bool { return g.call == w.calls[len(w.calls)-1].number })
 	}
 	w.calls = w.calls[:len(w.calls)-1]
 }
@@ -264,7 +269,11 @@ func (w *watch) makes(line int, name string, value any) {
 // gone notes the end of a block that declares variables.
 func (w *watch) gone(names ...string) {
 	for _, name := range names {
-		delete(w.held, w.name+" "+name)
+		name = w.name + " " + name
+		if had, ok := w.held[name]; ok {
+			w.past[name] = had
+		}
+		delete(w.held, name)
 	}
 }
 

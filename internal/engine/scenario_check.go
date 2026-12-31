@@ -202,18 +202,31 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 			u.stopped(p, last)
 			return u
 		}
-		steps := steptext.New(p, states, func(text string) string { return readableNumbers(readableTimes(p, text)) })
 		ran, actions := make([]string, len(report.Trace)), make([]string, len(report.Trace))
 		for i, step := range report.Trace {
 			ran[i], _ = p.Action(step.Action)
 			actions[i] = step.Action
 		}
-		steps.Ran(ran)
-		steps.Paths(retrace(ctx, p, actions, states))
-		for i, label := range labels {
-			v.Steps = append(v.Steps, steps.Step(i, label))
+		reader := func() *steptext.Reader {
+			r := steptext.New(p, states, func(text string) string { return readableNumbers(readableTimes(p, text)) })
+			r.Ran(ran)
+			return r
 		}
-		v.State, v.Final = visible(p, final), steps.Final()
+		steps := reader()
+		tell := func(ctx context.Context, r *steptext.Reader) (told []string, final []string) {
+			r.Paths(retrace(ctx, p, actions, states))
+			return r.Text(labels)
+		}
+		if check.unprinted {
+			// The test may be over by the time somebody prints it.
+			later := context.WithoutCancel(ctx)
+			v.Printed = &Printed{tell: func() ([]string, []string) { return tell(later, reader()) }}
+			steps.Unprinted()
+			v.Steps, v.Final = steps.Text(labels)
+		} else {
+			v.Steps, v.Final = tell(ctx, steps)
+		}
+		v.State = visible(p, final)
 		// Go stops the whole program, so no caller takes another step. The
 		// checker reports that as a deadlock, or as a rule the stopped state
 		// happens to break. Either way the program stopped, and the result
