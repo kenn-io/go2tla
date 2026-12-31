@@ -268,7 +268,16 @@ func (l *lowerer) unwind() {
 		l.update(d.call.Pos(), write(d.armed)+" = FALSE")
 		l.mark(after)
 	}
-	l.recovering(l.f, recovers, body)
+	by := l.f
+	if outer := recoveringCaller(l.f); outer != nil {
+		// The panic may go on to a caller's recover, so every armed call has
+		// to run first, also one that does not recover.
+		recovers = deferrals
+		if !l.f.recovers {
+			by = outer
+		}
+	}
+	l.recovering(l.f, by, recovers, body)
 	// A named result that lives in an object of its own goes to the slot
 	// the caller reads once the deferred calls, which may set it, have run.
 	var carried []string

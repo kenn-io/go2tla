@@ -170,10 +170,166 @@ func (b *box) readLocked() int {
 	return b.next.n
 }
 
-// throughADeferral panics in a call whose deferred unlock would run before
-// the recover of its caller, which the model does not follow.
+// throughADeferral panics in a call whose deferred unlock runs before the
+// recover of its caller, so the lock is free after it.
 func (b *box) throughADeferral() {
+	b.recoverRead()
+	b.lockAndAdd()
+}
+
+func (b *box) recoverRead() {
 	defer func() { recover() }()
+	b.n = b.readLocked()
+}
+
+// throughADeferralControl keeps what it read, with no panic.
+func (b *box) throughADeferralControl() {
+	b.next = &box{n: 7}
+	b.recoverRead()
+	b.out = b.n
+}
+
+// readKeepingTheLock is readLocked with an unlock a panic skips. Its
+// deferred call does not let the lock go.
+func (b *box) readKeepingTheLock() int {
+	defer b.count()
+	b.mu.Lock()
+	n := b.next.n
+	b.mu.Unlock()
+	return n
+}
+
+func (b *box) count() { b.n++ }
+
+// keepsTheLock leaves the lock held after the recover.
+func (b *box) keepsTheLock() {
+	defer func() { recover() }()
+	b.n = b.readKeepingTheLock()
+}
+
+// digit appends a digit to out.
+func (b *box) digit(n int) { b.out = b.out*10 + n }
+
+// throughTwoDeferrals runs the deferred calls of both functions the panic
+// leaves, the inner ones first and the last armed first. The one after the
+// panic is not armed.
+func (b *box) throughTwoDeferrals() {
+	defer func() {
+		if recover() != nil && b.out == 321 {
+			b.out = 42
+		}
+	}()
+	b.outer()
+	b.digit(9)
+}
+
+func (b *box) outer() {
+	defer b.digit(1)
+	b.inner()
+	b.digit(8)
+}
+
+func (b *box) inner() {
+	defer b.digit(2)
+	defer b.digit(3)
+	b.n = b.next.n
+	defer b.digit(7)
+}
+
+// throughTwoDeferralsControl does not panic.
+func (b *box) throughTwoDeferralsControl() {
+	b.next = &box{}
+	b.throughTwoDeferrals()
+}
+
+// stoppedBelow recovers in the inner function, before the deferred call of
+// the function around it, which then returns as usual.
+func (b *box) stoppedBelow() {
+	defer func() {
+		if recover() == nil && b.out == 41 {
+			b.out++
+		}
+	}()
+	b.stopsBelow()
+}
+
+func (b *box) stopsBelow() {
+	defer func() { b.out++ }()
+	if b.safely() != nil {
+		b.out = 40
+	}
+}
+
+// stoppedBelowControl has nothing to recover.
+func (b *box) stoppedBelowControl() {
+	b.next = &box{}
+	b.stoppedBelow()
+}
+
+// lateRecover lets the lock go in a call the panic leaves, though the
+// recover of that call is not armed yet.
+func (b *box) lateRecover() {
+	b.stopsLate()
+	b.lockAndAdd()
+}
+
+func (b *box) stopsLate() {
+	defer func() { recover() }()
+	b.recoversTooLate()
+}
+
+func (b *box) recoversTooLate() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.n = b.next.n
+	defer func() { recover() }()
+}
+
+// panicsWhileUnwinding panics again in a deferred call the first panic runs.
+func (b *box) panicsWhileUnwinding() {
+	defer func() { recover() }()
+	b.panicsTwice()
+}
+
+func (b *box) panicsTwice() {
+	defer func() { b.n = b.next.n }()
+	b.n = b.next.n
+}
+
+// recoverInto is a generic function whose recover stops the panic.
+func recoverInto[T any](to *T, value T) {
+	if recover() != nil {
+		*to = value
+	}
+}
+
+// throughAGenericRecover names the type argument of its deferred recover,
+// and lets the lock go in the call the panic leaves.
+func (b *box) throughAGenericRecover() {
+	b.recoverGenerically()
+	b.lockAndAdd()
+}
+
+func (b *box) recoverGenerically() {
+	defer recoverInto[int](&b.n, 1)
+	b.n = b.readLocked()
+}
+
+// keepsTheLockGenerically leaves the lock held after the recover.
+func (b *box) keepsTheLockGenerically() {
+	defer recoverInto[int](&b.n, 1)
+	b.n = b.readKeepingTheLock()
+}
+
+type recoverer interface{ stop() }
+
+func (b *box) stop() { recover() }
+
+// throughAnInterfaceDeferral defers its recover through an interface, where
+// the check does not look for one before it reads the call that panics.
+func (b *box) throughAnInterfaceDeferral() {
+	var s recoverer = b
+	defer s.stop()
 	b.n = b.readLocked()
 }
 

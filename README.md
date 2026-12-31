@@ -176,3 +176,5 @@ The plugin follows this repository, not the version your module pins. To use the
 ## License
 
 [MIT](LICENSE)
+
+The gopher is adapted from the [Go gopher](https://go.dev/doc/gopher/modelsheet.jpg) by Renee French, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
