@@ -155,6 +155,9 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 	}{
 		"a product":               {(*box).scaled, "3", "goes one way for every value the check tries there, -10, 0, 10, made from what a call outside the package gives (strconv.Atoi)"},
 		"a product of a maximum":  {(*box).clamped, "3", "max(number(b.in), 2) * 10 > 25 at compared.go"},
+		"a bound in a variable":   {(*box).clampedLater, "3", "max(number(b.in), floor) * 10 > 25 at compared.go"},
+		"a bound in a field":      {(*box).clampedByLimit, "3", "max(number(b.in), b.limit) * 10 > 25 at compared.go"},
+		"a bound a call gives":    {(*box).clampedByLength, "3", "max(number(b.in), len(waiting)) * 10 > 25 at compared.go"},
 		"text of a String method": {(*box).labelled, "on", "compares what the code computes from"},
 		"a length":                {(*box).long, "a text of more than forty characters, in all", "len(strings.TrimSpace(b.in)) > 40 at compared.go"},
 		"a text put in one":       {(*box).joined, "line", `"on-" + strings.TrimSpace(b.in) == "on-line" at compared.go`},
@@ -218,13 +221,15 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 // A comparison the tried values settle does not end the check, and nor does one
 // that has one answer in Go, or one of a value no call made up.
 func TestACheckGoesOnWhereTheValuesSettleIt(t *testing.T) {
-	for name, run := range map[string]func(*box){"a remainder": (*box).even, "a minimum": (*box).capped, "an empty text": (*box).blank, "two made-up values": (*box).paired, "a value and its copy": (*box).copied, "a text whose copy changes": (*box).untouched, "bytes from a library": (*box).loaded, "a loop": (*box).turned} {
+	for name, run := range map[string]func(*box){"a remainder": (*box).even, "a minimum": (*box).capped, "the larger of two": (*box).peaked, "an empty text": (*box).blank, "two made-up values": (*box).paired, "a value and its copy": (*box).copied, "a text whose copy changes": (*box).untouched, "bytes from a library": (*box).loaded, "a loop": (*box).turned} {
 		t.Run(name, func(t *testing.T) {
 			scenariotest.Breaks(t, fresh, run, "NoHit", noHit)
 			scenariotest.Breaks(t, fresh, run, "Hit", func(b *box) bool { return !go2tla.Done("a") || b.hit })
 		})
 	}
 	scenariotest.Verify(t, fresh, (*box).signless, "NoHit", noHit)
+	scenariotest.Verify(t, fresh, (*box).ranged, "NoHit", noHit)
+	scenariotest.Verify(t, fresh, (*box).ranged, "InRange", func(b *box) bool { return b.n >= 0 && b.n <= 100 })
 	scenariotest.Breaks(t, fresh, (*box).unmade, "NoHit", noHit)
 }
 

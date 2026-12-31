@@ -219,6 +219,9 @@ type flowStep struct {
 	by     flowConst
 	// left is set where the constant is the left operand.
 	left bool
+	// open is set for a min or max with an operand that is no constant, whose
+	// result may be that operand.
+	open bool
 	n    int
 }
 
@@ -276,6 +279,9 @@ func (s *flowStep) apply(v flowConst) (flowConst, bool) {
 	v, ok := s.before.apply(v)
 	if !ok {
 		return v, false
+	}
+	if s.open {
+		return v, true
 	}
 	if s.op == lengthOf {
 		return flowConst{number: int64(len(v.text))}, v.isText
@@ -519,7 +525,7 @@ func (s *flowStep) equal(other *flowStep) bool {
 	if s == nil || other == nil {
 		return s == other
 	}
-	return s.op == other.op && s.by == other.by && s.left == other.left && s.before.equal(other.before)
+	return s.op == other.op && s.by == other.by && s.left == other.left && s.open == other.open && s.before.equal(other.before)
 }
 
 func (x flowOrigins) meets(op token.Token, y flowOrigins, demands map[madeUp]demand) {
@@ -953,15 +959,57 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 // chosen gives the result of min or max: one of its operands, which its constants
 // bound.
 func (f *flow) chosen(call *ast.CallExpr, op token.Token) []flowRef {
-	refs := f.operands(call.Args)
+	var refs []flowRef
+	var bounds []flowConst
+	others := 0
 	for _, arg := range call.Args {
 		if v := f.info.Types[arg].Value; v != nil {
 			if by := constantFlow(v); len(by) == 1 {
-				refs = f.changed(refs, flowStep{op: op, by: by[0].from.(flowConst)})
+				bounds = append(bounds, by[0].from.(flowConst))
+				refs = append(refs, by...)
+				continue
 			}
 		}
+		others++
+		from := f.from(arg)
+		if len(from) == 0 {
+			from = []flowRef{{from: unseen{}}}
+		}
+		refs = append(refs, from...)
+	}
+	if others > 1 {
+		refs = f.changed(refs, flowStep{op: op, open: true})
+	}
+	for _, by := range bounds {
+		refs = f.changed(refs, flowStep{op: op, by: by})
 	}
 	return refs
+}
+
+// chosen reports a min or max among the steps that may give another operand.
+func (s *flowStep) chosen() bool { return s != nil && (s.open || s.before.chosen()) }
+
+// within gives the least and the largest number the steps make of one of type t.
+func (s *flowStep) within(t types.Type) (least, most int64) {
+	if s == nil {
+		return bounds(t)
+	}
+	switch s.op {
+	case lengthOf:
+		return 0, math.MaxInt64
+	case smallerOf, largerOf:
+		least, most = s.before.within(t)
+		switch {
+		case s.open && s.op == smallerOf:
+			return math.MinInt64, most
+		case s.open:
+			return least, math.MaxInt64
+		case s.op == smallerOf:
+			return min(least, s.by.number), min(most, s.by.number)
+		}
+		return max(least, s.by.number), max(most, s.by.number)
+	}
+	return math.MinInt64, math.MaxInt64
 }
 
 // sameKind reports a call as slices.Max(xs), whose result is an element.

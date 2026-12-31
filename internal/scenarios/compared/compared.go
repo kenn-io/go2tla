@@ -468,6 +468,36 @@ func (b *box) clamped() { b.setHit(max(number(b.in), 2)*10 > 25) }
 // capped has a value on each side of 50.
 func (b *box) capped() { b.setHit(min(number(b.in), 100) > 50) }
 
+// clampedLater has the bound in a variable.
+func (b *box) clampedLater() {
+	floor := 2
+	b.setHit(max(number(b.in), floor)*10 > 25)
+}
+
+// clampedByLimit has it in a field, and clampedByLength where a call gives it.
+func (b *box) clampedByLimit() {
+	b.limit = 2
+	b.setHit(max(number(b.in), b.limit)*10 > 25)
+}
+
+func (b *box) clampedByLength() {
+	waiting := []int{1, 2}
+	b.setHit(max(number(b.in), len(waiting))*10 > 25)
+}
+
+// peaked keeps the largest of two, which has a value on each side of 5.
+func (b *box) peaked() {
+	peak := number(b.other)
+	peak = max(peak, number(b.in))
+	b.setHit(peak+1 > 5)
+}
+
+// ranged can be neither below nor above its bounds.
+func (b *box) ranged() {
+	b.n = min(max(number(b.in), 0), 100)
+	b.setHit(b.n < 0 || b.n > 100)
+}
+
 // named has a String of the package, which fmt calls.
 type named struct{ name string }
 
