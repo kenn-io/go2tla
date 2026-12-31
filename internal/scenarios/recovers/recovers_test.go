@@ -22,6 +22,11 @@ func TestARecoverStopsThePanicAsGoDoes(t *testing.T) {
 		{"of what a call passes on", (*box).recoverWhatACallPassesOn, (*box).recoverWhatACallPassesOnControl},
 		{"with no recover in the type the check reads", (*box).closedThroughAnInterface, (*box).closedControl},
 		{"with more locals than one map holds", (*box).returnsAfterTheRecoverPadded, (*box).returnsAfterTheRecoverPaddedControl},
+		{"after a call's deferred unlock", (*box).throughADeferral, (*box).throughADeferralControl},
+		{"in a generic function with its type argument", (*box).throughAGenericRecover, (*box).throughADeferralControl},
+		{"after the deferred calls of two calls", (*box).throughTwoDeferrals, (*box).throughTwoDeferralsControl},
+		{"in a call below one with deferred calls", (*box).stoppedBelow, (*box).stoppedBelowControl},
+		{"above a call that recovers too late", (*box).lateRecover, (*box).throughADeferralControl},
 		{"outside a panic", (*box).recoverOutsideAPanic, (*box).recoverInLiteralControl},
 		{"beside a type whose method the check took back", (*box).besideAnUnreadType, (*box).besideAnUnreadTypeControl},
 	})
@@ -83,11 +88,35 @@ func TestADeferredUnlockRunsOnThePanic(t *testing.T) {
 	scenariotest.Deadlock(t, both((*box).unlockedControl), added)
 }
 
-// A panic that would unwind through a call with deferred calls of its own
-// before it reaches the recover ends the check without a verdict.
-func TestAPanicThroughDeferredCallsIsNotFollowed(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, (*box).throughADeferral), scenariotest.Stored(t, 0),
-		"which a scenario check does not follow yet")
+// The deferred calls of a call the panic leaves run too, so another caller
+// can take the lock. Without the deferred unlock it stays held.
+func TestADeferredUnlockOfACallRunsOnThePanic(t *testing.T) {
+	both := func(run func(*box)) go2tla.Scenario[*box] {
+		return go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"A": run, "B": (*box).lockAndAdd}}
+	}
+	added := scenariotest.Contract(t, "Added", "EXTENDS GoData\nAdded == GoDone(\"B\") => goHeap[goRoot][\"out\"] = 42\n", "INVARIANT Added")
+	both((*box).recoverRead).Verify(t, added)
+	scenariotest.Deadlock(t, both((*box).keepsTheLock), added)
+	both((*box).recoverGenerically).Verify(t, added)
+	scenariotest.Deadlock(t, both((*box).keepsTheLockGenerically), added)
+}
+
+// A panic on its way to a recover ends the check without a verdict where a
+// deferred call it runs panics too, and where the check did not find the
+// recover before it read the call that panics.
+func TestAPanicThroughDeferredCallsTheModelDoesNotFollow(t *testing.T) {
+	for name, r := range map[string]struct {
+		run  func(*box)
+		want string
+	}{
+		"a second panic":                     {(*box).panicsWhileUnwinding, "a panic in a deferred call, which a deferred recover of box.panicsWhileUnwinding may stop"},
+		"a recover deferred by an interface": {(*box).throughAnInterfaceDeferral, "which a scenario check does not follow yet"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			scenariotest.Run(t, fresh, r.run)
+			scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, r.run), scenariotest.Stored(t, -1), r.want)
+		})
+	}
 }
 
 // panic of a string or an error stops the program with Go's message.

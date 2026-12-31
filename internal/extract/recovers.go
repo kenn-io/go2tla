@@ -18,7 +18,10 @@ import (
 // recover, called by one of them directly, gives a made-up value that is
 // not nil and empties the slot. The frame then returns as Go's does, with
 // the results it holds. A slot still set after the deferred calls passes
-// the panic on to the caller.
+// the panic on to the caller. A call read in place below such a frame keeps
+// a slot too where it has deferrals of its own, so they run before the panic
+// reaches the recover. With no recover on the way out a panic stops the
+// program where it is raised, and no deferred call runs.
 //
 // Only a panic that changes nothing before it stops the program is
 // stopped: one the model checks before an instruction's effect, as a nil
@@ -154,11 +157,60 @@ func (l *lowerer) panicSlot(f *frame) string {
 	return f.panic
 }
 
-// recovering makes the panics of a frame's body stop at its exit where a
-// deferral that recovers is armed, and passes on what the deferred calls
-// did not recover. body is the last instruction of the body. It runs after
-// the deferred calls are lowered.
-func (l *lowerer) recovering(f *frame, recovers []deferral, body int) {
+// defersRecover reports a defer statement of body whose function literal, or
+// function of the package, calls recover. One it does not find, as a method of an
+// interface, costs only a verdict: see onPanic.
+func (l *lowerer) defersRecover(body *ast.BlockStmt) bool {
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.DeferStmt:
+			if lit, ok := ast.Unparen(n.Call.Fun).(*ast.FuncLit); ok {
+				found = found || callsRecover(l.info, lit.Body)
+			} else if fn := l.functionOf(unindexed(n.Call.Fun)); fn != nil {
+				if decl := l.home.decls[fn.Origin()]; decl != nil && decl.Body != nil {
+					found = found || callsRecover(typeView{base: l.home.Info}, decl.Body)
+				}
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// callsRecover reports a call of the built-in recover in body itself.
+func callsRecover(info typeView, body *ast.BlockStmt) bool {
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if _, inner := n.(*ast.FuncLit); inner {
+			return false
+		}
+		if call, ok := n.(*ast.CallExpr); ok && builtinName(info.base, call.Fun) == "recover" {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// recoveringCaller gives the nearest frame above f that may stop a panic
+// which leaves f, or nil.
+func recoveringCaller(f *frame) *frame {
+	for g := f.parent; g != nil; g = g.parent {
+		if g.recovers {
+			return g
+		}
+	}
+	return nil
+}
+
+// recovering makes the panics of a frame's body stop at its exit where one
+// of deferrals is armed, and passes on what the deferred calls did not
+// recover. by is the frame whose recover may stop them. body is the last
+// instruction of the body. It runs after the deferred calls are lowered.
+func (l *lowerer) recovering(f, by *frame, recovers []deferral, body int) {
 	if len(recovers) == 0 {
 		return
 	}
@@ -173,7 +225,7 @@ func (l *lowerer) recovering(f *frame, recovers []deferral, body int) {
 	for pc := f.startPC + 1; pc <= len(l.r.instrs); pc++ {
 		in := l.r.instrs[pc-1]
 		handle := func(message string) string {
-			return l.onPanic(f, pc, body, message)
+			return l.onPanic(f, by, pc, body, message)
 		}
 		in.body = guardPanics(in.body, when, handle)
 	}
@@ -227,21 +279,22 @@ func runtimeError(message string) bool {
 	return strings.HasPrefix(message, `"panic: runtime error: `) || strings.HasPrefix(message, `("panic: runtime error: `)
 }
 
-// Unwind to the recovering frame. If any step of that unwind would
-// require running unmodeled code, stop the check instead.
-func (l *lowerer) onPanic(f *frame, pc, body int, message string) string {
+// Unwind to the exit of f, on the way to the recover of the frame by. If any
+// step of that unwind would require running unmodeled code, stop the check
+// instead.
+func (l *lowerer) onPanic(f, by *frame, pc, body int, message string) string {
 	halt := func(reason string) string {
 		return "GoHalt(s, " + quote(reason+" at "+l.r.instrs[pc-1].pos.String()) + ")"
 	}
 	if pc > body {
-		return halt("a panic in a deferred call, which a deferred recover of " + f.name + " may stop, is not followed by a scenario check yet")
+		return halt("a panic in a deferred call, which a deferred recover of " + by.name + " may stop, is not followed by a scenario check yet")
 	}
 	if !l.recovery.messages[message] && !runtimeError(message) {
-		return halt("this code panics after it changed what the model holds, and a deferred recover of " + f.name + " may stop the panic, which a scenario check does not follow yet")
+		return halt("this code panics after it changed what the model holds, and a deferred recover of " + by.name + " may stop the panic, which a scenario check does not follow yet")
 	}
 	for _, span := range l.recovery.unsafe[l.r] {
 		if span.from <= pc && pc <= span.to && span.from > f.startPC {
-			return halt("a panic here leaves " + span.what + ", for the deferred recover of " + f.name + ", which a scenario check does not follow yet")
+			return halt("a panic here leaves " + span.what + ", for the deferred recover of " + by.name + ", which a scenario check does not follow yet")
 		}
 	}
 
@@ -267,7 +320,7 @@ func (l *lowerer) onPanic(f *frame, pc, body int, message string) string {
 	if len(deferred) == 0 {
 		return jump
 	}
-	stop := halt("a panic here unwinds through a function with deferred calls to the deferred recover of " + f.name + ", which a scenario check does not follow yet")
+	stop := halt("a panic here unwinds through a function with deferred calls to the deferred recover of " + by.name + ", which a scenario check does not follow yet")
 	return "(IF " + strings.Join(deferred, " \\/ ") + " THEN " + stop + " ELSE " + jump + ")"
 }
 
