@@ -118,4 +118,7 @@ func TestGo2tlaRecorderEndsWithoutItsTimer(t *testing.T) {
 
 	check.Actors["Recorder"] = "playPastTheEnd"
 	check.expectViolation(t, "")
+
+	// Only the timer makes a run of these two fail.
+	recorder("anyTimer", map[string]string{"NeverFails": "neverFails"}).expectViolation(t, "NeverFails")
 }
