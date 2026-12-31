@@ -348,11 +348,14 @@ func (p *Program) Flow(contract, rules string) string {
 	}
 	rootAccess := "t.l" + initFlow.lay.slotIndex(setup.result)
 
-	var startsBuf, actionsBuf strings.Builder
+	var startsBuf, actionsBuf, replayBuf strings.Builder
 	var callers []*routine
 	var actions, all, locals, pcs, counts []string
 	usesCommit, usesCommitFast := false, false
 	for _, r := range p.routines[1:] {
+		if p.replaying != nil && !p.replayNeeds(r) {
+			continue
+		}
 		flow := planRoutine(r)
 		flow.wides = p.wides
 		lay := flow.lay
@@ -419,7 +422,7 @@ func (p *Program) Flow(contract, rules string) string {
 			indirect = append(indirect, pcAction{pc: i + 1, name: name})
 		}
 		actions = append(actions, r.dispatch(&actionsBuf, indirect)...)
-		flow.replay(&actionsBuf, p.replaying[r.index])
+		flow.replay(&replayBuf, p.replaying[r.index])
 		flow.write(&bodyBuf)
 
 		fallback := "<<>>"
@@ -456,7 +459,7 @@ func (p *Program) Flow(contract, rules string) string {
 	}
 	bodyBuf.WriteString(startsBuf.String())
 	// Reset on a timer AfterFunc made starts the routine again.
-	if strings.Contains(bodyBuf.String(), "GoTimerRestart(") || strings.Contains(actionsBuf.String(), "GoTimerRestart(") {
+	if strings.Contains(bodyBuf.String(), "GoTimerRestart(") || strings.Contains(actionsBuf.String()+replayBuf.String(), "GoTimerRestart(") {
 		bodyBuf.WriteString(p.timerRestart())
 	}
 	bodyBuf.WriteString(actionsBuf.String())
@@ -478,7 +481,8 @@ func (p *Program) Flow(contract, rules string) string {
 	}
 
 	// Prepend only the runtime helpers referenced by bodyBuf.
-	body := bodyBuf.String()
+	defined := bodyBuf.String()
+	body := defined + replayBuf.String()
 	if strings.Contains(body, "GoDepth") || strings.Contains(body, "GoWidth") {
 		fmt.Fprintf(&b, "\\* A step runs at most GoDepth instructions on one path, and is in at most\n\\* GoWidth different states at once, counting the states it has ended in.\nGoDepth == %d\nGoWidth == %d\n", maxDepth, maxWidth)
 	}
@@ -699,7 +703,7 @@ GoAsAll(h, es, name) == IF es = <<>> THEN [r |-> "no", e |-> %[5]s]
   ELSE h[o]]
 `)
 	}
-	return tla.Order(b.String()+body+rules) + "====\n"
+	return tla.Order(b.String()+defined+rules) + replayBuf.String() + "====\n"
 }
 
 // writeInit writes the state Setup leaves, with the callers at their starts.

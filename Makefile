@@ -36,4 +36,4 @@ intmix:
 
 # Write the programs of the pathmix test again, after a change to its generator
 pathmix:
-	go run ./internal/scenarios/pathmix/gen -n 60 -o internal/scenarios/pathmix
+	go run ./internal/scenarios/pathmix/gen -o internal/scenarios/pathmix

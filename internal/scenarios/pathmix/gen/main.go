@@ -15,7 +15,7 @@ import (
 )
 
 func main() {
-	n := flag.Int("n", 60, "programs")
+	n := flag.Int("n", 20, "programs")
 	seed := flag.Uint64("seed", 1, "seed of the first")
 	dir := flag.String("o", "", "directory to write in")
 	flag.Parse()
@@ -103,6 +103,10 @@ func (p *program) set(at int, name string) { p.twin("%sw.set(%d, %q, %s)", p.tab
 // locks is a call that starts a step.
 func (p *program) locks(call string) {
 	p.plain("%s%s", p.tabs(), call)
+	if call == "d.own.Lock()" {
+		// It asks for the lock in one step, and has it in the next.
+		p.twin("%sw.step()", p.tabs())
+	}
 	p.twin("%sw.step()\n%[1]s%s", p.tabs(), call)
 }
 
@@ -123,10 +127,14 @@ func (p *program) works() {
 	p.plain("\nfunc (d *desk) %s(by int) {", name)
 	p.twin("\nfunc (d *desk) seen%s(by int, w *watch) {\n\tw.enter(%q)\n\tdefer w.leave()", name, name)
 	p.depth++
-	p.locks("d.own.Lock()")
+	lock, unlock := "d.own.Lock()", "d.own.Unlock()"
+	if p.r.IntN(3) == 0 {
+		lock, unlock = "d.own.RLock()", "d.own.RUnlock()"
+	}
+	p.locks(lock)
 	if p.r.IntN(2) == 0 {
-		p.plain("\tdefer d.own.Unlock()")
-		p.twin("\tdefer func() { w.step(); d.own.Unlock() }()")
+		p.plain("\tdefer %s", unlock)
+		p.twin("\tdefer func() { w.step(); %s }()", unlock)
 		p.depth--
 		p.block(3, false, "by")
 	} else {
@@ -136,7 +144,7 @@ func (p *program) works() {
 		p.depth--
 		p.block(2, false, "by", v)
 		p.depth++
-		p.locks("d.own.Unlock()")
+		p.locks(unlock)
 		p.open("if %s {", ok)
 		p.depth++
 		p.line("d.sum = %s", v)

@@ -98,6 +98,12 @@ func (p *Program) traced(r *routine) *traced {
 	t := &traced{nested: r.nested, keys: map[string]int{}, slots: map[*frame][]Slot{}}
 	for _, in := range r.instrs {
 		step := readStep(in)
+		// The instruction at the end of a call clears its slots, and gives its
+		// results to the caller's.
+		if at := tla.Index(in.body, "!.l = "); at >= 0 {
+			_, back := r.frameReset(tla.ClauseValue(in.body[at+len("!.l = "):]))
+			step.sets = append(step.sets, back...)
+		}
 		if step.next == nil {
 			// An instruction whose way on is not known may go anywhere.
 			for i := range r.instrs {
@@ -314,6 +320,7 @@ func (p *Program) frameSlots(r *routine, f *frame, nested bool, labels map[*type
 		if nested {
 			s.Index = i + firstSlot
 		}
+		s.Beside = f.followed || f.inTest
 		if v := vars[k.key]; v != nil {
 			s.Beside = v.Pkg() != p.home || f.followed || f.inTest
 			s.Var, s.Name, s.Given, s.Shared = labels[v], v.Name(), isParameter(f.node, v.Pos()), p.shared[v]
@@ -597,46 +604,13 @@ type LockPlace struct {
 const SetupOwner = "Setup"
 
 // WaitsFor says where the lock is that a caller waits for at a synchronization
-// point. The guard of a Lock has it, as s.h[s.l["1.s"]]["mu"] = "", or
-// s.l["1.mu"] = "" for a variable.
+// point.
 func (p *Program) WaitsFor(actor string, pc int) (at LockPlace, ok bool) {
 	in := p.instruction(actor, pc)
-	if in == nil {
+	if in == nil || in.stop == nil || in.stop.Lock == nil {
 		return at, false
 	}
-	place, rest, ok := tla.Cut(in.guard, " = ")
-	if !ok || rest != `""` && rest != "0" {
-		return at, false
-	}
-	var next int
-	if strings.HasPrefix(place, "s.h[") {
-		var of string
-		of, next = indexAt(place, len("s.h"))
-		if inner, isSlot := strings.CutPrefix(of, "s.l"); isSlot {
-			var end int
-			if at.Slot, end, ok = flatIndexAt(inner, 0); !ok || end != len(inner) {
-				return at, false
-			}
-		} else if at.Object, ok = tla.Unquote(of); !ok {
-			return at, false
-		}
-	} else if at.Local = strings.HasPrefix(place, "s.l["); !at.Local {
-		return at, false
-	} else if at.Slot, next, ok = flatIndexAt(place, len("s.l")); !ok {
-		return at, false
-	}
-	for text := place[next:]; text != ""; {
-		if key, end, isKey := flatIndexAt(text, 0); isKey {
-			at.Fields, text = append(at.Fields, key), text[end:]
-			continue
-		}
-		field := fieldAt(text)
-		if field == "" {
-			return at, false
-		}
-		at.Fields, text = append(at.Fields, field), text[1+len(field):]
-	}
-	return at, true
+	return *in.stop.Lock, true
 }
 
 // imported finds a package that another one imports, itself or through others.

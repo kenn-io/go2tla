@@ -674,7 +674,7 @@ Step 1 is where the callers start. Every caller runs its code up to its first sy
 
 The indented lines under a step list what it changed, one line per change. Each entry in `Violation.Steps` is one string: the step line and the indented lines under it. Changes other callers can see come first, then locks, new objects, and the caller's own variables.
 
-A change ends with the Go line that made it, as in `(account.go:24)`, unless the step's own line or the change itself already names that line. To find the line, the check has the checker run each step of the counterexample again, one instruction at a time. If a step cannot be run again, its changes name no line, and the end of the final state says so. For a file outside the package, such as one of a library, the position has the last directory and the file name. A change made by code in a test file, such as a fake, shows the line in the code under check that calls it, if there is one. A synchronization point in a test file, such as a lock in a fake, keeps its own position and adds that call: `(called from store.go:40:7)`.
+A change ends with the Go line that made it, as in `(account.go:24)`, unless the step's own line or the change itself already names that line. Where several lines gave a slice or a struct the parts that show, it names each, as in `(account.go:24, 25)`: the value is what it was after the last one. To find the line, the check has the checker run each step of the counterexample again, one instruction at a time. That run has 5 seconds. If a step cannot be run again, its changes name no line, and the end of the final state says so. For a file outside the package, such as one of a library, the position has the last directory and the file name. A change made by code in a test file, such as a fake, shows the line in the code under check that calls it, if there is one. A synchronization point in a test file, such as a lock in a fake, keeps its own position and adds that call: `(called from store.go:40:7)`.
 
 | Line | Meaning |
 |---|---|
@@ -691,6 +691,7 @@ A change ends with the Go line that made it, as in `(account.go:24)`, unless the
 | `account.mu: unlocked -> locked by ann` | A mutex. A `sync.RWMutex` also shows the number of readers, as in `1 reading`. Its `Lock` is two steps: one marked `(waits for the readers)`, which keeps new readers out, and one marked `(has the lock)`. |
 | `a enters election.claim(e: election, read: 1, next: 1, id: "a")` | The caller entered this call. A parameter shows its value only when the check knows what the call passed. Otherwise its name stands alone, and a line below such as `A's n is 2` may give its value after the step. A variable that starts at zero appears once a step gives it a value. |
 | `a returns` | The caller finished running. |
+| `a returns from election.claim` | The step left this call and entered another call of the same function, as in the next turn of a loop. Its variables start again. |
 | `a defers e.mu.Unlock() with e = election` | A `defer` statement ran, with the values the deferred call keeps. |
 | `A is about to return 1 from desk.locked` | The value of a `return` whose deferred calls have not run yet. |
 | `A has the result of load(...), not used yet: 3` | The result of a call whose surrounding expression has not finished yet. |
@@ -699,7 +700,7 @@ A change ends with the Go line that made it, as in `(account.go:24)`, unless the
 
 When a value cannot be written in Go, or the model holds only part of it, the step shows it as the checker prints it, in the form `{checker: ...}`. The step cuts a long value to 60 characters around the change, followed by its full length. `Violation.State` holds the full value.
 
-A step never leaves out a change to an object or to a variable of a running call. It leaves out only values the check keeps for itself, such as a call result that a variable receives in the same step or a later one. One line at the end of the final state counts those values. Steps do not list variables of a call that has ended. A clock reading shows who took it and where, not whether it carries a monotonic reading.
+A step never leaves out a change to an object or to a variable of a running call. It leaves out only values the check keeps for itself to work out an expression or go around a loop. One line at the end of the final state counts those values. Steps do not list variables of a call that has ended. A clock reading shows who took it and where, not whether it carries a monotonic reading.
 
 The final state lists the objects that some step made or changed, and counts the others.
 

@@ -273,7 +273,7 @@ func TestTheTextIsWhatGoDid(t *testing.T) {
 		t.Logf("%d checks gave no steps: %.300s", n, why)
 	}
 	t.Logf("%d programs, %d lines with a place, the controls find %d wrong places and %d wrong values", len(programs), named, misplaced, misvalued)
-	if stopped > len(programs)/10 || named == 0 || misplaced < named/2 || misvalued < named/2 {
+	if stopped > 0 || named == 0 || misplaced < named/2 || misvalued < named/2 {
 		t.Error("too little was compared")
 	}
 }

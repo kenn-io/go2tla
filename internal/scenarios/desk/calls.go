@@ -89,3 +89,74 @@ func (h *Hall) Twice() {
 
 // Enter takes the lock of the hall.
 func (h *Hall) Enter() { h.mu.Lock() }
+
+// Compare acts on two reads that did not belong together. The first is used up
+// before it has a name.
+func (h *Hall) Compare() {
+	if h.first() != h.last() {
+		h.mu.Lock()
+		h.code = 1
+		h.mu.Unlock()
+	}
+}
+
+func (h *Hall) first() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.count
+}
+
+func (h *Hall) last() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.word.a
+}
+
+// Raise changes both.
+func (h *Hall) Raise() {
+	h.mu.Lock()
+	h.count, h.word.a = 1, 1
+	h.mu.Unlock()
+}
+
+// Offers gives a parameter a zero, which the function may assign later.
+func (h *Hall) Offers() {
+	h.mu.Lock()
+	h.offer(0)
+}
+
+func (h *Hall) offer(n int) {
+	if h.code > 9 {
+		n = 1
+	}
+	h.mu.Unlock()
+	h.count = n
+}
+
+// key reaches a lock through a struct of its own.
+type key struct{ to *vault }
+
+type vault struct {
+	mu   sync.RWMutex
+	gold int
+}
+
+func (k key) put() {
+	k.to.mu.Lock()
+	k.to.gold = 1
+	k.to.mu.Unlock()
+}
+
+// Store puts something in through a key.
+func (v *vault) Store() {
+	k := key{to: v}
+	k.put()
+}
+
+// Look takes the lock to read, twice.
+func (v *vault) Look() {
+	v.mu.RLock()
+	v.mu.RLock()
+	v.mu.RUnlock()
+	v.mu.RUnlock()
+}

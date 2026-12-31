@@ -54,6 +54,7 @@ Admin  longsteps.go:140:8  s.mu.Unlock
           service.mu: locked by Admin -> unlocked
 Client  longsteps.go:97:2  s.mu.RLock
           service.mu: unlocked -> 1 reading
+          Client is about to return {owner: "eu", version: 3, limit: 2, ttl: 1m0s} from service.lookup  (longsteps.go:103)
           Client defers s.mu.RUnlock() with s = service  (longsteps.go:98)
           Client's found: nil -> lease  (longsteps.go:99)
           Client's ok: false -> true  (longsteps.go:99)
@@ -80,7 +81,6 @@ map[string]*lease#1 {}
 service {mu: locked by Client, phase: draining (4), leases: map[string]*lease#1, tunnels: 1,
           stop: func sync.OnceFunc at longsteps.go:87:126 with sync.OnceFunc, func literal at longsteps.go:87:140}
 (objects that no step changed, not shown: 3)
-(the steps leave out values the check keeps for itself: 1 on their way to a variable or an object that gets them)
 `)
 }
 

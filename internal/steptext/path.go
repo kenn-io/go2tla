@@ -249,7 +249,7 @@ func (s *step) where(line string) string {
 	}
 	if one := places[0]; len(places) == 1 {
 		text := near(one.Filename) + ":" + strconv.Itoa(one.Line)
-		if strings.Contains(s.header, one.Filename+":"+strconv.Itoa(one.Line)+":") || names(line, text) {
+		if names(s.header, one.Filename+":"+strconv.Itoa(one.Line)) || names(line, text) {
 			return ""
 		}
 		return "  (" + text + ")"

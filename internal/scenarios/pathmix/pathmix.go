@@ -14,7 +14,8 @@ import (
 type inner struct{ x, y int }
 
 type desk struct {
-	mu, own      sync.Mutex
+	mu           sync.Mutex
+	own          sync.RWMutex
 	base, n, sum int
 	ok, open     bool
 	name         string

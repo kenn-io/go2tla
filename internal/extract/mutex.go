@@ -23,6 +23,12 @@ func (l *lowerer) mutex(call *ast.CallExpr, method string, receiver ast.Expr, em
 		unlocked = "sync: Unlock of unlocked RWMutex"
 	}
 	stop := l.methodStop(call, kind+method)
+	if stop != nil && (method == "Lock" || method == "RLock") {
+		stop.Lock = p.lockPlace()
+		if rw {
+			stop.Lock = p.lockPlace("w")
+		}
+	}
 	next := l.next()
 	free := held + ` = ""`
 	setup := stop == nil
@@ -37,6 +43,7 @@ func (l *lowerer) mutex(call *ast.CallExpr, method string, receiver ast.Expr, em
 		if rw && !setup {
 			first, second := *stop, *stop
 			first.Part, second.Part = 1, 2
+			second.Lock = p.lockPlace("r")
 			l.syncStep(call.Pos(), &first, free, tla.Transition(next, "!"+writer+" = "+owner))
 			l.syncStep(call.Pos(), &second, readers+" = 0", tla.Transition(l.next()))
 			return

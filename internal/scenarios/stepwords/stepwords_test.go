@@ -163,6 +163,7 @@ A  stepwords.go:143:1  starts
           A enters desk.locked(d: desk)  (stepwords.go:144)
 A  stepwords.go:151:2  d.mu.Lock
           desk.mu: unlocked -> locked by A
+          A is about to return 1 from desk.locked  (stepwords.go:153)
           A defers d.mu.Unlock() with d = desk  (stepwords.go:152)
 A  stepwords.go:152:8  d.mu.Unlock
           desk.in.pair[0]: 0 -> 1  (stepwords.go:144)

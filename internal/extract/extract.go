@@ -95,6 +95,8 @@ type Stop struct {
 	// shuts out other callers and starts to wait for the readers inside, and 2
 	// for the second, in which it gets the lock. Both have one position.
 	Part int
+	// Lock is where the lock is that the caller waits for here, or nil.
+	Lock *LockPlace
 	Pos  token.Position
 	// File, Start and End are the file on disk and the byte offsets of the
 	// Go node: the call, or the function a caller starts in.

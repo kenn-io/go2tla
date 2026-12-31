@@ -172,14 +172,7 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		for i, step := range report.Trace {
 			states[i] = step.State
 		}
-		steps := steptext.New(p, states, func(text string) string { return readableNumbers(readableTimes(p, text)) })
-		ran, actions := make([]string, len(report.Trace)), make([]string, len(report.Trace))
-		for i, step := range report.Trace {
-			ran[i], _ = p.Action(step.Action)
-			actions[i] = step.Action
-		}
-		steps.Ran(ran)
-		steps.Path(retrace(ctx, p, actions, states))
+		labels := make([]string, len(report.Trace))
 		for i, step := range report.Trace {
 			label := cmp.Or(step.Action, "Initial state")
 			if actor, pc := p.Action(step.Action); actor != "" {
@@ -199,10 +192,9 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 			} else if step.Action == extract.CloseDone {
 				label = "a Done channel closes"
 			}
-			v.Steps = append(v.Steps, steps.Step(i, label))
+			labels[i] = label
 			final = step.State
 		}
-		v.State, v.Final = visible(p, final), steps.Final()
 		// A step that could not go on stopped part way, so the state it left
 		// is not one the program reaches, whatever rule it happens to break.
 		if reason := unquoted(final["goStop"]); reason != "" {
@@ -210,6 +202,18 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 			u.stopped(p, last)
 			return u
 		}
+		steps := steptext.New(p, states, func(text string) string { return readableNumbers(readableTimes(p, text)) })
+		ran, actions := make([]string, len(report.Trace)), make([]string, len(report.Trace))
+		for i, step := range report.Trace {
+			ran[i], _ = p.Action(step.Action)
+			actions[i] = step.Action
+		}
+		steps.Ran(ran)
+		steps.Path(retrace(ctx, p, actions, states))
+		for i, label := range labels {
+			v.Steps = append(v.Steps, steps.Step(i, label))
+		}
+		v.State, v.Final = visible(p, final), steps.Final()
 		// Go stops the whole program, so no caller takes another step. The
 		// checker reports that as a deadlock, or as a rule the stopped state
 		// happens to break. Either way the program stopped, and the result

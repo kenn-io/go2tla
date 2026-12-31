@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"go.kenn.io/go2tla/internal/extract"
 	"go.kenn.io/go2tla/internal/tla"
@@ -52,9 +53,8 @@ type Reader struct {
 
 // leftOut counts the values of the model's own that the steps do not show.
 type leftOut struct {
-	// passing is on its way to a variable or an object, which gets it in the
-	// same step or a later one. working only serves an expression or a loop.
-	passing, working int
+	// working only serves an expression or a loop.
+	working int
 	// untraced counts the steps whose instructions the checker did not tell.
 	untraced int
 }
@@ -99,8 +99,7 @@ func (r *Reader) Step(n int, line string) string {
 	if n == 0 {
 		return line
 	}
-	lines, left := r.changes(line, r.by(n), r.paths[n], r.states[n-1], r.states[n], func(actor string, slot extract.Slot, value *node) bool { return r.handsOver(n, actor, slot, value) })
-	r.left.passing += left.passing
+	lines, left := r.changes(line, r.by(n), r.paths[n], r.states[n-1], r.states[n])
 	r.left.working += left.working
 	if len(r.paths[n]) == 0 && (r.by(n) != "" || r.starts(n)) {
 		r.left.untraced++
@@ -137,11 +136,10 @@ func moved(actor, by string, was, is state) bool {
 }
 
 // changes lists what differs between two states. header is the step's own line
-// and by the caller that took it, with the path it went. gets reports a value that a caller gives to a
-// variable or an object in this step or a later one.
-func (r *Reader) changes(header, by string, path []ran, was, is state, gets func(actor string, slot extract.Slot, value *node) bool) ([]string, leftOut) {
+// and by the caller that took it, with the path it went.
+func (r *Reader) changes(header, by string, path []ran, was, is state) ([]string, leftOut) {
 	s := r.step(was, is)
-	s.gets, s.header, s.by, s.path = gets, header, by, path
+	s.header, s.by, s.path = header, by, path
 	s.heap()
 	s.takesLock()
 	s.wakes()
@@ -321,20 +319,14 @@ func (r *Reader) touched(key string) bool {
 
 // text says what is left out, or nothing.
 func (l leftOut) text() []string {
-	var parts, lines []string
+	var lines []string
 	if l.untraced > 0 {
 		lines = append(lines, fmt.Sprintf("(the check could not follow %d of the steps line by line, so their changes name no line)", l.untraced))
 	}
-	if l.passing > 0 {
-		parts = append(parts, fmt.Sprintf("%d on their way to a variable or an object that gets them", l.passing))
-	}
 	if l.working > 0 {
-		parts = append(parts, fmt.Sprintf("%d that serve an expression or a loop", l.working))
+		lines = append(lines, fmt.Sprintf("(the steps leave out %d values the check keeps for itself, for an expression or a loop)", l.working))
 	}
-	if len(parts) == 0 {
-		return lines
-	}
-	return append(lines, "(the steps leave out values the check keeps for itself: "+strings.Join(parts, ", and ")+")")
+	return lines
 }
 
 // clock is the entry of the heap that holds what the model knows of the
@@ -482,7 +474,6 @@ type step struct {
 	// parts holds the lines, and part is where say puts one.
 	parts [parts][]string
 	part  int
-	gets  func(actor string, slot extract.Slot, value *node) bool
 	left  leftOut
 	// header is the step's own line, and by the caller that took the step,
 	// where it is one.
@@ -540,8 +531,22 @@ func (s *step) sayOf(t types.Type, format string, args ...any) {
 
 // names reports a line that has a place in it already.
 func names(line, place string) bool {
-	_, after, found := strings.Cut(line, place)
-	return found && (after == "" || after[0] < '0' || after[0] > '9')
+	for i := 0; ; {
+		at := strings.Index(line[i:], place)
+		if at < 0 {
+			return false
+		}
+		before, after := line[:i+at], line[i+at+len(place):]
+		// store.go:1 is in neither mem_store.go:1 nor store.go:11.
+		if !strings.ContainsFunc(before[max(0, len(before)-1):], partOfPlace) && !strings.ContainsFunc(after[:min(1, len(after))], unicode.IsDigit) {
+			return true
+		}
+		i += at + 1
+	}
+}
+
+func partOfPlace(r rune) bool {
+	return r == '/' || r == '.' || r == '_' || r == '-' || unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
 // near shortens the path of a file outside the package, as one of a library
@@ -1003,10 +1008,19 @@ func (s *step) locals() {
 				// The line of the call has the value, or the name alone. Then
 				// what the parameter holds now has a line of its own.
 				if !certain && !slot.Place {
+					if at, _ := s.last(given); at < 0 {
+						// It has what the call gave it, which was zero.
+						given = followed{at: slot.At}
+					}
 					s.follow(given, func() { s.sayOf(slot.Type, "%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after())) })
 				}
 				continue
 			case slot.Part != "" && certain && s.arms(slot, slots, alive(slot), was, is):
+				continue
+			case same(old, now) && slot.Var == "" && (slot.Returns || slot.From != "") && !slot.Beside && !noNews(slot.Type, now):
+				if at, ok := s.givenAgain(actor, slot, old); ok && slot.Live {
+					s.follow(followed{at: at}, func() { s.keeps(actor, slot, now) })
+				}
 				continue
 			case same(old, now) && slot.Var != "" && !slot.Shared && !slot.Beside && !(readable[slot.Key] && alive(slot)) && !noNews(slot.Type, now):
 				// No code could read the variable before the step.
@@ -1152,14 +1166,13 @@ func (s *step) local(actor string, slot extract.Slot, was, is *node, kept func()
 }
 
 // keeps handles a slot of the model's own, which has no name in the code. What
-// a function returns, and a result the code has not used, are shown where no
-// variable or object gets the value. All the others are counted.
+// a function is about to return, and a result that no code has used when the step
+// ends, are shown: what the code read may stand nowhere else. The others are
+// counted.
 func (s *step) keeps(actor string, slot extract.Slot, is *node) {
 	switch {
 	case !slot.Returns && slot.From == "":
 		s.left.working++
-	case s.gets(actor, slot, is):
-		s.left.passing++
 	case slot.Returns:
 		s.say("%s is about to return %s from %s", actor, s.after().value(is, slot.Type), slot.Func)
 	default:
