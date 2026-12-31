@@ -98,7 +98,8 @@ func (j *judgement) judge(text []string, step noted) {
 			if unknown {
 				// What came before the last change says nothing of a value that
 				// is not made of parts.
-				if n := len(changed); n > 0 && !strings.ContainsAny(said, "[{") {
+				value := said[max(strings.Index(said, ": "), strings.Index(said, " = "), 0):]
+				if n := len(changed); n > 0 && !strings.ContainsAny(value, "[{") {
 					changed = changed[n-1:]
 				}
 				j.unknown[name] = fmt.Sprint(changed)
@@ -513,6 +514,9 @@ func TestTheTextIsWhatGoDid(t *testing.T) {
 				ways := map[string]map[string]bool{}
 				for choices := []int{}; choices != nil; tried++ {
 					if tried == 20000 {
+						if far == len(steps) && !best.doubt && len(best.problems) > 0 {
+							t.Errorf("%s\n%s", best.problems[0].text, v)
+						}
 						mu.Lock()
 						defer mu.Unlock()
 						skipped++

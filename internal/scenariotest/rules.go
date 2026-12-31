@@ -63,7 +63,7 @@ func Printed(t testing.TB, check interface {
 }, name string) *go2tla.Violation {
 	t.Helper()
 	err := check.Check(t.Context())
-	if errors.Is(err, go2tla.ErrNoChecker) && os.Getenv("CI") == "" {
+	if errors.Is(err, go2tla.ErrNoChecker) && os.Getenv("CI") == "" && os.Getenv("GO2TLA_REQUIRE_EVERYSTATE") == "" {
 		t.Skip(err)
 	}
 	v, ok := errors.AsType[*go2tla.Violation](err)
