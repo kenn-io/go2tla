@@ -23,6 +23,7 @@ import (
 	"golang.org/x/tools/go/cfg"
 
 	"go.kenn.io/go2tla/internal/everystate"
+	"go.kenn.io/go2tla/internal/oneway"
 	"go.kenn.io/go2tla/internal/telemetry"
 	"go.kenn.io/go2tla/internal/tla"
 )
@@ -94,7 +95,12 @@ const DefaultMaxStates = 100_000
 type Option func(*Options)
 
 // Options is what an Option sets. go2tla.Option sets the same struct.
-type Options struct{ MaxStates int }
+type Options struct {
+	MaxStates int
+	// OneWay receives the conditions a scenario check that passes saw go only
+	// one way. Nil leaves them out of the model.
+	OneWay *oneway.Report
+}
 
 func (s *search) configure(opts []Option) error {
 	o := Options{MaxStates: DefaultMaxStates}
@@ -104,12 +110,23 @@ func (s *search) configure(opts []Option) error {
 	if o.MaxStates < 0 {
 		return fmt.Errorf("go2tla: MaxStates(%d): want a positive limit, or 0 for none", o.MaxStates)
 	}
-	s.maxStates = o.MaxStates
+	s.maxStates, s.oneWay = o.MaxStates, o.OneWay
 	return nil
 }
 
 // MaxStates is go2tla.MaxStates.
 func MaxStates(n int) Option { return func(o *Options) { o.MaxStates = n } }
+
+// OneWay asks a scenario check for the conditions that went only one way.
+func OneWay(to *oneway.Report) Option { return func(o *Options) { o.OneWay = to } }
+
+// LogOneWay writes them to the test's log, where there is anything to say.
+func LogOneWay(t testing.TB, r oneway.Report) {
+	t.Helper()
+	if text := r.String(); text != "" {
+		t.Log(text)
+	}
+}
 
 // Unfinished is go2tla.Unfinished, whose comments say what each field means.
 type Unfinished struct {

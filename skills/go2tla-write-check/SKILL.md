@@ -187,6 +187,15 @@ A state the scenario starts in is reached too, so name what a caller did: `go2tl
 
 Done when the check passes with a name for each such state.
 
+Where the rules hold, `Verify` logs the conditions of the checked code that only ever went one way in its search. `go test -v` shows the log. With `&shelf{}` in the `Setup` of step 4, which forgets the item, nobody is ever served, and `SoldOnce` still passes:
+
+```text
+go2tla: the rules hold, but these conditions only ever went one way:
+  shelf.go:15:5  s.left == 0  is never false
+```
+
+Read each line as code the check says nothing about. If the rule depends on the other way, change `Setup`, the callers or a stub until both ways are taken. The list has no conditions of test files or library source, and only counts the comparisons with `nil` of errors that never came. It says which way a condition went, not that the callers met there, so it does not replace `Reached`. Where a state is missed, look here first for the reason.
+
 ## 7. Add the control
 
 Run the same scenario on a copy of the function that differs in one thing, its protection **weakened**, and expect the real rule to fail. Give up the lock after the look and take it back for the write, or leave out the recheck.

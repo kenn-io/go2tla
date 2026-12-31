@@ -41,6 +41,7 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		return err
 	}
 	check.span.SetAttributes(attribute.Int("go2tla.packages", s.src.packages))
+	s.oneWay = check.oneWay != nil
 	p, err := s.compile(ctx, contract == "")
 	if err != nil {
 		return err
@@ -83,10 +84,15 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		config.data = append(config.data, "INVARIANT "+extract.KnownState+"\n"...)
 	}
 	config.data = append(config.data, reached.Config()...)
+	marks, printing := p.Marks().Module()
+	config.data = append(config.data, printing...)
 	if err := check.stage(config, companionModule{name: extract.DataModule + ".tla", source: p.Data}); err != nil {
 		return err
 	}
-	report, err := check.run(ctx, p.Flow(contractModule, defs+reached.Definitions()))
+	report, err := check.run(ctx, p.Flow(contractModule, defs+reached.Definitions()+marks))
+	if err == nil && check.oneWay != nil {
+		*check.oneWay = p.Marks().Read(report.printed)
+	}
 	if err == nil {
 		return unreached(reached, report.printed)
 	}

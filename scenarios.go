@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"go.kenn.io/go2tla/internal/engine"
+	"go.kenn.io/go2tla/internal/oneway"
 )
 
 // Scenario is a concurrency check written in Go. Setup builds the shared state,
@@ -87,12 +88,17 @@ func (s Scenario[T]) Check(ctx context.Context, opts ...Option) error {
 	return public(engine.Scenario[T](s).Check(ctx, inner(opts)...))
 }
 
-// Verify runs [Scenario.Check] and fails t on any error. On a developer
+// Verify runs [Scenario.Check] and fails t on any error. When the rules hold
+// it logs the conditions of the checked code that only ever went one way, also
+// where it then fails for a state in Reached. On a developer
 // machine it skips t when no checker is found and none can be fetched; in CI
 // (or with GO2TLA_REQUIRE_EVERYSTATE set) it fails t. See [ErrNoChecker].
 func (s Scenario[T]) Verify(t testing.TB, opts ...Option) {
 	t.Helper()
-	engine.Report(t, s.Check(engine.TestContext(t), opts...))
+	var oneWay oneway.Report
+	err := engine.Scenario[T](s).Check(engine.TestContext(t), append(inner(opts), engine.OneWay(&oneWay))...)
+	engine.LogOneWay(t, oneWay)
+	engine.Report(t, public(err))
 }
 
 // ExpectViolation requires a counterexample for the rule called name (or ""
@@ -136,12 +142,16 @@ func (s SourceScenario) Check(ctx context.Context, opts ...Option) error {
 	return public(engine.SourceScenario(s).Check(ctx, inner(opts)...))
 }
 
-// Verify runs [SourceScenario.Check] and fails t on any error. On a developer
+// Verify runs [SourceScenario.Check] and fails t on any error. On a pass it
+// logs what [Scenario.Verify] does. On a developer
 // machine it skips t when no checker is found and none can be fetched; in CI
 // it fails t. See [ErrNoChecker].
 func (s SourceScenario) Verify(t testing.TB, opts ...Option) {
 	t.Helper()
-	engine.Report(t, s.Check(engine.TestContext(t), opts...))
+	var oneWay oneway.Report
+	err := engine.SourceScenario(s).Check(engine.TestContext(t), append(inner(opts), engine.OneWay(&oneWay))...)
+	engine.LogOneWay(t, oneWay)
+	engine.Report(t, public(err))
 }
 
 // ExpectViolation requires a counterexample for the rule called name (or ""
