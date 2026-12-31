@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1264" width="1000" height="1264" role="img" aria-labelledby="t d"><title id="t">How go2tla checks concurrent Go code</title><desc id="d">You write setup, actors and rules in Go. go2tla tries every order the callers can run in and reports a pass, or a failure with each step, Go file and line. In the example, nodes a and b both read term 0 and then both claim term 1, which breaks the rule NoSplitBrain. To use it: add the package, install the Everystate checker, write a Scenario, break the code on purpose to prove the check works, and run go test in CI.</desc><style>text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}.m{font-family:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace}</style><rect x=".5" y=".5" width="999" height="1263" rx="12" fill="#0c0d10" stroke="#2c2f36"/><svg x="48" y="38" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="10.24" fill="#0c0d10"/><rect x=".75" y=".75" width="62.5" height="62.5" rx="9.49" fill="none" stroke="#2c2f36"/><rect x="13" y="13" width="38" height="38" fill="none" stroke="#f0f2f5" stroke-width="6"/><circle cx="25" cy="32" r="5.5" fill="#adcfd1"/><circle cx="39" cy="32" r="5.5" fill="#dfd18a"/></svg>
+<text x="132" y="68" font-size="34" fill="#f0f2f5" font-weight="700" text-anchor="start">Find the order that breaks your Go</text>
+<text x="132" y="97" font-size="17" fill="#aeb2ba" font-weight="400" text-anchor="start">go2tla checks concurrent Go from an ordinary go test, in every order your callers can run.</text>
+<rect x="48" y="138" width="904" height="372" rx="10" fill="#16181c" stroke="#2c2f36"/>
+<text x="76" y="176" font-size="13" fill="#868b95" font-weight="700" text-anchor="start">YOU WRITE, IN GO</text>
+<text x="388" y="176" font-size="13" fill="#868b95" font-weight="700" text-anchor="start">GO2TLA TRIES EVERY ORDER</text>
+<text x="716" y="176" font-size="13" fill="#868b95" font-weight="700" text-anchor="start">YOU GET</text>
+<rect x="76" y="204" width="236" height="68" rx="8" fill="#101114" stroke="#2c2f36"/>
+<text x="94" y="232" font-size="18" fill="#adcfd1" font-weight="600" text-anchor="start" class="m">Setup</text>
+<text x="94" y="256" font-size="16" fill="#aeb2ba" font-weight="400" text-anchor="start">the state they share</text>
+<rect x="76" y="292" width="236" height="68" rx="8" fill="#101114" stroke="#2c2f36"/>
+<text x="94" y="320" font-size="18" fill="#adcfd1" font-weight="600" text-anchor="start" class="m">Actors</text>
+<text x="94" y="344" font-size="16" fill="#aeb2ba" font-weight="400" text-anchor="start">the callers that overlap</text>
+<rect x="76" y="380" width="236" height="68" rx="8" fill="#101114" stroke="#2c2f36"/>
+<text x="94" y="408" font-size="18" fill="#adcfd1" font-weight="600" text-anchor="start" class="m">Rules</text>
+<text x="94" y="432" font-size="16" fill="#aeb2ba" font-weight="400" text-anchor="start">what must always hold</text>
+<path d="M330 326C364 326 354 230 392 230H630" fill="none" stroke="#3d414b" stroke-width="2" stroke-linecap="round" />
+<circle cx="414" cy="230" r="17" fill="#adcfd1"/>
+<text x="414" y="236" font-size="17" fill="#0c0d10" font-weight="700" text-anchor="middle">a</text>
+<circle cx="466" cy="230" r="17" fill="#adcfd1"/>
+<text x="466" y="236" font-size="17" fill="#0c0d10" font-weight="700" text-anchor="middle">a</text>
+<circle cx="518" cy="230" r="17" fill="#dfd18a"/>
+<text x="518" y="236" font-size="17" fill="#0c0d10" font-weight="700" text-anchor="middle">b</text>
+<circle cx="570" cy="230" r="17" fill="#dfd18a"/>
+<text x="570" y="236" font-size="17" fill="#0c0d10" font-weight="700" text-anchor="middle">b</text>
+<path d="M640 231l7 7 14 -15" fill="none" stroke="#6ecf91" stroke-width="4" stroke-linecap="round" />
+<path d="M330 326C364 326 354 302 392 302H630" fill="none" stroke="#3d414b" stroke-width="2" stroke-linecap="round" />
+<circle cx="414" cy="302" r="17" fill="#dfd18a"/>
+<text x="414" y="308" font-size="17" fill="#0c0d10" font-weight="700" text-anchor="middle">b</text>
+<circle cx="466" cy="302" r="17" fill="#dfd18a"/>
+<text x="466" y="308" font-size="17" fill="#0c0d10" font-weight="700" text-anchor="middle">b</text>
+<circle cx="518" cy="302" r="17" fill="#adcfd1"/>
+<text x="518" y="308" font-size="17" fill="#0c0d10" font-weight="700" text-anchor="middle">a</text>
+<circle cx="570" cy="302" r="17" fill="#adcfd1"/>
+<text x="570" y="308" font-size="17" fill="#0c0d10" font-weight="700" text-anchor="middle">a</text>
+<path d="M640 303l7 7 14 -15" fill="none" stroke="#6ecf91" stroke-width="4" stroke-linecap="round" />
+<path d="M330 326C364 326 354 430 392 430H630" fill="none" stroke="#e5807b" stroke-width="3" stroke-linecap="round" />
+<circle cx="414" cy="430" r="17" fill="#adcfd1"/>
+<text x="414" y="436" font-size="17" fill="#0c0d10" font-weight="700" text-anchor="middle">a</text>
+<circle cx="466" cy="430" r="17" fill="#dfd18a"/>
+<text x="466" y="436" font-size="17" fill="#0c0d10" font-weight="700" text-anchor="middle">b</text>
+<circle cx="518" cy="430" r="17" fill="#adcfd1"/>
+<text x="518" y="436" font-size="17" fill="#0c0d10" font-weight="700" text-anchor="middle">a</text>
+<circle cx="570" cy="430" r="17" fill="#dfd18a"/>
+<text x="570" y="436" font-size="17" fill="#0c0d10" font-weight="700" text-anchor="middle">b</text>
+<path d="M642 422l16 16m0 -16l-16 16" fill="none" stroke="#e5807b" stroke-width="4" stroke-linecap="round" />
+<circle cx="330" cy="326" r="7" fill="#f0f2f5"/>
+<text x="397" y="372" font-size="15" fill="#868b95" font-weight="400" text-anchor="start">… and every other order</text>
+<rect x="716" y="196" width="208" height="120" rx="8" fill="#101114" stroke="#6ecf91"/>
+<text x="734" y="228" font-size="18" fill="#6ecf91" font-weight="700" text-anchor="start">PASS</text>
+<text x="734" y="256" font-size="16" fill="#e2e5ea" font-weight="400" text-anchor="start">No order breaks</text>
+<text x="734" y="278" font-size="16" fill="#e2e5ea" font-weight="400" text-anchor="start">your rule</text>
+<rect x="716" y="370" width="208" height="120" rx="8" fill="#101114" stroke="#e5807b"/>
+<text x="734" y="402" font-size="18" fill="#e5807b" font-weight="700" text-anchor="start">FAIL</text>
+<text x="734" y="430" font-size="16" fill="#e2e5ea" font-weight="400" text-anchor="start">Each step, with the</text>
+<text x="734" y="452" font-size="16" fill="#e2e5ea" font-weight="400" text-anchor="start">Go file and line</text>
+<rect x="48" y="534" width="904" height="322" rx="10" fill="#16181c" stroke="#2c2f36"/>
+<text x="76" y="576" font-size="22" fill="#f0f2f5" font-weight="700" text-anchor="start">A real one: two nodes both become leader</text>
+<text x="76" y="604" font-size="16" fill="#aeb2ba" font-weight="400" text-anchor="start">Every read and write holds the mutex, so go test -race sees nothing wrong.</text>
+<path d="M96 650H924" fill="none" stroke="#2c2f36" stroke-width="2" stroke-linecap="round" />
+<circle cx="96" cy="650" r="17" fill="#adcfd1"/>
+<text x="96" y="656" font-size="17" fill="#0c0d10" font-weight="700" text-anchor="middle">a</text>
+<path d="M96 706H924" fill="none" stroke="#2c2f36" stroke-width="2" stroke-linecap="round" />
+<circle cx="96" cy="706" r="17" fill="#dfd18a"/>
+<text x="96" y="712" font-size="17" fill="#0c0d10" font-weight="700" text-anchor="middle">b</text>
+<rect x="140" y="631" width="164" height="38" rx="8" fill="#212429" stroke="#adcfd1"/>
+<text x="222" y="656" font-size="16" fill="#f0f2f5" font-weight="500" text-anchor="middle">reads term 0</text>
+<rect x="330" y="687" width="164" height="38" rx="8" fill="#212429" stroke="#dfd18a"/>
+<text x="412" y="712" font-size="16" fill="#f0f2f5" font-weight="500" text-anchor="middle">reads term 0</text>
+<rect x="520" y="631" width="164" height="38" rx="8" fill="#212429" stroke="#adcfd1"/>
+<text x="602" y="656" font-size="16" fill="#f0f2f5" font-weight="500" text-anchor="middle">claims term 1</text>
+<rect x="730" y="687" width="164" height="38" rx="8" fill="#212429" stroke="#dfd18a"/>
+<text x="812" y="712" font-size="16" fill="#f0f2f5" font-weight="500" text-anchor="middle">claims term 1</text>
+<rect x="76" y="746" width="848" height="84" rx="8" fill="#101114" stroke="#e5807b"/>
+<text x="96" y="780" font-size="17" fill="#e5807b" font-weight="600" text-anchor="start" class="m">invariant NoSplitBrain violated after 9 steps</text>
+<text x="96" y="808" font-size="16" fill="#e2e5ea" font-weight="400" text-anchor="start">Both lead term 1. Recheck the term before claiming it, and every order passes.</text>
+<text x="48" y="898" font-size="24" fill="#f0f2f5" font-weight="700" text-anchor="start">What you need to do</text>
+<rect x="48" y="924" width="904" height="48" rx="8" fill="#16181c" stroke="#2c2f36"/>
+<text x="74" y="955" font-size="18" fill="#adcfd1" font-weight="700" text-anchor="middle">1</text>
+<text x="100" y="954" font-size="16" fill="#f0f2f5" font-weight="600" text-anchor="start" class="m">go get go.kenn.io/go2tla</text>
+<text x="386" y="954" font-size="16" fill="#aeb2ba" font-weight="400" text-anchor="start">Add the package to your module.</text>
+<rect x="48" y="982" width="904" height="48" rx="8" fill="#16181c" stroke="#2c2f36"/>
+<text x="74" y="1013" font-size="18" fill="#adcfd1" font-weight="700" text-anchor="middle">2</text>
+<text x="100" y="1012" font-size="16" fill="#f0f2f5" font-weight="600" text-anchor="start" class="m">npm i -g everystate@0.4.6</text>
+<text x="386" y="1012" font-size="16" fill="#aeb2ba" font-weight="400" text-anchor="start">Install Everystate, the checker that explores the orders.</text>
+<rect x="48" y="1040" width="904" height="48" rx="8" fill="#16181c" stroke="#2c2f36"/>
+<text x="74" y="1071" font-size="18" fill="#adcfd1" font-weight="700" text-anchor="middle">3</text>
+<text x="100" y="1070" font-size="16" fill="#f0f2f5" font-weight="600" text-anchor="start" class="m">modelcheck.Scenario{…}</text>
+<text x="386" y="1070" font-size="16" fill="#aeb2ba" font-weight="400" text-anchor="start">Write the setup, the callers and the rule in a Go test.</text>
+<rect x="48" y="1098" width="904" height="48" rx="8" fill="#16181c" stroke="#2c2f36"/>
+<text x="74" y="1129" font-size="18" fill="#adcfd1" font-weight="700" text-anchor="middle">4</text>
+<text x="100" y="1128" font-size="16" fill="#f0f2f5" font-weight="600" text-anchor="start" class="m">.ExpectViolation(…)</text>
+<text x="386" y="1128" font-size="16" fill="#aeb2ba" font-weight="400" text-anchor="start">Break the code on purpose, to prove the check catches it.</text>
+<rect x="48" y="1156" width="904" height="48" rx="8" fill="#16181c" stroke="#2c2f36"/>
+<text x="74" y="1187" font-size="18" fill="#adcfd1" font-weight="700" text-anchor="middle">5</text>
+<text x="100" y="1186" font-size="16" fill="#f0f2f5" font-weight="600" text-anchor="start" class="m">go test ./…</text>
+<text x="386" y="1186" font-size="16" fill="#aeb2ba" font-weight="400" text-anchor="start">Run it in CI. A change that adds a bad order fails the build.</text>
+<text x="48" y="1234" font-size="15" fill="#868b95" font-weight="400" text-anchor="start">A pass covers the callers and rules you wrote. Library results are sampled: see the limits in the docs.</text></svg>
