@@ -21,8 +21,20 @@ type watch struct {
 	// way tells it from any other value: the same for two rules that read one
 	// value, whatever they call what they read it from.
 	way string
+	Value
 	// count is set for a number the rule sets an upper bound.
 	count *Count
+}
+
+// Value says what a value is, for what the log may say of it.
+type Value struct {
+	// Pointer and Hidden are set for values the log does not show. The model
+	// names a pointer by an identity of its own, and a text may hold anything,
+	// also what looks like an answer of the checker.
+	Pointer, Hidden bool
+	// Alias is set where code may write the value without naming its field, as
+	// an entry of a map through a copy of the map.
+	Alias bool
 }
 
 // Count is a number with an upper bound in the rule.
@@ -41,16 +53,18 @@ type Bound struct {
 }
 
 // facts is what the checker said beside the registers: the first value of each
-// watch, and for a count and a statement that changes such a field, whether
-// the statement changed that very number.
+// watch that the log may show, and for a count and a statement that adds to
+// such a field, whether the statement wrote that very number. missing is set
+// where the checker left one out.
 type facts struct {
 	first   map[int]string
 	changed map[[2]int]bool
+	missing bool
 }
 
 // Watch adds a value of the rule and returns its number.
-func (r *Rule) Watch(c Condition, fields []any, way string, count *Count) int {
-	r.watches = append(r.watches, watch{mark: r.marks.next(mark{Condition: c, rule: true}), Condition: c, fields: fields, way: way, count: count})
+func (r *Rule) Watch(c Condition, fields []any, way string, v Value, count *Count) int {
+	r.watches = append(r.watches, watch{mark: r.marks.next(mark{Condition: c, rule: true}), Condition: c, fields: fields, way: way, Value: v, count: count})
 	return len(r.watches) - 1
 }
 
@@ -92,79 +106,171 @@ func (m *Marks) Change(c Condition, field any, spot string) string {
 	return fmt.Sprintf("~(TLCSet(%[2]d, IF TLCGet(%[1]d) THEN TLCGet(%[2]d) \\cup {%[3]s} ELSE {%[3]s}) /\\ TLCSet(%[1]d, TRUE))", n, n-first+values, spot)
 }
 
-// cause is why a rule was not put to the test. Rules with one cause share a
-// line.
+// cause is why a rule, or a part of one, was not put to the test. Rules with
+// one cause share a line.
 type cause struct {
-	key, text string
-	rules     []string
+	key string
+	// text says it for one rule, and texts for several.
+	text, texts string
+	rules       []named
 }
 
-// still gives the cause of a rule that was not put to the test because what it
-// reads stayed as it was in the first state, or false.
-//
-// A value that stayed is not enough. A test often sets a flag where it finds
-// something wrong, and a check that passes never sees it set. So the code has
-// to show that the value could not tell the rule anything:
-//
-//   - The code changes a count, and the rule never reads another value than in
-//     the first state, because the count is restored in the same step. That
-//     says enough of one count alone. A rule that reads a count only later, as
-//     once a caller is done, may well see what the change left.
-//   - No caller has code that sets the value. This says enough only where it
-//     is so for all the rule reads, or the rest are such counts.
-func (r *Rule) still(unset map[int]bool, known facts) (cause, bool) {
-	stayed := func(w watch) bool { return !unset[w.mark] && unset[w.mark+1] }
-	var counts, others []watch
+// named is a rule in a line of its own, and among others of its cause.
+type named struct{ alone, among string }
+
+// state is what the search showed of a value a rule reads.
+type state int
+
+const (
+	unread state = iota
+	// tested is a value that was another one at times, or one the code could
+	// have set and did not: a test often sets a flag where it finds something
+	// wrong, and a check that passes never sees it set.
+	tested
+	// uncounted is a count the code adds to, of which the rule never read
+	// another value than in the first state.
+	uncounted
+	// unset is a value that stayed, and that no caller has code to set.
+	unset
+)
+
+// states judges each value the rule reads, and gives the statements that add
+// to the counts.
+func (r *Rule) states(open map[int]bool, known facts) ([]state, []string) {
+	states := make([]state, len(r.watches))
 	var at []string
-	all := !r.unwatched
-	for _, w := range r.watches {
-		if unset[w.mark] {
-			continue // the rule never came to it
-		}
-		if !stayed(w) {
-			all = false
+	for i, w := range r.watches {
+		if open[w.mark] {
 			continue
 		}
-		changed := false
-		if w.count != nil && r.above0(w, unset, known) {
-			for i, k := range r.marks.all {
-				if known.changed[[2]int{w.mark, first + 2*i}] {
-					changed = true
-					if where := k.Pos.String(); !slices.Contains(at, where) {
+		states[i] = tested
+		if !open[w.mark+1] {
+			continue
+		}
+		if w.count != nil && r.above0(w, known) {
+			for k, m := range r.marks.all {
+				if known.changed[[2]int{w.mark, first + 2*k}] {
+					states[i] = uncounted
+					if where := m.Pos.String(); !slices.Contains(at, where) {
 						at = append(at, where)
 					}
 				}
 			}
 		}
-		switch {
-		case changed:
-			counts = append(counts, w)
-		case slices.ContainsFunc(w.fields, func(f any) bool { return r.marks.written[f] }):
-			all = false
-		default:
-			others = append(others, w)
+		written := w.Alias || slices.ContainsFunc(w.fields, func(f any) bool { return r.marks.written[f] })
+		if states[i] == tested && !written {
+			states[i] = unset
+		}
+	}
+	return states, at
+}
+
+// tried reports a condition at which the rule can fail and that the search put
+// to the test: it was read, and not only with values that could not tell the
+// rule anything.
+func (r *Rule) tried(p part, open map[int]bool, states []state) bool {
+	if !p.fails || open[p.register] && open[p.register+1] {
+		return false
+	}
+	if len(p.reads) == 0 {
+		return true
+	}
+	return slices.ContainsFunc(p.reads, func(w int) bool { return w < 0 || states[w] == tested })
+}
+
+// whole reports that the search tried no way in which the rule can fail. known
+// holds parts that are certain not to have been read.
+func (r *Rule) whole(open map[int]bool, states []state, unread []int) bool {
+	for n, p := range r.parts {
+		if r.tried(p, open, states) || p.moved && !slices.Contains(unread, n) {
+			return false
+		}
+	}
+	return true
+}
+
+// still gives the cause of a rule, or of a comparison in it, that was not put
+// to the test because of the values it read, or false.
+//
+//   - A count the code adds to, where the rule never read another value than in
+//     the first state. This is said of the comparison, and of the rule where
+//     nothing else in it was tried. A rule that reads a count only later, as
+//     once a caller is done, may well see what the code left.
+//   - Values that stayed and that no caller has code to set, where the rule
+//     reads nothing else.
+func (r *Rule) still(open map[int]bool, known facts) (cause, bool) {
+	states, at := r.states(open, known)
+	whole := !r.unwatched && r.whole(open, states, nil)
+	var counts, others []watch
+	var in []string
+	for _, p := range r.parts {
+		if !p.fails || open[p.register] && open[p.register+1] || r.tried(p, open, states) {
+			continue
+		}
+		named := false
+		for _, w := range p.reads {
+			if states[w] == uncounted {
+				named = true
+				if !slices.ContainsFunc(counts, func(c watch) bool { return c.mark == r.watches[w].mark }) {
+					counts = append(counts, r.watches[w])
+				}
+			}
+		}
+		if named {
+			in = append(in, p.Text)
+		}
+	}
+	if whole && len(counts) == 0 {
+		for i, w := range r.watches {
+			if states[i] == uncounted {
+				counts = append(counts, w)
+			}
 		}
 	}
 	if len(counts) > 0 {
-		return cause{key: key("count", counts, known), text: say(counts, known) + ", though the code changes " + them(counts) + " at  " + strings.Join(at[:min(len(at), 3)], ", ")}, true
+		name := r.name
+		if !whole {
+			name += " in part (" + strings.Join(in, ", ") + ")"
+		}
+		return r.counted(counts, known, at, name), true
 	}
-	if all && len(others) > 0 {
-		return cause{key: key("other", others, known), text: say(others, known) + ", and no caller sets " + them(others)}, true
+	for i, w := range r.watches {
+		switch states[i] {
+		case tested:
+			return cause{}, false
+		case unset:
+			others = append(others, w)
+		}
+	}
+	if whole && len(others) > 0 {
+		is := say(others, known)
+		return cause{
+			key: "other", rules: []named{{r.name, r.name + " (" + is + ")"}},
+			text:  is + " wherever the rule reads " + them(others) + ", and no caller sets " + them(others),
+			texts: "nothing these rules read ever changed, and no caller sets it",
+		}, true
 	}
 	return cause{}, false
 }
 
+// counted is the cause of a rule that a count kept from its test.
+func (r *Rule) counted(counts []watch, known facts, at []string, name string) cause {
+	is, more := say(counts, known)+" wherever ", ""
+	if len(at) > 3 {
+		at, more = at[:3], fmt.Sprintf(" and %d more", len(at)-3)
+	}
+	because := " " + them(counts) + ", though the code writes " + them(counts) + " at  " + strings.Join(at, ", ") + more
+	return cause{key: key(counts, known), rules: []named{{name, name}}, text: is + "the rule reads" + because, texts: is + "these rules read" + because}
+}
+
 // above0 reports a number that may be above 0 for all the rule says. A rule
 // that allows no more than 0 is about the number not being seen, so it says
-// something where the number stays 0. A limit that changes is no constant 0.
-func (r *Rule) above0(w watch, unset map[int]bool, known facts) bool {
+// something where the number stays 0.
+func (r *Rule) above0(w watch, known facts) bool {
 	for _, b := range w.count.Bounds {
 		value, sure := b.Text, b.Constant
 		for _, o := range r.watches {
 			if !sure && o.Text == b.Text {
-				if !unset[o.mark+1] {
-					return true
-				}
 				value, sure = known.first[o.mark], true
 			}
 		}
@@ -179,7 +285,7 @@ func (r *Rule) above0(w watch, unset map[int]bool, known facts) bool {
 // shown gives the values a line names. The pointers on the way to a value say
 // nothing beside it.
 func shown(all []watch) []watch {
-	if values := slices.DeleteFunc(slices.Clone(all), watch.pointer); len(values) > 0 {
+	if values := slices.DeleteFunc(slices.Clone(all), func(w watch) bool { return w.Pointer }); len(values) > 0 {
 		return values
 	}
 	return all
@@ -193,13 +299,13 @@ func them(all []watch) string {
 }
 
 // key is the same for two rules that read the same values.
-func key(kind string, all []watch, known facts) string {
+func key(all []watch, known facts) string {
 	var fields []string
 	for _, w := range all {
 		fields = append(fields, w.way+" "+known.first[w.mark])
 	}
 	slices.Sort(fields)
-	return kind + strings.Join(slices.Compact(fields), " ")
+	return "count" + strings.Join(slices.Compact(fields), " ")
 }
 
 func say(all []watch, known facts) string {
@@ -208,66 +314,68 @@ func say(all []watch, known facts) string {
 	for i, w := range all {
 		parts[i] = w.Text + "  is " + cmp.Or(known.first[w.mark], "the same")
 	}
-	return strings.Join(parts, ", ") + " wherever a rule reads " + them(all)
+	return strings.Join(parts, ", ")
 }
 
-// answers of the watches: their number and the value of the first state. A
-// text the checker breaks over lines is not read, and the report then says
-// only that the value is the same.
-var valueAnswer = regexp.MustCompile(`(?m)^<<"` + name + `Value", (\d+), (-?\d+|TRUE|FALSE|"[^"\\]*")>>\s*$`)
+// The answers of the watches: the value of the first read, and whether a
+// statement wrote a count. Neither has a text in it, so each is one line.
+var (
+	valueAnswer  = regexp.MustCompile(`(?m)^<<"` + name + `Value", (\d+), (-?\d+|TRUE|FALSE)>>\s*$`)
+	changeAnswer = regexp.MustCompile(`(?m)^<<"` + name + `Change", (\d+), (\d+), (TRUE|FALSE)>>\s*$`)
+)
 
-var changeAnswer = regexp.MustCompile(`(?m)^<<"` + name + `Change", (\d+), (\d+), TRUE>>\s*$`)
-
-func readFacts(out []byte) facts {
-	found, changed := map[int]string{}, map[[2]int]bool{}
-	for _, m := range changeAnswer.FindAllSubmatch(out, -1) {
-		w, err := strconv.Atoi(string(m[1]))
-		c, err2 := strconv.Atoi(string(m[2]))
-		if err == nil && err2 == nil {
-			changed[[2]int{w, c}] = true
-		}
+// facts reads the answers, and notes where one is missing that the registers
+// say was given.
+func (m *Marks) facts(out []byte, open map[int]bool) facts {
+	known := facts{first: map[int]string{}, changed: map[[2]int]bool{}}
+	number := func(b []byte) int { n, _ := strconv.Atoi(string(b)); return n }
+	for _, a := range valueAnswer.FindAllSubmatch(out, -1) {
+		known.first[number(a[1])] = strings.ToLower(string(a[2]))
 	}
-	for _, m := range valueAnswer.FindAllSubmatch(out, -1) {
-		n, err := strconv.Atoi(string(m[1]))
-		if err != nil {
-			continue
-		}
-		switch value := string(m[2]); value {
-		case "TRUE", "FALSE":
-			found[n] = strings.ToLower(value)
-		default:
-			found[n] = value
-		}
+	for _, a := range changeAnswer.FindAllSubmatch(out, -1) {
+		known.changed[[2]int{number(a[1]), number(a[2])}] = string(a[3]) == "TRUE"
 	}
-	return facts{found, changed}
+	m.asked(func(w watch) {
+		_, given := known.first[w.mark]
+		known.missing = known.missing || !given && !open[w.mark]
+	}, func(w watch, c int) {
+		_, given := known.changed[[2]int{w.mark, c}]
+		known.missing = known.missing || !given && !open[w.mark] && !open[c]
+	})
+	return known
 }
 
-// asks gives what the module prints for the watches when the search ends.
-func (m *Marks) asks() string {
-	var b strings.Builder
+// asked calls value for each watch whose value the module prints, and change
+// for each count and each statement that adds to its field.
+func (m *Marks) asked(value func(watch), change func(w watch, c int)) {
 	for _, r := range m.rules {
 		for _, w := range r.watches {
-			if !w.pointer() {
-				fmt.Fprintf(&b, " /\\ (TLCGet(%[1]d) => PrintT(<<\"%[2]sValue\", %[1]d, TLCGet(%[3]d)>>))", w.mark, name, w.mark-first+values)
+			if !w.Pointer && !w.Hidden {
+				value(w)
 			}
 			if w.count == nil {
 				continue
 			}
 			for i, k := range m.all {
-				if k.field == nil || k.field != w.fields[len(w.fields)-1] {
-					continue
+				if k.field != nil && k.field == w.fields[len(w.fields)-1] {
+					change(w, first+2*i)
 				}
-				c := first + 2*i
-				same := fmt.Sprintf("(TLCGet(%d) \\cap TLCGet(%d) # {})", w.mark-first+spots, c-first+values)
-				fmt.Fprintf(&b, " /\\ (TLCGet(%[1]d) /\\ TLCGet(%[2]d) => PrintT(<<\"%[3]sChange\", %[1]d, %[2]d, %[4]s /\\ TLCGet(%[5]d)>>))", w.mark, c, name, same, w.mark-first+starts)
 			}
 		}
 	}
-	return b.String()
 }
 
-// pointer reports a pointer, which the model names by an identity of its own.
-func (w watch) pointer() bool { return w.Kind == Nil }
+// asks gives what the module prints for the watches when the search ends.
+func (m *Marks) asks() string {
+	var b strings.Builder
+	m.asked(func(w watch) {
+		fmt.Fprintf(&b, " /\\ (TLCGet(%[1]d) => PrintT(<<\"%[2]sValue\", %[1]d, TLCGet(%[3]d)>>))", w.mark, name, w.mark-first+values)
+	}, func(w watch, c int) {
+		same := fmt.Sprintf("(TLCGet(%d) \\cap TLCGet(%d) # {})", w.mark-first+spots, c-first+values)
+		fmt.Fprintf(&b, " /\\ (TLCGet(%[1]d) /\\ TLCGet(%[2]d) => PrintT(<<\"%[3]sChange\", %[1]d, %[2]d, %[4]s /\\ TLCGet(%[5]d)>>))", w.mark, c, name, same, w.mark-first+starts)
+	})
+	return b.String()
+}
 
 // lines puts the causes in the order of the rules, and the rules of one cause
 // on one line.
@@ -284,7 +392,15 @@ func lines(causes []cause) []string {
 	}
 	var out []string
 	for _, k := range order {
-		out = append(out, by[k].text+":  "+strings.Join(by[k].rules, ", "))
+		c := by[k]
+		text, names := c.texts, make([]string, len(c.rules))
+		for i, r := range c.rules {
+			names[i] = r.among
+		}
+		if len(c.rules) == 1 {
+			text, names[0] = c.text, c.rules[0].alone
+		}
+		out = append(out, text+":  "+strings.Join(names, ", "))
 	}
 	return out
 }

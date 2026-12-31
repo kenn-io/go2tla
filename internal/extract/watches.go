@@ -23,6 +23,10 @@ type watcher struct {
 	loops []rangeInfo
 	// known holds the watch of each value, by its text in the model.
 	known map[string]int
+	// log lists the watches as the rule reads them, with -1 for a value that
+	// has none, and reads those of each expression.
+	log   []int
+	reads map[ast.Expr][]int
 	// given holds what each variable of the rule stands for.
 	given map[types.Object]ast.Expr
 	// bounds holds the upper bounds of the numbers the rule can fail at, by the
@@ -31,24 +35,30 @@ type watcher struct {
 }
 
 func newWatcher(t *translator, m *ruleMarks, body *ast.BlockStmt) *watcher {
-	w := &watcher{t: t, rule: m.rule, known: map[string]int{}, given: map[types.Object]ast.Expr{}, bounds: map[string][]oneway.Bound{}}
+	w := &watcher{t: t, rule: m.rule, known: map[string]int{}, reads: map[ast.Expr][]int{}, given: map[types.Object]ast.Expr{}, bounds: map[string][]oneway.Bound{}}
 	w.findBounds(body, m.failing)
 	return w
 }
 
 // read gives value, which is what the rule reads for e, so that it is also
-// recorded. An expression that is no read of the state it gives as it is.
-func (w *watcher) read(e ast.Expr, value string) string {
+// recorded. An expression that is no read of the state it gives as it is. from
+// is where the log was before e: a pointer or a key on the way to a value tells
+// nothing of the value.
+func (w *watcher) read(e ast.Expr, value string, from int) string {
 	info := w.t.info
-	path := e
+	path, alias := e, false
 	switch x := e.(type) {
+	case *ast.Ident:
+		// A variable of the rule stands for what it was given.
+		w.log = append(w.log, w.reads[w.given[info.Uses[x]]]...)
+		return value
 	case *ast.SelectorExpr, *ast.IndexExpr:
 	case *ast.CallExpr:
 		sel, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr)
 		if !ok || sel.Sel.Name != "Load" || len(x.Args) != 0 {
 			return value
 		}
-		path = sel.X
+		path, alias = sel.X, isPointer(info.TypeOf(sel.X))
 	default:
 		return value
 	}
@@ -60,9 +70,13 @@ func (w *watcher) read(e ast.Expr, value string) string {
 		return value // read for its entry, which is recorded
 	}
 	fields, way := w.fields(path)
-	// A number the check does not know cannot be compared with another.
-	if len(fields) == 0 || !simple(typ) || isDuration(typ) || w.t.model.handle(typ) || w.t.model.unknowns() {
+	// A number or a text the check does not know cannot be compared with
+	// another. There is none among booleans and pointers.
+	basic, _ := typ.Underlying().(*types.Basic)
+	unknown := w.t.model.unknowns() && basic != nil && basic.Info()&types.IsBoolean == 0
+	if len(fields) == 0 || !simple(typ) || isDuration(typ) || w.t.model.handle(typ) || unknown {
 		w.rule.Unwatched()
+		w.log = append(w.log[:from], -1)
 		return value
 	}
 	key := value
@@ -72,12 +86,12 @@ func (w *watcher) read(e ast.Expr, value string) string {
 	n, ok := w.known[key]
 	if !ok {
 		c := oneway.Condition{Pos: w.t.model.position(e.Pos()), Text: types.ExprString(e)}
-		if isPointer(typ) {
-			c.Kind = oneway.Nil
-		}
-		n = w.rule.Watch(c, fields, way, w.count(e))
+		n = w.rule.Watch(c, fields, way, oneway.Value{
+			Pointer: isPointer(typ), Hidden: isString(typ), Alias: alias || strings.Contains(way, "["),
+		}, w.count(e))
 		w.known[key] = n
 	}
+	w.log = append(w.log[:from], n)
 	name := w.t.fresh("read")
 	return "(LET " + name + " == " + value + " IN IF " + w.rule.Read(n, name) + " THEN " + name + " ELSE " + name + ")"
 }
@@ -318,9 +332,17 @@ func (l *lowerer) markWrites(body *ast.BlockStmt) {
 			if sel, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr); ok && info.Selections[sel] != nil {
 				set(sel.X)
 			}
+			obj, _ := callTarget(info, x.Fun)
+			fn, _ := obj.(*types.Func)
+			own := fn != nil && l.home.decls[fn.Origin()] != nil
 			for _, arg := range x.Args {
-				if _, basic := info.TypeOf(arg).Underlying().(*types.Basic); !basic {
+				t := info.TypeOf(arg)
+				if _, basic := t.Underlying().(*types.Basic); !basic {
 					set(arg)
+				}
+				// Code of another package may set any field of what it is given.
+				if p, ok := t.Underlying().(*types.Pointer); ok && !own {
+					whole(p.Elem())
 				}
 			}
 		}

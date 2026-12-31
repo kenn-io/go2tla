@@ -113,16 +113,17 @@ func (s Span) holds(at token.Position) bool {
 }
 
 const (
-	// first keeps clear of registers a contract may use for itself.
-	first = 730_001
+	// The registers are numbers of their own for a contract that uses some, and
+	// each kind has room for more than a model can have. first starts those of
+	// the marks.
+	first = 400_000_001
 	// values starts the registers that keep the first value of each watch, and
-	// the spots each statement changed. spots starts those that keep the spot
-	// of a watched count.
-	values = 700_001
-	spots  = 670_001
-	// starts starts those that keep whether it was first read in the first
-	// state.
-	starts = 640_001
+	// the spots each statement wrote. spots starts those that keep the spots of
+	// a watched count, and starts those that keep whether it was first read in
+	// the first state.
+	values = 500_000_001
+	spots  = 600_000_001
+	starts = 700_000_001
 	name   = "GoOneWay"
 )
 
@@ -187,7 +188,11 @@ func (m *Marks) Read(out []byte) Report {
 	if !ok {
 		return Report{Unread: true}
 	}
-	return m.report(unset, readFacts(out))
+	known := m.facts(out, unset)
+	if known.missing {
+		return Report{Unread: true}
+	}
+	return m.report(unset, known)
 }
 
 // unset reads the registers nothing wrote, and reports whether the answer is
@@ -316,9 +321,10 @@ func (m *Marks) report(unset map[int]bool, known facts) Report {
 	var causes []cause
 	for _, rule := range m.rules {
 		c, ok := rule.still(unset, known)
-		if ok {
-			c.rules = []string{rule.name}
-		} else if c, ok = rule.untested(unset); !ok {
+		if !ok {
+			c, ok = rule.untested(unset, known)
+		}
+		if !ok {
 			continue
 		}
 		causes = append(causes, c)
@@ -396,8 +402,12 @@ func (m *Marks) report(unset map[int]bool, known facts) Report {
 		repeated[f.Condition] = asked[f.Text]
 		asked[f.Text] = true
 	}
+	// One that is never true comes first: it often stands in front of a return
+	// for a case that nobody tried, where one that is never false is the way the
+	// code goes on.
 	slices.SortStableFunc(listed, func(a, b finding) int {
-		return cmp.Or(int(b.effect())-int(a.effect()), cmp.Compare(btoi(repeated[a.Condition]), btoi(repeated[b.Condition])), cmp.Compare(btoi(b.evaluated), btoi(a.evaluated)))
+		return cmp.Or(int(b.effect())-int(a.effect()), cmp.Compare(btoi(repeated[a.Condition]), btoi(repeated[b.Condition])),
+			cmp.Compare(btoi(b.evaluated), btoi(a.evaluated)), cmp.Compare(btoi(a.yes), btoi(b.yes)))
 	})
 	shown := map[Condition]bool{}
 	for _, f := range listed {
@@ -405,7 +415,11 @@ func (m *Marks) report(unset map[int]bool, known facts) Report {
 		shown[f.Condition] = true
 	}
 	for _, f := range m.findings(unset) {
-		if f.Kind != Callee && !shown[f.Condition] {
+		switch {
+		case f.Kind == Callee || shown[f.Condition]:
+		case !f.evaluated && explained(unpicked, f):
+			r.Apart = append(r.Apart, f.String())
+		default:
 			r.Rest = append(r.Rest, f.String())
 		}
 	}
@@ -430,7 +444,8 @@ type Report struct {
 	Conditions []string
 	// Rest has a line, in source order, for each condition that is not in
 	// Conditions: the ones that are counted, and the ones another line explains.
-	Rest []string
+	// Apart has those in functions no caller came to.
+	Rest, Apart []string
 	// Errors, Nils and Cases count the conditions left out by their kind, and
 	// Behind those never evaluated because of one of them. Uncalled counts the
 	// conditions in functions no state chose for a call.
@@ -476,7 +491,8 @@ func (r Report) Text(more string) string {
 		section("these conditions only ever went one way", conditions, r.Conditions, left),
 	}
 	if more == "" {
-		sections = append(sections, section("these went one way too, and the short list leaves them out", r.Rest, r.Rest, ""))
+		sections = append(sections, section("these went one way too, and the short list leaves them out", r.Rest, r.Rest, ""),
+			section("these are in functions no caller came to", r.Apart, r.Apart, ""))
 	}
 	return strings.Join(slices.DeleteFunc(sections, func(s string) bool { return s == "" }), "\n")
 }

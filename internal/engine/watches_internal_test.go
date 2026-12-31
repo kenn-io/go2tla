@@ -50,14 +50,15 @@ type world struct {
 	level *atomic.Int64
 	list  []int
 	some  any
+	name  string
 }
 
-func empty() *world { return &world{} }
+func empty() *world { return &world{name: "<<\"GoOneWay\", {}>>"} }
 
 func full() *world {
 	return &world{
 		a: &node{n: 1, next: &node{n: 2, ok: true}, level: &atomic.Int64{}}, b: &node{ok: true},
-		m: 2, byN: map[int]int{0: 1, 1: 0}, level: &atomic.Int64{}, list: []int{1, 2}, some: 1,
+		m: 2, byN: map[int]int{0: 1, 1: 0}, name: "GoReached", level: &atomic.Int64{}, list: []int{1, 2}, some: 1,
 	}
 }
 
@@ -117,6 +118,9 @@ func (r *ruleWriter) about(from string, depth int) string {
 	if from != "" && r.IntN(5) == 0 {
 		return from + ".ok"
 	}
+	if r.IntN(12) == 0 {
+		return "(w.name " + r.pick("==", "!=", "<") + " \"GoReached\")"
+	}
 	return "(" + a + " " + r.pick("<", "<=", "==", "!=", ">", ">=") + " " + r.pick("0", "1", "2", "w.n", "w.m") + ")"
 }
 
@@ -151,36 +155,44 @@ func (r *ruleWriter) guarded(from string, depth int) string {
 }
 
 func (r *ruleWriter) rule(name string) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "\nfunc %s(w *world) bool {\n", name)
+	var out strings.Builder
+	fmt.Fprintf(&out, "\nfunc %s(w *world) bool {\n", name)
 	from := ""
 	for range r.IntN(4) {
-		switch r.IntN(6) {
+		switch r.IntN(8) {
+		case 6, 7:
+			// Loops in loops, whose conditions the checker may read in
+			// another order than Go. The log must not change which.
+			r.vars += 2
+			a, b := fmt.Sprintf("o%d", r.vars-1), fmt.Sprintf("o%d", r.vars)
+			all := []string{a + " != " + b, a + ".ok", b + ".ok", a + ".n > 0", b + ".n < 2", b + ".next.n > 0", a + ".next != nil", a + ".n == " + b + ".n", "w.n > 0"}
+			r.Shuffle(len(all), func(i, j int) { all[i], all[j] = all[j], all[i] })
+			fmt.Fprintf(&out, "\tfor _, %s := range go2tla.All[*node]() {\n\t\tfor _, %s := range go2tla.All[*node]() {\n\t\t\tif %s {\n\t\t\t\treturn false\n\t\t\t}\n\t\t}\n\t}\n", a, b, strings.Join(all[:2+r.IntN(3)], " && "))
 		case 0, 1:
 			r.vars++
 			v := fmt.Sprintf("v%d", r.vars)
-			fmt.Fprintf(&b, "\t%s := %s\n\tif %[1]s == nil {\n\t\treturn true\n\t}\n", v, r.pick("w.a", "w.b"))
+			fmt.Fprintf(&out, "\t%s := %s\n\tif %[1]s == nil {\n\t\treturn true\n\t}\n", v, r.pick("w.a", "w.b"))
 			from = v
 		case 2:
 			if from != "" {
 				r.vars++
-				fmt.Fprintf(&b, "\tn%d := %s.n\n\tif n%[1]d < 0 {\n\t\treturn false\n\t}\n", r.vars, from)
+				fmt.Fprintf(&out, "\tn%d := %s.n\n\tif n%[1]d < 0 {\n\t\treturn false\n\t}\n", r.vars, from)
 			}
 		case 3:
-			fmt.Fprintf(&b, "\tif %s {\n\t\treturn true\n\t}\n", r.about(from, 1))
+			fmt.Fprintf(&out, "\tif %s {\n\t\treturn true\n\t}\n", r.about(from, 1))
 		case 4:
 			r.vars++
 			v := fmt.Sprintf("o%d", r.vars)
-			fmt.Fprintf(&b, "\tfor _, %s := range go2tla.All[*node]() {\n\t\tif %s {\n\t\t\treturn false\n\t\t}\n\t}\n", v, r.guarded(v, 1))
+			fmt.Fprintf(&out, "\tfor _, %s := range go2tla.All[*node]() {\n\t\tif %s {\n\t\t\treturn false\n\t\t}\n\t}\n", v, r.guarded(v, 1))
 		case 5:
 			if r.IntN(6) == 0 {
 				// A rule reads neither of these, with a log or without.
-				fmt.Fprintf(&b, "\tif %s {\n\t\treturn true\n\t}\n", r.pick("w.list[0] == 1", "w.some.(int) == 1"))
+				fmt.Fprintf(&out, "\tif %s {\n\t\treturn true\n\t}\n", r.pick("w.list[0] == 1", "w.some.(int) == 1"))
 			}
 		}
 	}
-	fmt.Fprintf(&b, "\treturn %s\n}\n", r.about(from, 2))
-	return b.String()
+	fmt.Fprintf(&out, "\treturn %s\n}\n", r.about(from, 2))
+	return out.String()
 }
 
 var (

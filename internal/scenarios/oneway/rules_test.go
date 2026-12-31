@@ -143,9 +143,9 @@ func peakToo(p *pool) bool { return p.running <= p.limit && p.peak <= p.limit }
 // running. Nobody closes it.
 func TestARuleThatIsNeverPutToTheTest(t *testing.T) {
 	// What the rules read, with the places that change the count.
-	idle := "p.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  R"
-	early := "p.running == 0  is never false:  R (X) never came to  p.running <= p.limit"
-	closed := "p.closed  is false wherever a rule reads it, and no caller sets it:  R"
+	idle := "p.running  is 0 wherever the rule reads it, though the code writes it at  X, X:  R"
+	early := idle + " (X) never came to  p.running <= p.limit"
+	closed := "p.closed  is false wherever the rule reads it, and no caller sets it:  R"
 	for name, tc := range map[string]struct {
 		rule        func(*pool) bool
 		step, apart string
@@ -157,18 +157,18 @@ func TestARuleThatIsNeverPutToTheTest(t *testing.T) {
 		"a guard against nil":         {notNil, idle, ""},
 		"after a check of the limit":  {afterACheck, idle, ""},
 		"a rule for each case":        {byCase, idle, ""},
-		"a second count that changes": {peakToo, idle, ""},
+		"a second count that changes": {peakToo, idle + " in part (p.running <= p.limit)", ""},
 
 		"a condition that never holds": {ifClosed, closed, closed},
 		"an if that is never entered":  {afterClose, closed, closed},
 		"a state that never begins":    {closedAndBusy, closed, closed},
 
 		"a flag no caller sets": {
-			neverPaused, "p.paused  is false wherever a rule reads it, and no caller sets it:  R", "p.paused  is false wherever a rule reads it, and no caller sets it:  R",
+			neverPaused, "p.paused  is false wherever the rule reads it, and no caller sets it:  R", "p.paused  is false wherever the rule reads it, and no caller sets it:  R",
 		},
 		"a flag and a limit no caller sets": {
-			openPool, "p.closed  is false, p.limit  is 2 wherever a rule reads them, and no caller sets them:  R",
-			"p.closed  is false, p.limit  is 2 wherever a rule reads them, and no caller sets them:  R",
+			openPool, "p.closed  is false, p.limit  is 2 wherever the rule reads them, and no caller sets them:  R",
+			"p.closed  is false, p.limit  is 2 wherever the rule reads them, and no caller sets them:  R",
 		},
 		// The code would set it if something went wrong, and nothing did.
 		"a flag that marks a fault": {neverBroken, "", ""},
@@ -189,7 +189,7 @@ func TestARuleThatIsNeverPutToTheTest(t *testing.T) {
 		// The pool is open, so the early return is not what kept the rule from
 		// a desk. There is none, and nobody closes the pool.
 		"an early return before an empty loop": {
-			everyDesk, "p.closed  is false wherever a rule reads it, and no caller sets it:  R", "p.closed  is false wherever a rule reads it, and no caller sets it:  R",
+			everyDesk, "p.closed  is false wherever the rule reads it, and no caller sets it:  R", "p.closed  is false wherever the rule reads it, and no caller sets it:  R",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -223,8 +223,8 @@ func TestRulesOfOneCauseShareALine(t *testing.T) {
 		"Open":  ifClosed,
 		"Shut":  closedAndBusy,
 	}
-	want := untested + `  q.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  Limit, Most
-  p.closed  is false wherever a rule reads it, and no caller sets it:  Open, Shut
+	want := untested + `  q.running  is 0 wherever these rules read it, though the code writes it at  X, X:  Limit, Most
+  nothing these rules read ever changed, and no caller sets it:  Open (p.closed  is false), Shut (p.closed  is false)
 `
 	if got := text(t, check); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
@@ -324,9 +324,9 @@ func TestARuleOverObjects(t *testing.T) {
 		add        func(*desk)
 	}{
 		{"no clerk", "go2tla.All[*clerk]()  is always empty:  Apart (X) never came to  b.holding", nil},
-		{"one clerk", "a != b  is never true:  Apart (X) never came to  b.holding", func(d *desk) { (&clerk{d: d}).take() }},
-		// One holds while the other is there. That the other never does may be
-		// what the code is for.
+		// The checker reads a.holding before it looks for b, so what it read is
+		// not what Go would read, and the log says nothing of it.
+		{"one clerk", "", func(d *desk) { (&clerk{d: d}).take() }},
 		{"two clerks", "", func(d *desk) { d.free = (&clerk{d: d}).holding }},
 	} {
 		if step.add != nil {

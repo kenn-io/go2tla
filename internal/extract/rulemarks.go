@@ -30,13 +30,19 @@ type ruleMarks struct {
 func (m *ruleMarks) of(n int, text string) string { return m.rule.Of(n, text) }
 
 // object marks that a loop has an object, in front of what it asks of each.
-func (t *translator) object(s *ast.RangeStmt, pred string) string {
-	if t.marks != nil {
-		if n, ok := t.marks.loops[s]; ok {
-			return "(" + t.marks.of(n, "TRUE") + " /\\ " + pred + ")"
+func (t *translator) object(s *ast.RangeStmt, pred string) string { return t.objects()(s, pred) }
+
+// objects gives object for the marks there are now.
+func (t *translator) objects() func(s *ast.RangeStmt, pred string) string {
+	m := t.marks
+	return func(s *ast.RangeStmt, pred string) string {
+		if m != nil {
+			if n, ok := m.loops[s]; ok {
+				return "(" + m.of(n, "TRUE") + " /\\ " + pred + ")"
+			}
 		}
+		return pred
 	}
-	return pred
 }
 
 // leadsTo is what a rule does next: it returns true, returns false, or reads

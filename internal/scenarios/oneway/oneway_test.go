@@ -204,3 +204,21 @@ go2tla: the rules hold, but these went one way too, and the short list leaves th
 		t.Errorf("failed: %v, got\n%swant\n%s", failed, got, want)
 	}
 }
+
+// So must one that leaves out what a rule read.
+func TestAMissingValueIsSaid(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for the checker is a shell script")
+	}
+	real := scenariotest.Checker(t)
+	fake := t.TempDir() + "/everystate"
+	script := "#!/bin/sh\nout=$('" + real + "' \"$@\")\ncode=$?\nprintf '%s\\n' \"$out\" | grep -v GoOneWayValue\nexit $code\n"
+	if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EVERYSTATE_BIN", fake)
+	got, failed := verify(t, reserving(one))
+	if failed || !strings.Contains(got, "missing or cannot be read") {
+		t.Errorf("failed: %v, got %s", failed, got)
+	}
+}

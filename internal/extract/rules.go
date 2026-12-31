@@ -315,10 +315,20 @@ func (t *translator) rangeExists(outer rangeInfo, s *ast.RangeStmt) string {
 		return "FALSE"
 	}
 	defer t.enter(inner)()
+	object := t.objects()
 	if outer.typeKey != inner.typeKey {
 		return outer.exists(t.object(s, inner.exists(t.object(loop, t.block(loop.Body.List, "FALSE", true)))))
 	}
 	var before, inside []string
+	// The log must not change how a rule is evaluated. Where an operand is
+	// moved, the operands are read in other states than in Go, so nothing is
+	// recorded of them.
+	if t.marks != nil && t.moves(condition, outer.obj, inner.obj) {
+		m := t.marks
+		m.rule.Moved(m.partsOf(condition))
+		t.marks = nil
+		defer func() { t.marks = m }()
+	}
 	// Descend only through parentheses and conjunctions, in Go's order.
 	ast.Inspect(condition, func(n ast.Node) bool {
 		switch x := n.(type) {
@@ -331,7 +341,7 @@ func (t *translator) rangeExists(outer rangeInfo, s *ast.RangeStmt) string {
 		}
 		part := n.(ast.Expr)
 		expr := t.expr(part)
-		if !t.model.info.references(part, inner.obj) && (len(inside) == 0 || t.marks == nil && safeToHoist(t.info, part, outer.obj)) {
+		if !t.model.info.references(part, inner.obj) && (len(inside) == 0 || safeToHoist(t.info, part, outer.obj)) {
 			before = append(before, expr)
 		} else {
 			inside = append(inside, expr)
@@ -346,7 +356,23 @@ func (t *translator) rangeExists(outer rangeInfo, s *ast.RangeStmt) string {
 		pred = strings.Join(before, " /\\ ") + " /\\ " + pred
 	}
 	// The inner range has an object wherever the outer one does.
-	return outer.exists(t.object(s, t.object(loop, pred)))
+	return outer.exists(object(s, object(loop, pred)))
+}
+
+// moves reports that rangeExists reads an operand of the condition before one
+// that Go reads first.
+func (t *translator) moves(condition ast.Expr, outer, inner types.Object) bool {
+	stays := false
+	for _, x := range operandsOf(condition, token.LAND) {
+		x = ast.Unparen(x)
+		switch {
+		case t.model.info.references(x, inner):
+			stays = true
+		case stays && safeToHoist(t.info, x, outer):
+			return true
+		}
+	}
+	return false
 }
 
 // safeToHoist reports whether expr can be evaluated ahead of earlier conjuncts
@@ -517,12 +543,16 @@ func (t *translator) helper(call *ast.CallExpr, name string) bool {
 
 // expr writes an expression of a rule, and marks one that is a condition.
 func (t *translator) expr(e ast.Expr) string {
-	text := t.plain(e)
-	if t.marks != nil {
-		text = t.marks.watcher.read(e, text)
-		if n, ok := t.marks.parts[e]; ok {
-			return t.marks.of(n, text)
-		}
+	if t.marks == nil {
+		return t.plain(e)
+	}
+	w := t.marks.watcher
+	from := len(w.log)
+	text := w.read(e, t.plain(e), from)
+	w.reads[e] = slices.Clone(w.log[from:])
+	if n, ok := t.marks.parts[e]; ok {
+		t.marks.rule.Reads(n, w.log[from:])
+		return t.marks.of(n, text)
 	}
 	return text
 }

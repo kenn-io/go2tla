@@ -27,6 +27,10 @@ const (
 	registers = 1_000_000
 )
 
+// ours is the start of an answer. Other lines may have the marker in them, as a
+// text of the program that something else prints.
+var ours = regexp.MustCompile(`^<<\s*"` + marker + `"`)
+
 var answer = regexp.MustCompile(`^<<"` + marker + `", (\d+), (TRUE|FALSE)>>$`)
 
 // Definitions gives the definitions to add to the module, beside the rules.
@@ -73,7 +77,7 @@ func (s States) Missed(printed []byte) ([]string, error) {
 	answers := make([]string, len(s))
 	for line := range strings.Lines(string(printed)) {
 		line = strings.TrimSpace(line)
-		if !strings.Contains(line, marker) {
+		if !ours.MatchString(line) {
 			continue
 		}
 		n := 0

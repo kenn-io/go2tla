@@ -60,7 +60,7 @@ func TestOneOfTwoAnswersIsMissing(t *testing.T) {
 	} {
 		t.Run(marker, func(t *testing.T) {
 			fake := t.TempDir() + "/everystate"
-			script := "#!/bin/sh\nout=$('" + real + "' \"$@\")\ncode=$?\nprintf '%s\\n' \"$out\" | grep -v '^<<\"" + marker + "\"'\nexit $code\n"
+			script := "#!/bin/sh\nout=$('" + real + "' \"$@\")\ncode=$?\nprintf '%s\\n' \"$out\" | grep -v '^<< *\"" + marker + "\"'\nexit $code\n"
 			if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
 				t.Fatal(err)
 			}

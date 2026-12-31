@@ -73,7 +73,7 @@ func TestErrorsAndConstantCasesAreCounted(t *testing.T) {
 	if r.Errors != 2 || r.Cases != 1 {
 		t.Errorf("got %+v", r)
 	}
-	if want := []string{"shelf.go:4:5  err != nil  is never false", "shelf.go:5:5  err == nil  is never true"}; !slices.Equal(r.Conditions, want) {
+	if want := []string{"shelf.go:5:5  err == nil  is never true", "shelf.go:4:5  err != nil  is never false"}; !slices.Equal(r.Conditions, want) {
 		t.Errorf("an error that always comes has to be listed, got %q", r.Conditions)
 	}
 	if text := r.Text("ask for all"); !strings.HasSuffix(text, "\n  not listed (ask for all): 2 comparisons of an error with nil that never saw an error, 1 constant case of a switch") {

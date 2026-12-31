@@ -2,8 +2,10 @@ package oneway
 
 import (
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"go.kenn.io/go2tla"
 )
@@ -47,11 +49,6 @@ func TestWhatARuleGuardsIsNotReadWithoutTheGuard(t *testing.T) {
 			gauged(fitted, (*gauge).read, rule).Verify(t)
 		})
 	}
-	// A pointer on the way to a value is not named beside it.
-	want := untested + "  g.level.Load()  is 0 wherever a rule reads it, and no caller sets it:  R\n"
-	if got := text(t, gauged(fitted, (*gauge).read, levelOK)); got != want {
-		t.Errorf("got\n%swant\n%s", got, want)
-	}
 	// Control: the rule breaks once there is something to read.
 	gauged(bare, (*gauge).fill, childOK).ExpectViolation(t, "R")
 }
@@ -72,17 +69,16 @@ func TestACountIsThatOfItsObject(t *testing.T) {
 			"West":  func(h *halls) bool { return h.west.n <= h.west.max },
 		},
 	}
-	want := untested + `  h.right.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  Right
-  h.west.n  is 0 wherever a rule reads it, though the code changes it at  X, X:  West
+	want := untested + `  h.right.running  is 0 wherever the rule reads it, though the code writes it at  X, X:  Right
+  h.west.n  is 0 wherever the rule reads it, though the code writes it at  X, X:  West
 `
 	if got := text(t, check); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
 }
 
-// Two values that nobody sets have a line each, though their fields have one
-// name.
-func TestTwoCausesDoNotShareALine(t *testing.T) {
+// Rules on values nobody sets share a line, each with what it reads.
+func TestRulesOnValuesNobodySets(t *testing.T) {
 	check := go2tla.Scenario[*halls]{
 		Setup: func() *halls {
 			h := newHalls()
@@ -95,9 +91,7 @@ func TestTwoCausesDoNotShareALine(t *testing.T) {
 			"Right": func(h *halls) bool { return h.right.paused },
 		},
 	}
-	want := untested + `  h.left.paused  is false wherever a rule reads it, and no caller sets it:  Left
-  h.right.paused  is true wherever a rule reads it, and no caller sets it:  Right
-`
+	want := untested + "  nothing these rules read ever changed, and no caller sets it:  Left (h.left.paused  is false), Right (h.right.paused  is true)\n"
 	if got := text(t, check); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
@@ -111,7 +105,7 @@ func TestACountALoopSkipsIsNotTheOneThatChanges(t *testing.T) {
 		Actors: map[string]func(*halls){"a": (*halls).busyRight},
 		Rules:  map[string]func(*halls) bool{"Left": leftInLoop, "Right": rightInLoop},
 	}
-	want := untested + "  p.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  Right\n"
+	want := untested + "  p.running  is 0 wherever the rule reads it, though the code writes it at  X, X:  Right\n"
 	if got := text(t, check); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
@@ -152,15 +146,15 @@ func TestTwoPoolsOfOneNameDoNotShareALine(t *testing.T) {
 			},
 		},
 	}
-	want := untested + `  p.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  Left
-  p.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  Right
+	want := untested + `  p.running  is 0 wherever the rule reads it, though the code writes it at  X, X:  Left
+  p.running  is 0 wherever the rule reads it, though the code writes it at  X, X:  Right
 `
 	if got := text(t, check); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
 }
 
-// A field is told by where it is declared, and an entry of a map by its key.
+// A field is told by where it is declared.
 func TestValuesOfOneNameDoNotShareALine(t *testing.T) {
 	counts := go2tla.Scenario[*halls]{
 		Setup: func() *halls {
@@ -191,35 +185,157 @@ func TestValuesOfOneNameDoNotShareALine(t *testing.T) {
 			},
 		},
 	}
-	each := "  x.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  "
+	each := "  x.running  is 0 wherever the rule reads it, though the code writes it at  X, X:  "
 	if got, want := text(t, counts), untested+each+"Meters\n"+each+"Pools\n"; got != want {
-		t.Errorf("got\n%swant\n%s", got, want)
-	}
-	entries := gauged(fitted, (*gauge).read, nil)
-	entries.Setup = func() *gauge { return &gauge{byN: map[int]int{}} }
-	entries.Rules = map[string]func(*gauge) bool{
-		"First":  func(g *gauge) bool { return g.byN[0] <= 1 },
-		"Second": func(g *gauge) bool { return g.byN[1] <= 1 },
-		"Third":  func(x *gauge) bool { return x.byN[1] <= 1 },
-	}
-	want := untested + `  g.byN[0]  is 0 wherever a rule reads it, and no caller sets it:  First
-  g.byN[1]  is 0 wherever a rule reads it, and no caller sets it:  Second, Third
-`
-	if got := text(t, entries); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
 }
 
-// A limit that starts at 0 and is raised allows a count above 0.
-func TestALimitThatIsRaisedIsNoConstant(t *testing.T) {
+// A limit that changes may come below the count, so the rule was tried.
+func TestALimitThatChangesTestsTheRule(t *testing.T) {
 	check := jobs((*pool).run, plain)
-	check.Setup = func() *pool { return &pool{} }
 	check.Actors["c"] = func(p *pool) {
 		p.mu.Lock()
-		p.limit = 2
+		p.limit = 1
 		p.mu.Unlock()
 	}
-	want := untested + "  p.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  R\n"
+	if got := text(t, check); got != "" {
+		t.Errorf("got %s", got)
+	}
+}
+
+type step struct {
+	mu              sync.Mutex
+	n, delta, by    int
+	name, stamp     string
+	active, swapped bool
+	m               map[string]int
+}
+
+func (s *step) both() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.n++
+	s.n--
+	s.delta++
+}
+
+func (s *step) more() {
+	s.both()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.delta++
+}
+
+func (s *step) adds() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.n += s.by
+}
+
+func (s *step) alias() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := s.m
+	m["active"]++
+	m["active"]--
+}
+
+func (s *step) stamps() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stamp = time.Now().Format(time.RFC3339)
+}
+
+func stepping(call func(*step), rules map[string]func(*step) bool) go2tla.Scenario[*step] {
+	return go2tla.Scenario[*step]{
+		Setup:  func() *step { return &step{name: "GoReached", m: map[string]int{"active": 0}} },
+		Actors: map[string]func(*step){"a": call},
+		Rules:  rules,
+	}
+}
+
+type stepRules = map[string]func(*step) bool
+
+// A rule with two conditions is named as a whole only if neither was tried.
+func TestAPartOfARuleIsNamedAsAPart(t *testing.T) {
+	both := func(s *step) bool { return s.n < 2 && s.delta < 2 }
+	const n = "  s.n  is 0 wherever the rule reads it, though the code writes it at  X, X:  "
+	if got, want := text(t, stepping((*step).both, stepRules{"R": both})), untested+n+"R in part (s.n < 2)\n"; got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+	// It was put to the test: with one step more it breaks.
+	stepping((*step).more, stepRules{"R": both}).ExpectViolation(t, "R")
+
+	early := func(s *step) bool {
+		if s.delta > 1 {
+			return false
+		}
+		if !s.active {
+			return true
+		}
+		return s.n < 2
+	}
+	if got, want := text(t, stepping((*step).both, stepRules{"R": early})), untested+"  !s.active  is never false:  R in part (X) never came to  s.n < 2\n"; got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+	stepping((*step).more, stepRules{"R": early}).ExpectViolation(t, "R")
+}
+
+// An entry of a map can be written through a copy of the map, which names no
+// field, so the log does not say that nobody sets it.
+func TestAnAliasIsNotNobody(t *testing.T) {
+	idle := func(s *step) bool { return s.m["active"] == 0 }
+	if got := text(t, stepping((*step).alias, stepRules{"R": idle})); got != "" {
+		t.Errorf("got %s", got)
+	}
+}
+
+// Adding nothing writes the count and does not change it.
+func TestAddingNothingWrites(t *testing.T) {
+	want := untested + "  s.n  is 0 wherever the rule reads it, though the code writes it at  X:  R\n"
+	if got := text(t, stepping((*step).adds, stepRules{"R": func(s *step) bool { return s.n <= 1 }})); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
+// What one rule reads is no statement about another one.
+func TestARuleSpeaksForItself(t *testing.T) {
+	check := stepping(func(s *step) {
+		s.mu.Lock()
+		s.active = true
+		s.n++
+		s.mu.Unlock()
+	}, stepRules{
+		"Guarded": func(s *step) bool { return s.active || s.n <= 1 },
+		"Other":   func(s *step) bool { return s.n >= 0 },
+	})
+	check.Reached = stepRules{"Counted": func(s *step) bool { return s.n == 1 }}
+	want := untested + "  s.n  is 0 wherever the rule reads it, though the code writes it at  X:  Guarded\n"
+	if got := text(t, check); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
+// A text of the program may look like an answer of the checker.
+func TestATextIsNoAnswer(t *testing.T) {
+	named := func(s *step) bool { return s.name != "" }
+	want := untested + "  s.name  is the same wherever the rule reads it, and no caller sets it:  R\n"
+	check := stepping((*step).both, stepRules{"R": named})
+	if got := text(t, check); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+	check.Reached = stepRules{"Moved": func(s *step) bool { return s.delta == 1 }}
+	if got := text(t, check); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
+// The check does not know the text of a moment. A rule on a flag is judged
+// all the same.
+func TestAnUnknownTextLeavesFlagsWatched(t *testing.T) {
+	check := stepping((*step).stamps, stepRules{"R": func(s *step) bool { return !s.swapped }})
+	want := untested + "  s.swapped  is false wherever the rule reads it, and no caller sets it:  R\n"
 	if got := text(t, check); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
@@ -238,7 +354,7 @@ func noneByVariable(p *pool) bool {
 
 // How a count, its limit and its change are written makes no difference.
 func TestACountHoweverItIsWritten(t *testing.T) {
-	const idle = "p.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  R"
+	const idle = "p.running  is 0 wherever the rule reads it, though the code writes it at  X, X:  R"
 	for name, tc := range map[string]struct {
 		limit int
 		run   func(*pool)

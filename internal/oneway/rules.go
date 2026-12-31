@@ -1,6 +1,9 @@
 package oneway
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // Rule holds the marks of one rule, to tell whether the search ever put it to
 // the test.
@@ -27,6 +30,12 @@ type part struct {
 	Condition
 	register int // of its first way
 	fails    bool
+	// reads holds the watches of the values it reads, and -1 for one that has
+	// none.
+	reads []int
+	// moved is set for one that the checker reads in another place than Go. Its
+	// mark says nothing of what Go would do, so it has none.
+	moved bool
 }
 
 // guard is a part that keeps the rule from the parts in next for as long as it
@@ -62,6 +71,22 @@ func (r *Rule) Part(c Condition) int {
 // Fails notes that one answer of a condition makes the rule return false.
 func (r *Rule) Fails(n int) { r.parts[n].fails = true }
 
+// Reads notes the watches of what a condition reads, -1 for a value without.
+func (r *Rule) Reads(n int, watches []int) {
+	for _, w := range watches {
+		if !slices.Contains(r.parts[n].reads, w) {
+			r.parts[n].reads = append(r.parts[n].reads, w)
+		}
+	}
+}
+
+// Moved notes conditions that the checker reads in another place than Go.
+func (r *Rule) Moved(parts []int) {
+	for _, n := range parts {
+		r.parts[n].moved = true
+	}
+}
+
 // Of is Marks.Of for a condition of the rule.
 func (r *Rule) Of(n int, cond string) string { return record(r.parts[n].register, cond) }
 
@@ -79,31 +104,28 @@ func (r *Rule) Loop(n, outer int, next []int) {
 	r.guards = append(r.guards, guard{part: n, way: true, next: next, loop: true, outer: outer})
 }
 
-// untested gives the cause of a rule that a guard kept from its test, or false.
-//
-// That is a rule in which no condition was read at which it can fail, where a
-// guard explains it. After an early return it is enough that the guard always
-// returned: a rule often begins with a small check of something else.
+// untested gives the cause of a rule, or of a part of it, that a guard kept
+// from its test, or false. An early return keeps the rule from what is behind
+// it whatever was tried before. For any other guard nothing else may have been
+// tried, since the rule may be about that.
 //
 // What a guard did is read from its own mark. That the parts behind it were
 // not read does not show it: a loop over no objects leaves them unread too.
-func (r *Rule) untested(unset map[int]bool) (cause, bool) {
+func (r *Rule) untested(open map[int]bool, known facts) (cause, bool) {
 	was := func(n int, way bool) bool {
 		if way {
-			return !unset[r.parts[n].register]
+			return !open[r.parts[n].register]
 		}
-		return !unset[r.parts[n].register+1]
+		return !open[r.parts[n].register+1]
 	}
-	tested := false
-	for n, p := range r.parts {
-		tested = tested || p.fails && (was(n, true) || was(n, false))
-	}
+	states, _ := r.states(open, known)
 	for _, g := range r.guards {
 		kept := was(g.part, !g.way) && !was(g.part, g.way)
 		if g.loop {
 			kept = !was(g.part, true) && (g.outer < 0 || was(g.outer, true))
 		}
-		if !kept || tested && !g.early {
+		whole := r.whole(open, states, g.next)
+		if !kept || !whole && !g.early {
 			continue
 		}
 		for _, n := range g.next {
@@ -114,9 +136,45 @@ func (r *Rule) untested(unset map[int]bool) (cause, bool) {
 			if g.loop {
 				why = "is always empty"
 			}
+			name := r.name
+			if !whole {
+				name += " in part"
+			}
+			name = fmt.Sprintf("%s (%s) never came to  %s", name, at.Pos, r.parts[n].Text)
+			// A guard on a count that no rule saw change has the cause of the
+			// rules that compare it.
+			if counts, at := r.countsOf(at, open, known); len(counts) > 0 {
+				return r.counted(counts, known, at, name), true
+			}
 			why = at.Text + "  " + why
-			return cause{key: why, text: why, rules: []string{fmt.Sprintf("%s (%s) never came to  %s", r.name, at.Pos, r.parts[n].Text)}}, true
+			return cause{key: why, text: why, texts: why, rules: []named{{name, name}}}, true
 		}
 	}
 	return cause{}, false
+}
+
+// countsOf gives the counts a guard reads and where the code writes them, if it
+// reads nothing but counts that stayed as they were in the first state.
+func (r *Rule) countsOf(p part, open map[int]bool, known facts) ([]watch, []string) {
+	var counts []watch
+	var at []string
+	for _, i := range p.reads {
+		if i < 0 {
+			return nil, nil
+		}
+		w, wrote := r.watches[i], false
+		for k, m := range r.marks.all {
+			if known.changed[[2]int{w.mark, first + 2*k}] {
+				wrote = true
+				if where := m.Pos.String(); !slices.Contains(at, where) {
+					at = append(at, where)
+				}
+			}
+		}
+		if !wrote || !open[w.mark+1] {
+			return nil, nil
+		}
+		counts = append(counts, w)
+	}
+	return counts, at
 }
