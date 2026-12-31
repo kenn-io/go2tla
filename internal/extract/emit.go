@@ -793,7 +793,9 @@ func (r *routine) dispatch(b *strings.Builder, list []pcAction) []string {
 	}
 	for n, actor := range runners {
 		name := r.actorPrefix(n) + "Step"
-		fmt.Fprintf(b, "%s == %s(%s)\n", name, step, quote(actor))
+		// The checker looks through a definition that is only another's
+		// call, and names the step GoStep, which says nothing of the actor.
+		fmt.Fprintf(b, "%s == goPC[%s] > 0 /\\ %s(%[2]s)\n", name, quote(actor), step)
 		actions = append(actions, name)
 	}
 	return actions
