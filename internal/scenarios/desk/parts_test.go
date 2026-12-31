@@ -248,3 +248,14 @@ func TestAOnceValuesSaysWhatItGave(t *testing.T) {
 		t.Errorf("want words for what became of it:\n%s", text)
 	}
 }
+
+// A map is no such function, whatever its keys are.
+func TestAMapIsNotReadAsAOnceFunction(t *testing.T) {
+	v := scenariotest.Printed(t, go2tla.Scenario[*Marks]{
+		Setup: newMarks, Actors: map[string]func(*Marks){"Ann": (*Marks).Moves},
+		Rules: map[string]func(*Marks) bool{"Rule": func(*Marks) bool { return !go2tla.Done("Ann") }},
+	}, "Rule")
+	if text := strings.Join(v.Steps, "\n"); !strings.Contains(text, `at["o"]: 0 -> 1`) || !strings.Contains(text, `at["r"]: 4 -> 5`) {
+		t.Errorf("want both entries:\n%s", text)
+	}
+}

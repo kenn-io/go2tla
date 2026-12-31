@@ -44,15 +44,15 @@ var digits = regexp.MustCompile(`^-?\d+$`)
 // once says where a function of the type t is that sync.OnceFunc or one of its
 // like made, and what it gave once it has run.
 func (w *writer) once(n *node, t types.Type) (string, bool) {
+	made, isFunc := under[*types.Signature](t)
 	f, ok := n.fields("o", "r")
-	if !ok {
+	if !ok || t != nil && !isFunc {
 		return "", false
 	}
 	state, ok := onceState[f[0].text]
 	if !ok || state != "done" || len(f[1].items) == 0 {
 		return state, ok
 	}
-	made, _ := under[*types.Signature](t)
 	gave := make([]string, len(f[1].items))
 	for i, one := range f[1].items {
 		var result types.Type

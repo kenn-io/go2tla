@@ -55,3 +55,19 @@ func (s *Store) Uses() {
 	s.wait, s.err = long, err
 	s.mu.Unlock()
 }
+
+// Marks has a map whose keys are the names the model gives the parts of a
+// function that sync.OnceFunc made.
+type Marks struct {
+	mu sync.Mutex
+	at map[string]int
+}
+
+func newMarks() *Marks { return &Marks{at: map[string]int{"o": 0, "r": 4}} }
+
+// Moves changes both entries.
+func (m *Marks) Moves() {
+	m.mu.Lock()
+	m.at["o"], m.at["r"] = 1, 5
+	m.mu.Unlock()
+}
