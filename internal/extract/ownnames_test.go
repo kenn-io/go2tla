@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"go/token"
+	"go/types"
 	"io"
 	"io/fs"
 	"net"
@@ -52,5 +54,43 @@ func TestAnOwnNameIsItsIdentity(t *testing.T) {
 		if other == name {
 			t.Errorf("two identities have the name %s", name)
 		}
+	}
+}
+
+// Two spellings of one type have one tag, and a function in a type has none:
+// a check puts no such value in an interface.
+func TestTagsOfTypesMadeOfOthers(t *testing.T) {
+	pkg := func(path string) types.Type {
+		p := types.NewPackage(path, "box")
+		obj := types.NewTypeName(token.NoPos, p, "T", nil)
+		p.Scope().Insert(obj)
+		return types.NewNamed(obj, types.Typ[types.Int], nil)
+	}
+	x, y := pkg("x/box"), pkg("y/box")
+	home := types.NewPackage("home", "home")
+	l := &lowerer{home: Package{Pkg: home}}
+	field := func(t types.Type) types.Type {
+		return types.NewStruct([]*types.Var{types.NewField(token.NoPos, home, "F", t, false)}, nil)
+	}
+	for name, of := range map[string]func(types.Type) types.Type{
+		"the type": func(t types.Type) types.Type { return t },
+		"[]T":      func(t types.Type) types.Type { return types.NewSlice(t) },
+		"*T":       func(t types.Type) types.Type { return types.NewPointer(t) },
+		"map[T]V":  func(t types.Type) types.Type { return types.NewMap(t, types.Typ[types.Int]) },
+		"map[K]T":  func(t types.Type) types.Type { return types.NewMap(types.Typ[types.Int], t) },
+		"struct":   field,
+	} {
+		a, _ := l.tagType(of(x))
+		again, _ := l.tagType(of(x))
+		b, ok := l.tagType(of(y))
+		if !ok || a != again || a.tag == b.tag || a.printed != b.printed {
+			t.Errorf("%s: %v, %v and %v", name, a, again, b)
+		}
+	}
+	if of, ok := l.tagType(types.NewSignatureType(nil, nil, nil, types.NewTuple(types.NewParam(token.NoPos, nil, "", x)), nil, false)); ok {
+		t.Errorf("a func type has the tag %v", of)
+	}
+	if of, _ := l.tagType(types.NewSlice(types.Typ[types.Int])); of.tag != "[]int" {
+		t.Errorf("[]int has the tag %s", of.tag)
 	}
 }

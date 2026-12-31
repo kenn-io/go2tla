@@ -37,6 +37,34 @@ func (d *desk) otherBox()   { d.note(any(xbox.T{N: 1}) == any(ybox.T{N: 1})) }
 func (d *desk) sameLocal()  { d.note(firstLocal() == firstLocal()) }
 func (d *desk) otherLocal() { d.note(firstLocal() == secondLocal()) }
 
+// Two types made of others are one where all their parts are.
+func (d *desk) sameSlice()  { d.note(isBoxes([]xbox.T{})) }
+func (d *desk) otherSlice() { d.note(isBoxes([]ybox.T{})) }
+
+func isBoxes(x any) bool {
+	_, ok := x.([]xbox.T)
+	return ok
+}
+
+func (d *desk) sameMap()  { d.note(isBoxMap(map[string]xbox.T{})) }
+func (d *desk) otherMap() { d.note(isBoxMap(map[string]ybox.T{})) }
+
+func isBoxMap(x any) bool {
+	_, ok := x.(map[string]xbox.T)
+	return ok
+}
+
+func (d *desk) samePointer()  { d.note(isBoxPointer(&xbox.T{})) }
+func (d *desk) otherPointer() { d.note(isBoxPointer(&ybox.T{})) }
+
+func isBoxPointer(x any) bool {
+	_, ok := x.(*xbox.T)
+	return ok
+}
+
+func (d *desk) sameStruct()  { d.note(any(struct{ T xbox.T }{}) == any(struct{ T xbox.T }{})) }
+func (d *desk) otherStruct() { d.note(any(struct{ T xbox.T }{}) == any(struct{ T ybox.T }{})) }
+
 func isGoogles(x any) bool {
 	switch x.(type) {
 	case stduuid.UUID:

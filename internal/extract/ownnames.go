@@ -96,9 +96,9 @@ func (l *lowerer) tagType(t types.Type) (typeTag, bool) {
 		return typeTag{}, false
 	}
 	identity := l.typeIdentity(t)
-	if identity == printed {
-		// Only a type of no package, as int or []string, prints as all there is
-		// to know of it.
+	if identity == printed && !strings.Contains(printed, ".") {
+		// A type of no package, as int or []string, prints as all there is to
+		// know of it.
 		return typeTag{printed, printed}, true
 	}
 	tag := typeTag{ownName(printed, "type", identity), printed}
