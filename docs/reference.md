@@ -809,7 +809,7 @@ The policy tries combinations of the following results, subject to the rules for
 
 - Booleans take both values.
 - Signed integers take −1, 0 or 1. Unsigned integers take 0 or 1. Both also take [values from your code](#values-from-your-code).
-- Strings take the empty string, one other text, or a text from your code. A value held whole takes its zero value or one other value. An array takes its zero value, or one with another first element, or with every element made up where they hold a time or a duration. A `time.Duration` [may have any length](#durations), and a `time.Time` is zero or [compares either way](#times-and-the-clock).
+- Strings take the empty string, one other text, or a text from your code. A value held whole takes its zero value or one other value. An array takes its zero value, or one with another first element, or with every element made up where they hold a time or a duration, or with a value from your code in every element. A `time.Duration` [may have any length](#durations), and a `time.Time` is zero or [compares either way](#times-and-the-clock).
 - An `error` is `nil` or an error of another package.
 - A struct is one of two values: its zero value, or one whose every field takes the set's other value, as `{"{text}", 1, ...}`; a pointer to such a struct is `nil` or a new object made that way. Two values, however many fields, keep the states few. The numbers and texts your code compares [vary on their own](#values-from-your-code). A field of a type the check cannot make up, such as a slice, a map or a pointer, keeps its zero value in both. Its other fields do not vary on their own, so a rule such as `cfg.Enabled == cfg.Verbose` passes for a decoded `cfg`, where Go breaks it.
 - A slice is `nil` or a new slice of one element, made up as the set makes a value of its element type; a slice of pointers or of slices is `nil` only.
@@ -900,6 +900,7 @@ The following rules apply to comparisons and map keys.
 
 - A check that passes covers the values listed above, not every result the call could give in Go: a branch that needs another value is not taken. The check does not look for the value that `n*10 > 25`, `len(s) > 40` or `n%8 == 5` needs, nor for one in a comparison with a number the code computes, as `n > used` after `used += 2`, or with one only a TLA+ contract names.
 - An integer past 32 bits is not tried, so `n > 1<<40` stays false. Nor is one that only wraps around to the number asked for, as for `int8(n) < 0` of an unsigned `n`.
+- A number changed in place more than once, as by `n++` in a loop, is followed for one of those steps. After `n++; n++` no value the check tries may make `n < 1` true.
 - A field of a made-up struct that the check cannot make up is always its zero value, so code that ranges over its slice never sees an element.
 - A made-up slice never has more than one element, so code that needs two never runs.
 

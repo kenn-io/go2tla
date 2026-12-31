@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -213,6 +214,32 @@ func (b *box) raised() {
 	n++
 	b.setHit(n == 5)
 }
+
+func (b *box) lowered() {
+	n := number(b.in)
+	n--
+	b.setHit(n == 5)
+}
+
+// boxed compares the number in an interface.
+func (b *box) boxed() {
+	var x any = number(b.in)
+	b.setHit(x == 404)
+}
+
+// keyed gives the number to a library's callback as a key of a map.
+func (b *box) keyed() {
+	m := map[int]bool{number(b.in): true}
+	maps.DeleteFunc(m, func(k int, _ bool) bool { return k >= 100 })
+	b.setHit(len(m) == 0)
+}
+
+type limit int
+
+func (l limit) above(n int) bool { return n > int(l) }
+
+// held gives it to a method value, which holds the number it is compared with.
+func (b *box) held() { b.setHit(slices.ContainsFunc([]int{number(b.in)}, limit(100).above)) }
 
 func (b *box) raisedBy() {
 	n := number(b.in)

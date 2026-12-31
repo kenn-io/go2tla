@@ -137,8 +137,8 @@ type flowRef struct {
 	// into a map as a key of it.
 	key, asKey bool
 	// inPlace is set for what a statement as n++ makes of a variable's own
-	// value. A way takes one such step: from n - 1 the next gives n, so the
-	// values for one step take both sides after more of them too.
+	// value. A way takes one such step, since each more would ask for another
+	// value: a branch that only a second one leads to may be left out.
 	inPlace bool
 }
 
@@ -770,7 +770,11 @@ func (f *flow) read(root, node ast.Node) {
 		case *ast.AssignStmt:
 			f.assignment(x)
 		case *ast.IncDecStmt:
-			f.inPlace(f.root(x.X), token.ADD, constantFlow(constant.MakeInt64(1)))
+			op := token.ADD
+			if x.Tok == token.DEC {
+				op = token.SUB
+			}
+			f.inPlace(f.root(x.X), op, constantFlow(constant.MakeInt64(1)))
 		case *ast.ValueSpec:
 			f.declaration(x)
 		case *ast.ReturnStmt:
@@ -825,7 +829,8 @@ func (f *flow) compare(op token.Token, x, y []flowRef) {
 	}
 }
 
-// ordered reports an expression whose values are numbers or texts.
+// ordered reports an expression whose values are numbers or texts, or may hold
+// one, as an interface.
 func (f *flow) ordered(e ast.Expr) bool {
 	t := f.info.TypeOf(e)
 	if t == nil {
@@ -834,7 +839,7 @@ func (f *flow) ordered(e ast.Expr) bool {
 	if _, generic := types.Unalias(t).(*types.TypeParam); generic {
 		return true
 	}
-	return isString(t) || isInteger(t) && !isDuration(t)
+	return isString(t) || isInteger(t) && !isDuration(t) || isInterface(t)
 }
 
 func (f *flow) namedResults(node ast.Node) {
@@ -1015,9 +1020,22 @@ func (f *flow) call(call *ast.CallExpr) {
 		// The function of ContainsFunc and its like gets the elements. The
 		// lowering runs it in a call it writes for the purpose (see runFor).
 		for _, node := range f.facts.runs[callID{call.Args[1].Pos(), call.Rparen}] {
-			for _, id := range process.NamedFields(parameterLists(node)...) {
+			lists := parameterLists(node)
+			for i, id := range process.NamedFields(lists[len(lists)-1]) {
 				if v, ok := f.info.Defs[id].(*types.Var); ok {
-					f.give(v, f.from(call.Args[0]), v.Type())
+					given := f.from(call.Args[0])
+					if path == "maps" && i == 0 {
+						given = f.keysOf(call.Args[0])
+					}
+					f.give(v, given, v.Type())
+				}
+			}
+			// A method value holds what it was made on.
+			if value, ok := ast.Unparen(call.Args[1]).(*ast.SelectorExpr); ok && len(lists) == 2 {
+				for _, id := range process.NamedFields(lists[0]) {
+					if v, ok := f.info.Defs[id].(*types.Var); ok {
+						f.assign(v, value.X)
+					}
 				}
 			}
 		}
