@@ -257,6 +257,9 @@ type frame struct {
 	// panic is the slot that holds the message of a panic a deferred
 	// recover may stop, or "": see recovers.go.
 	panic string
+	// recovers is set where a defer statement of the function runs code that
+	// calls recover, so a panic of a call it makes may stop at its exit.
+	recovers bool
 }
 
 // lowering counts and traces the lowering of the function called name, and

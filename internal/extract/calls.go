@@ -197,6 +197,7 @@ func (l *lowerer) runFrame(pos token.Pos, captured []*types.Var, body *ast.Block
 		l.fatalAdmission = true
 		l.refuse(pos, "%s: expansion exceeds call depth %d", l.callPath(nil), l.plan.depth)
 	} else if l.treeDepth == 0 || l.expanded <= l.plan.instructions {
+		l.f.recovers = l.defersRecover(body)
 		l.body(body)
 	}
 	l.mark(l.f.exit)
