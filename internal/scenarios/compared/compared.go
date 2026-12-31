@@ -396,6 +396,14 @@ func (b *box) signless() {
 // paired compares two made-up values, which go every way.
 func (b *box) paired() { b.setHit(number(b.in) > number(b.other)) }
 
+// copied compares a number behind a pointer with a copy of it, or with another.
+func (b *box) copied() {
+	n := number(b.in)
+	p, q := &n, number(b.other)
+	before := *p
+	b.setHit(*p == before && n == q)
+}
+
 // turned loops as often as the number says, which the check does once.
 func (b *box) turned() {
 	n := number(b.in)

@@ -164,6 +164,9 @@ type flowRef struct {
 	// value. A way takes one such step, since each more would ask for another
 	// value: a branch that only a second one leads to may be left out.
 	inPlace bool
+	// cut is set for a part of a text, which may lack what the policy's own text
+	// holds.
+	cut bool
 }
 
 type resultOf struct {
@@ -297,6 +300,7 @@ func (s *flowStep) added() (int64, bool) {
 // then gives the way through r and next, which is nearer the origin.
 func (f *flow) then(r, next flowRef) flowRef {
 	next.inPlace = next.inPlace || r.inPlace
+	next.cut = next.cut || r.cut
 	next.computed = r.computed || next.computed
 	if !next.computed {
 		next.steps = f.after(next.steps, r.steps)
@@ -446,14 +450,14 @@ type flowOrigins struct {
 // flowMade is a made-up value, and what the code did to it since.
 type flowMade struct {
 	madeUp
-	steps    *flowStep
-	computed bool
+	steps         *flowStep
+	computed, cut bool
 }
 
 // equal compares them as sets: they are found in no order.
 func (x flowOrigins) equal(y flowOrigins) bool {
 	same := func(a, b flowMade) bool {
-		return a.madeUp == b.madeUp && a.computed == b.computed && a.steps.equal(b.steps)
+		return a.madeUp == b.madeUp && a.computed == b.computed && a.cut == b.cut && a.steps.equal(b.steps)
 	}
 	within := func(x, y flowOrigins) bool {
 		return !slices.ContainsFunc(x.consts, func(c flowConst) bool { return !slices.Contains(y.consts, c) }) &&
@@ -540,7 +544,7 @@ func (f *flow) origins(refs []flowRef) flowOrigins {
 				out.other = true // Not a number or a text, as an iterator.
 				continue
 			}
-			out.made = append(out.made, flowMade{from, r.steps, r.computed})
+			out.made = append(out.made, flowMade{from, r.steps, r.computed, r.cut})
 			continue
 		case *types.Var:
 			// A field nothing gives a value holds zero.
@@ -652,6 +656,15 @@ func computed(refs []flowRef) []flowRef {
 	return out
 }
 
+// partOf gives a byte or a slice of the texts refs give.
+func partOf(refs []flowRef) []flowRef {
+	out := computed(refs)
+	for i := range out {
+		out[i].cut = true
+	}
+	return out
+}
+
 // from gives what the value of e may be.
 func (f *flow) from(e ast.Expr) []flowRef {
 	e = ast.Unparen(e)
@@ -665,12 +678,12 @@ func (f *flow) from(e ast.Expr) []flowRef {
 		}
 	case *ast.IndexExpr:
 		if isString(f.info.TypeOf(x.X)) {
-			return computed(f.from(x.X)) // A byte of it.
+			return partOf(f.from(x.X))
 		}
 		return f.from(x.X)
 	case *ast.SliceExpr:
 		if isString(f.info.TypeOf(x.X)) {
-			return computed(f.from(x.X))
+			return partOf(f.from(x.X))
 		}
 		return f.from(x.X)
 	case *ast.StarExpr:

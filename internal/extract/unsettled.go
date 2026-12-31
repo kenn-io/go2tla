@@ -130,7 +130,8 @@ func (l *lowerer) unsettled(node ast.Node, t types.Type, a, b string) (cond, why
 				others = append(others, against...)
 				// Two made-up values go every way against each other, unless
 				// the code computed with one.
-				if !slices.ContainsFunc(against, func(v flowConst) bool { return splits(values, op, v) }) &&
+				if (made.steps != nil || other.steps != nil) &&
+					!slices.ContainsFunc(against, func(v flowConst) bool { return splits(values, op, v) }) &&
 					!slices.ContainsFunc(values, func(v flowConst) bool { return splits(against, flipped(op), v) }) {
 					add(made, values, "("+l.among(t, a, values)+" /\\ "+l.among(t, b, against)+")")
 				}
@@ -139,7 +140,11 @@ func (l *lowerer) unsettled(node ast.Node, t types.Type, a, b string) (cond, why
 				continue
 			}
 			when := "TRUE"
-			if known {
+			if own := seen.facts.own[made.madeUp].t; !known && isString(t) && isString(own) && !made.cut {
+				// Another text a variable holds may owe nothing to the call. One
+				// made of the policy's own holds that.
+				when = `(\E goAt \in 1..(Len(` + a + `) - 5) : SubSeq(` + a + `, goAt, goAt + 5) = "{text}")`
+			} else if known {
 				if when = l.settles(made, values, t, op, y, a, b); when == "" {
 					continue
 				}

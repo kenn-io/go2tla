@@ -3,6 +3,7 @@ package compared
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"go.kenn.io/go2tla"
@@ -165,7 +166,7 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 // A comparison the tried values settle does not end the check, and nor does one
 // that has one answer in Go, or one of a value no call made up.
 func TestACheckGoesOnWhereTheValuesSettleIt(t *testing.T) {
-	for name, run := range map[string]func(*box){"a remainder": (*box).even, "an empty text": (*box).blank, "two made-up values": (*box).paired, "a loop": (*box).turned} {
+	for name, run := range map[string]func(*box){"a remainder": (*box).even, "an empty text": (*box).blank, "two made-up values": (*box).paired, "a value and its copy": (*box).copied, "a loop": (*box).turned} {
 		t.Run(name, func(t *testing.T) {
 			scenariotest.Breaks(t, fresh, run, "NoHit", noHit)
 			scenariotest.Breaks(t, fresh, run, "Hit", func(b *box) bool { return !go2tla.Done("a") || b.hit })
@@ -179,7 +180,10 @@ func TestACheckGoesOnWhereTheValuesSettleIt(t *testing.T) {
 func TestARuleNoValueSettlesEndsTheCheck(t *testing.T) {
 	run := func(b *box) { b.n = number(b.in) * 10 }
 	under := func(b *box) bool { return b.n < 25 }
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Under", under), "b.n < 25 at compared_test.go")
+	stopped := scenariotest.Unfinished(t, scenariotest.One(fresh, run, "Under", under))
+	if !strings.HasPrefix(stopped.Reason, "b.n < 25 at compared_test.go") {
+		t.Errorf("the reason does not start with the comparison: %s", stopped.Reason)
+	}
 	check := scenariotest.One(fresh, run, "Any", func(*box) bool { return true })
 	check.Reached = map[string]func(*box) bool{"Under": under, "Over": func(b *box) bool { return b.n > 25 }}
 	scenariotest.UnfinishedBecause(t, check, "b.n > 25 at compared_test.go")
