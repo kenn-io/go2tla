@@ -545,6 +545,22 @@ func (b *box) complained() {
 	b.setHit(err.Error() == "no!")
 }
 
+// objected does so through an interface of its own.
+func (b *box) objected() {
+	var err interface{ Error() string } = fmt.Errorf("%w", errors.New(strings.TrimSpace(b.in)+"!"))
+	b.setHit(err.Error() == "no!")
+}
+
+type textError string
+
+func (e textError) Error() string { return string(e) }
+
+// owned reads it from an error of the package, whose text the check follows.
+func (b *box) owned() {
+	var err error = textError(strings.TrimSpace(b.in))
+	b.setHit(err.Error() == "ready")
+}
+
 // loaded takes the length of bytes a library gives, which is no text's.
 func (b *box) loaded() {
 	raw, _ := hex.DecodeString(b.in)

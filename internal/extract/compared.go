@@ -862,12 +862,13 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 	}
 	if _, made := f.facts.made[madeUp{call: id, at: i}]; made {
 		out = append(out, flowRef{from: madeUp{call: id, at: i}})
-	}
-	if out != nil {
-		// The text of an error may also be one the code gave it.
-		if fun, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && f.info.Selections[fun] != nil && isError(f.info.TypeOf(fun.X)) {
+		// The text of a library's error may also be one the code gave it. A stub, or
+		// an Error of the package, says which it is.
+		if fun, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && fun.Sel.Name == "Error" && isInterface(f.info.TypeOf(fun.X)) {
 			out = append(out, f.unread(call)...)
 		}
+	}
+	if out != nil {
 		return out
 	}
 	// What the check reads exactly and only moves its operands.

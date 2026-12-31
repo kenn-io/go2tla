@@ -88,6 +88,7 @@ func TestABranchOnALibraryResultIsTaken(t *testing.T) {
 		"errno":        {(*box).errno, "/no/such/file"},
 		"recursive":    {(*box).recursive, "6"},
 		"circled":      {(*box).circled, "07"},
+		"owned":        {(*box).owned, "ready"},
 		"digest":       {(*box).digest, "48"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -174,6 +175,7 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 		"a length of a spread":    {(*box).spread, "a text of more than forty characters, in all", "len(raw) > 40 at compared.go"},
 		"a length after a header": {(*box).headed, "a text of more than forty characters, in all", "len(raw) > 40 at compared.go"},
 		"a text in an error":      {(*box).complained, "no", "err.Error() == \"no!\" at compared.go"},
+		"a text in its own":       {(*box).objected, "no", "err.Error() == \"no!\" at compared.go"},
 		"a length kept first":     {(*box).measuredLater, "abc", "compares what the code computes from"},
 		"its length as text":      {(*box).measured, "abc", "compares what the code computes from"},
 		"elements of one array":   {(*box).elements, "48", "sum[1] != sum[2] at compared.go"},
@@ -198,6 +200,12 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 			scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, row.run, "NoHit", noHit), row.why, "add a stub for that call")
 		})
 	}
+	// A stub for the text of the error decides it, as the message asks for.
+	said := scenariotest.One(fresh, (*box).complained, "NoHit", noHit)
+	said.Stubs = map[string]any{"error.Error": func(error) string { return "yes" }}
+	said.Verify(t)
+	said.Stubs = map[string]any{"error.Error": func(error) string { return "no!" }}
+	said.ExpectViolation(t, "NoHit")
 	check := scenariotest.One(fresh, (*box).scaled, "NoHit", noHit)
 	check.Stubs = map[string]any{"strconv.Atoi": func(string) (int, error) { return 3, nil }}
 	check.ExpectViolation(t, "NoHit")
