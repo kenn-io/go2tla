@@ -164,7 +164,6 @@ func (c *codeReader) add(n ast.Node, callee bool) {
 			c.write(x.X)
 		case *ast.SendStmt:
 			c.write(x.Chan)
-			c.effect(oneway.SharedWrite)
 		case *ast.CallExpr:
 			switch f := typeCallee(info, x).(type) {
 			case *types.Builtin:
@@ -192,49 +191,19 @@ func typeCallee(info *types.Info, call *ast.CallExpr) types.Object {
 	return obj
 }
 
-func (c *codeReader) effect(e oneway.Effect) { c.code.Effect = max(c.code.Effect, e) }
-
-// write notes a write to a place. One in a local variable is nobody else's.
+// write notes a store into a field a rule reads, alone or with its struct.
 func (c *codeReader) write(to ast.Expr) {
-	info := c.l.home.Info
-	// A struct is stored whole, and so are the fields a rule reads of it.
-	defer func(before oneway.Effect) {
-		if c.code.Effect == oneway.SharedWrite && c.holdsRuleField(info.TypeOf(to)) {
-			c.effect(oneway.RuleWrite)
-		}
-		c.effect(before)
-	}(c.code.Effect)
-	c.code.Effect = oneway.NoWrite
 	switch x := ast.Unparen(to).(type) {
-	case *ast.Ident:
-		if v, ok := info.Uses[x].(*types.Var); ok && v.Pkg() != nil && v.Parent() == v.Pkg().Scope() {
-			c.effect(oneway.SharedWrite)
-		}
-	case *ast.StarExpr:
-		c.effect(oneway.SharedWrite)
 	case *ast.UnaryExpr:
 		c.write(x.X)
 	case *ast.IndexExpr:
 		c.write(x.X)
+	case *ast.StarExpr:
+		c.code.ForRule = c.code.ForRule || c.holdsRuleField(c.l.home.Info.TypeOf(x))
 	case *ast.SelectorExpr:
-		sel := info.Selections[x]
-		if sel == nil {
-			c.effect(oneway.SharedWrite) // a variable of another package
-			return
-		}
-		if sel.Kind() != types.FieldVal {
-			return
-		}
-		_, pointer := info.TypeOf(x.X).Underlying().(*types.Pointer)
-		if !pointer && !sel.Indirect() {
-			if c.write(x.X); c.code.Effect == oneway.NoWrite {
-				return
-			}
-			c.code.Effect = oneway.NoWrite // this field alone is set
-		}
-		c.effect(oneway.SharedWrite)
-		if v, ok := sel.Obj().(*types.Var); ok && c.l.ruleFields[v.Origin()] {
-			c.effect(oneway.RuleWrite)
+		if sel := c.l.home.Info.Selections[x]; sel != nil && sel.Kind() == types.FieldVal {
+			v := sel.Obj().(*types.Var)
+			c.code.ForRule = c.code.ForRule || c.l.ruleFields[v.Origin()] || c.holdsRuleField(v.Type())
 		}
 	}
 }

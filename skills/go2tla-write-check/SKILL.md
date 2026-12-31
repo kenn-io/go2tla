@@ -190,13 +190,13 @@ Done when the check passes with a name for each such state.
 Then read what the check did not test. Where the rules hold, `Verify` logs it, and `go test` shows the log only with `-v`. So run a new or changed check once with `-v` and read it, also in a repository whose make target or CI runs without `-v`. With `&shelf{}` in the `Setup` of step 4, which forgets the item, nobody is ever served, and `SoldOnce` still passes:
 
 ```text
-go2tla: the rules hold, but these were not put to the test in any state:
-  s.ann  is never true:  SoldOnce (shelf_go2tla_test.go:16:42) never came to  s.bob
+go2tla: the rules hold, but these parts of them were not put to the test:
+  s.ann  is never true:  SoldOnce never came to  s.bob
 go2tla: the rules hold, but these conditions only ever went one way:
   shelf.go:15:5  s.left == 0  is never false
 ```
 
-- **Not put to the test**: each line gives a cause and the rules it concerns. Either a condition kept the search from what the rule is about, as here, or what the rule reads is the same each time it reads it. The pass then says nothing about the rule, so fix this before you trust the check. If the scenario never gets there, change `Setup` or the callers. If the code changes a count and restores it in one step, no state shows it: record the moment in a field of your own, as in step 4, or let the rule read a value that is there between two steps. The log stays silent where it is in doubt, so no line does not mean that a rule was tested.
+- **Parts of the rules that were not put to the test**: each line gives a cause, then each rule it concerns with the conditions. "Never came to" means that no state got as far as the condition, as here. A condition in parentheses was read, and what it reads was the same each time. The pass says nothing about those conditions, so fix this before you trust the check. The rest of the rule may be at work. If the scenario never gets there, change `Setup` or the callers. If the code writes a count and restores it in one step, no state shows it: record the moment in a field of your own, as in step 4, or let the rule read a value that is there between two steps. The log stays silent where it is in doubt, so no line does not mean that a rule was tested.
 - **Only one way**: the check says nothing about the code on the other side. The first lines matter most: they decide whether code runs that sets what a rule reads. If a rule depends on that code, change `Setup`, the callers or a stub until both ways are taken.
 
 Each list is cut after ten lines, and some conditions are only counted. `GO2TLA_ONE_WAY=all` shows them all. The list says which way a condition went, not that the callers met there, so it does not replace `Reached`. Where a state is missed, look here first for the reason.

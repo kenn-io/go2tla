@@ -83,22 +83,12 @@ type mark struct {
 // where it is false, and where it is evaluated at all.
 type Behind struct{ True, False, Any Code }
 
-// Code is a part of the source and the most it does to the shared state.
+// Code is a part of the source. ForRule is set where it sets a field a rule
+// reads.
 type Code struct {
-	Spans  []Span
-	Effect Effect
+	Spans   []Span
+	ForRule bool
 }
-
-// Effect orders what a reader wants to know first.
-type Effect int
-
-const (
-	// NoWrite sets nothing the callers share, as far as the source tells.
-	NoWrite Effect = iota
-	SharedWrite
-	// RuleWrite sets a field a rule reads.
-	RuleWrite
-)
 
 // Span is a stretch of a file, by offset.
 type Span struct {
@@ -245,11 +235,12 @@ func (f finding) lost() Code {
 	return f.behind.True
 }
 
-// effect is the most the finding says about what the callers share. A write
-// that would not run if the condition went the other way counts as much as one
-// that does not run now: if s.left == 0 { return } keeps the write after it.
-func (f finding) effect() Effect {
-	return max(f.behind.True.Effect, f.behind.False.Effect)
+// forRule reports a condition that decides whether a field a rule reads is
+// set. A write that would not run if the condition went the other way counts
+// as much as one that does not run now: if s.left == 0 { return } keeps the
+// write after it.
+func (f finding) forRule() bool {
+	return f.behind.True.ForRule || f.behind.False.ForRule
 }
 
 // counted reports a finding that is only counted.
@@ -260,7 +251,7 @@ func (f finding) counted() bool {
 	case ErrIsNil:
 		return !f.evaluated || f.yes
 	case Nil:
-		return f.lost().Effect < RuleWrite
+		return !f.lost().ForRule
 	}
 	return f.Kind == ConstantCase
 }
@@ -320,14 +311,7 @@ func (m *Marks) report(unset map[int]bool, known facts) Report {
 	var r Report
 	var causes []cause
 	for _, rule := range m.rules {
-		c, ok := rule.still(unset, known)
-		if !ok {
-			c, ok = rule.untested(unset, known)
-		}
-		if !ok {
-			continue
-		}
-		causes = append(causes, c)
+		causes = append(causes, rule.untested(unset, known)...)
 	}
 	r.Rules = lines(causes)
 	// A function that ran has a finding of its own for what it did not do.
@@ -396,18 +380,11 @@ func (m *Marks) report(unset map[int]bool, known facts) Report {
 			r.Errors++
 		}
 	}
-	// The same question asked again says less than another one.
-	repeated, asked := map[Condition]bool{}, map[string]bool{}
-	for _, f := range listed {
-		repeated[f.Condition] = asked[f.Text]
-		asked[f.Text] = true
-	}
 	// One that is never true comes first: it often stands in front of a return
 	// for a case that nobody tried, where one that is never false is the way the
 	// code goes on.
 	slices.SortStableFunc(listed, func(a, b finding) int {
-		return cmp.Or(int(b.effect())-int(a.effect()), cmp.Compare(btoi(repeated[a.Condition]), btoi(repeated[b.Condition])),
-			cmp.Compare(btoi(b.evaluated), btoi(a.evaluated)), cmp.Compare(btoi(a.yes), btoi(b.yes)))
+		return cmp.Or(btoi(b.forRule())-btoi(a.forRule()), btoi(b.evaluated)-btoi(a.evaluated), btoi(a.yes)-btoi(b.yes))
 	})
 	shown := map[Condition]bool{}
 	for _, f := range listed {
@@ -435,7 +412,8 @@ func btoi(b bool) int {
 
 // Report is what a search in which the rules hold did not see.
 type Report struct {
-	// Rules has a line for each cause that kept rules from their test.
+	// Rules has a line for each cause that kept conditions of rules from their
+	// test.
 	Rules []string
 	// Conditions has a line for each condition of the code that did not go
 	// both ways, the most useful first: before all others the ones that kept
@@ -487,7 +465,7 @@ func (r Report) Text(more string) string {
 		return "go2tla: the rules hold, but " + heading + ":\n  " + strings.Join(lines, "\n  ")
 	}
 	sections := []string{
-		section("these were not put to the test in any state", rules, r.Rules, ""),
+		section("these parts of them were not put to the test", rules, r.Rules, ""),
 		section("these conditions only ever went one way", conditions, r.Conditions, left),
 	}
 	if more == "" {

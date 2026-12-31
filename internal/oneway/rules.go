@@ -3,52 +3,83 @@ package oneway
 import (
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 )
 
-// Rule holds the marks of one rule, to tell whether the search ever put it to
-// the test.
+// Rule holds the marks of one rule, to tell which of its conditions the search
+// never put to the test.
 //
-// Logic alone cannot tell. In n == 0 || n == 1 the second operand may never be
-// read because n is always 0, which is a pass, and in idle || n <= limit
-// because the pool is always idle, which tests nothing. So the report goes by
-// how people write a guard, and says nothing where it is in doubt: a rule that
-// is named without need teaches a reader to skip the list. Guard and Loop say
-// what counts.
+// The report goes by facts about values and not by the form of the rule. A
+// value is fixed where each read of the rule gave the same one, and the code
+// shows that no order of the callers gives another: nobody has code to set it,
+// or the code moves a count and restores it before the rule can see it. All
+// that is said is about one condition, never about the rule:
+//
+//   - It read fixed values only.
+//   - The rule never came to it, since the condition before it read fixed
+//     values only or is a boolean that was never the other way, or since a loop
+//     had no object.
+//
+// Anything else may be what the rule is about. In sold > cap && open the first
+// condition is what a lock prevents, so that it never holds is a pass and no
+// gap. A line that is not true teaches a reader to skip the list, so the
+// report is silent where it is in doubt.
 type Rule struct {
-	name   string
-	marks  *Marks
-	parts  []part
-	guards []guard
-	// watches follow what the rule reads, and unwatched is set where they do
-	// not follow all of it.
-	watches   []watch
-	unwatched bool
+	name    string
+	marks   *Marks
+	parts   []part
+	guards  []guard
+	watches []watch
 }
 
 // part is a condition of a rule that has a mark.
 type part struct {
 	Condition
 	register int // of its first way
-	fails    bool
+	// fails is set for one where one answer makes the rule return false.
+	fails bool
 	// reads holds the watches of the values it reads, and -1 for one that has
 	// none.
 	reads []int
+	// room tells how far a comparison is from making the rule fail.
+	room *Room
+	// flag is set for one that is a boolean and no more.
+	flag bool
 	// moved is set for one that the checker reads in another place than Go. Its
 	// mark says nothing of what Go would do, so it has none.
 	moved bool
 }
 
+// Room is a comparison that holds for as long as Low is less than High, by
+// Least or more.
+type Room struct {
+	Low, High Side
+	Least     int
+}
+
+// Side is a number of a comparison: a constant, or the watch of what is read.
+type Side struct {
+	Constant bool
+	Value    int // the constant, or the number of the watch
+}
+
 // guard is a part that keeps the rule from the parts in next for as long as it
 // is never way.
 type guard struct {
-	part  int
-	way   bool
-	next  []int
-	early bool
+	part int
+	way  bool
+	next []int
+	// skips is set for one that is a way past those parts, as the first operand
+	// of n == 0 || n <= limit. Only there a count that is never seen says
+	// something: in n > 0 && open it is the state the rule forbids.
+	skips bool
 	// loop is set for a search over objects, whose part is true for each
-	// object. outer is the part of the loop around it, or -1.
-	loop  bool
-	outer int
+	// object. The rule comes to it where the part before is through, or always
+	// for a before of -1.
+	loop    bool
+	before  int
+	through bool
 }
 
 // Rule adds a rule. It returns nil for marks that mark nothing.
@@ -71,6 +102,12 @@ func (r *Rule) Part(c Condition) int {
 // Fails notes that one answer of a condition makes the rule return false.
 func (r *Rule) Fails(n int) { r.parts[n].fails = true }
 
+// Compares notes what keeps a comparison from making the rule fail.
+func (r *Rule) Compares(n int, room Room) { r.parts[n].room = &room }
+
+// Flag notes a condition that is a boolean the rule reads, and no more.
+func (r *Rule) Flag(n int) { r.parts[n].flag = true }
+
 // Reads notes the watches of what a condition reads, -1 for a value without.
 func (r *Rule) Reads(n int, watches []int) {
 	for _, w := range watches {
@@ -91,78 +128,95 @@ func (r *Rule) Moved(parts []int) {
 func (r *Rule) Of(n int, cond string) string { return record(r.parts[n].register, cond) }
 
 // Guard notes that the rule comes to the parts in next only where the part n
-// is way. early is set for one that otherwise returns true, after which
-// nothing of the rule is read.
-func (r *Rule) Guard(n int, way bool, next []int, early bool) {
-	r.guards = append(r.guards, guard{part: n, way: way, next: next, early: early})
+// is way.
+func (r *Rule) Guard(n int, way bool, next []int, skips bool) {
+	r.guards = append(r.guards, guard{part: n, way: way, next: next, skips: skips})
 }
 
 // Loop notes a search over objects that comes to the parts in next only with
-// an object, for which the part n is true. It is the first thing the rule
-// does, or the first thing in the loop of the part outer.
-func (r *Rule) Loop(n, outer int, next []int) {
-	r.guards = append(r.guards, guard{part: n, way: true, next: next, loop: true, outer: outer})
+// an object, for which the part n is true. The rule comes to the search where
+// the part before is through, or always for a before of -1.
+func (r *Rule) Loop(n, before int, through bool, next []int) {
+	r.guards = append(r.guards, guard{part: n, way: true, next: next, loop: true, before: before, through: through})
 }
 
-// untested gives the cause of a rule, or of a part of it, that a guard kept
-// from its test, or false. An early return keeps the rule from what is behind
-// it whatever was tried before. For any other guard nothing else may have been
-// tried, since the rule may be about that.
-//
-// What a guard did is read from its own mark. That the parts behind it were
-// not read does not show it: a loop over no objects leaves them unread too.
-func (r *Rule) untested(open map[int]bool, known facts) (cause, bool) {
+// untested gives the causes that kept conditions of the rule from their test.
+func (r *Rule) untested(open map[int]bool, known facts) []cause {
 	was := func(n int, way bool) bool {
 		if way {
 			return !open[r.parts[n].register]
 		}
 		return !open[r.parts[n].register+1]
 	}
-	states, _ := r.states(open, known)
-	for _, g := range r.guards {
-		kept := was(g.part, !g.way) && !was(g.part, g.way)
-		if g.loop {
-			kept = !was(g.part, true) && (g.outer < 0 || was(g.outer, true))
+	var causes []cause
+	add := func(c cause, p part, came bool) {
+		for i := range causes {
+			if causes[i].key == c.key {
+				causes[i].rules[0].add(p.Text, came)
+				return
+			}
 		}
-		whole := r.whole(open, states, g.next)
-		if !kept || !whole && !g.early {
+		c.rules = []named{{name: r.name, is: c.is}}
+		c.rules[0].add(p.Text, came)
+		causes = append(causes, c)
+	}
+	for n, p := range r.parts {
+		if !p.fails {
 			continue
 		}
-		for _, n := range g.next {
-			if !r.parts[n].fails {
+		if !p.moved && (was(n, true) || was(n, false)) {
+			if c, counts, ok := r.fixed(p, open, known); ok && (!counts && c.zero || counts && r.hasRoom(p, known)) {
+				add(c, p, true)
+			}
+			continue
+		}
+		for _, g := range r.guards {
+			if !slices.Contains(g.next, n) {
 				continue
 			}
-			at, why := r.parts[g.part], fmt.Sprintf("is never %v", g.way)
+			at := r.parts[g.part]
 			if g.loop {
-				why = "is always empty"
+				if !was(g.part, true) && (g.before < 0 || !r.parts[g.before].moved && was(g.before, g.through)) {
+					text := at.Text + "  is always empty"
+					add(cause{key: text, text: text, texts: text}, p, false)
+					break
+				}
+				continue
 			}
-			name := r.name
-			if !whole {
-				name += " in part"
+			if p.moved || at.moved || !was(g.part, !g.way) || was(g.part, g.way) {
+				continue
 			}
-			name = fmt.Sprintf("%s (%s) never came to  %s", name, at.Pos, r.parts[n].Text)
-			// A guard on a count that no rule saw change has the cause of the
-			// rules that compare it.
-			if counts, at := r.countsOf(at, open, known); len(counts) > 0 {
-				return r.counted(counts, known, at, name), true
+			if c, counts, ok := r.fixed(at, open, known); ok && (!counts || g.skips) {
+				add(c, p, false)
+				break
 			}
-			why = at.Text + "  " + why
-			return cause{key: why, text: why, texts: why, rules: []named{{name, name}}}, true
+			if at.flag {
+				text := fmt.Sprintf("%s  is never %v", at.Text, g.way)
+				add(cause{key: text, text: text, texts: text}, p, false)
+				break
+			}
 		}
 	}
-	return cause{}, false
+	return causes
 }
 
-// countsOf gives the counts a guard reads and where the code writes them, if it
-// reads nothing but counts that stayed as they were in the first state.
-func (r *Rule) countsOf(p part, open map[int]bool, known facts) ([]watch, []string) {
-	var counts []watch
+// fixed reports that a part read fixed values only, with the cause that says
+// so. counts is set where one of them is a count the code writes.
+func (r *Rule) fixed(p part, open map[int]bool, known facts) (c cause, counts, ok bool) {
+	var moved, unset []watch
 	var at []string
 	for _, i := range p.reads {
 		if i < 0 {
-			return nil, nil
+			return cause{}, false, false
 		}
-		w, wrote := r.watches[i], false
+		w := r.watches[i]
+		if open[w.mark] {
+			continue // the rule never came to it
+		}
+		if !open[w.mark+1] {
+			return cause{}, false, false
+		}
+		wrote := false
 		for k, m := range r.marks.all {
 			if known.changed[[2]int{w.mark, first + 2*k}] {
 				wrote = true
@@ -171,10 +225,132 @@ func (r *Rule) countsOf(p part, open map[int]bool, known facts) ([]watch, []stri
 				}
 			}
 		}
-		if !wrote || !open[w.mark+1] {
-			return nil, nil
+		switch {
+		case wrote:
+			moved = append(moved, w)
+		case w.Alias || slices.ContainsFunc(w.fields, func(f any) bool { return r.marks.written[f] }):
+			return cause{}, false, false
+		default:
+			unset = append(unset, w)
 		}
-		counts = append(counts, w)
 	}
-	return counts, at
+	switch {
+	case len(moved) > 0:
+		return counted(moved, known, at), true, true
+	case len(unset) > 0:
+		return nobody(unset, known), false, true
+	}
+	return cause{}, false, false
+}
+
+// hasRoom reports that a comparison would hold for a count one further too. At
+// its edge it is put to the test each time it is read: the next step of the
+// count breaks the rule.
+func (r *Rule) hasRoom(p part, known facts) bool {
+	if p.room == nil {
+		return false
+	}
+	value := func(s Side) (int, bool) {
+		if s.Constant {
+			return s.Value, true
+		}
+		if s.Value < 0 {
+			return 0, false
+		}
+		n, err := strconv.Atoi(known.first[r.watches[s.Value].mark])
+		return n, err == nil
+	}
+	low, ok1 := value(p.room.Low)
+	high, ok2 := value(p.room.High)
+	return ok1 && ok2 && high-low > p.room.Least
+}
+
+// cause is why conditions were not put to the test. Rules with one cause share
+// a line.
+type cause struct {
+	key string
+	// text says it for one rule, and texts for several. is says what the rule
+	// read, where the rules of a line read other values.
+	text, texts, is string
+	// zero is set where nobody sets a value that is still 0 or false. Any other
+	// one Setup chose, and a rule that tests it checks the choice.
+	zero  bool
+	rules []named
+}
+
+// named is a rule in a line, with the conditions that had only fixed values
+// and those it never came to.
+type named struct {
+	name, is      string
+	read, missing []string
+}
+
+func (n *named) add(text string, came bool) {
+	list := &n.missing
+	if came {
+		list = &n.read
+	}
+	if !slices.Contains(*list, text) {
+		*list = append(*list, text)
+	}
+}
+
+func (n named) String() string {
+	s := n.name
+	if len(n.read) > 0 {
+		s += " (" + strings.Join(n.read, ", ") + ")"
+	}
+	if len(n.missing) > 0 {
+		s += " never came to  " + strings.Join(n.missing, ", ")
+	}
+	return s
+}
+
+func counted(counts []watch, known facts, at []string) cause {
+	more, places := "", strings.Join(at, " ")
+	if len(at) > 3 {
+		at, more = at[:3], fmt.Sprintf(" and %d more", len(at)-3)
+	}
+	is, because := say(counts, known), " "+them(counts)+", though the code writes "+them(counts)+" at  "+strings.Join(at, ", ")+more
+	return cause{key: key(counts, known) + " " + places, text: is + " wherever the rule reads" + because, texts: is + " wherever these rules read" + because}
+}
+
+func nobody(unset []watch, known facts) cause {
+	is := say(unset, known)
+	return cause{
+		zero: slices.ContainsFunc(unset, func(w watch) bool { v := known.first[w.mark]; return v == "0" || v == "false" }),
+		key:  "nobody", is: is, text: is + " wherever the rule reads " + them(unset) + ", and no caller sets " + them(unset),
+		texts: "these rules read what never changed and no caller sets",
+	}
+}
+
+// lines puts the causes in the order of the rules, and the rules of one cause
+// on one line.
+func lines(causes []cause) []string {
+	var order []string
+	by := map[string]*cause{}
+	for _, c := range causes {
+		if same := by[c.key]; same != nil {
+			same.rules = append(same.rules, c.rules...)
+			continue
+		}
+		by[c.key] = &c
+		order = append(order, c.key)
+	}
+	var out []string
+	for _, k := range order {
+		c := by[k]
+		text, names := c.texts, make([]string, len(c.rules))
+		for i, r := range c.rules {
+			names[i] = r.String()
+			if r.is != "" {
+				names[i] += ", where  " + r.is
+			}
+		}
+		if len(c.rules) == 1 {
+			text, names[0] = c.text, c.rules[0].String()
+		}
+		out = append(out, text+":  "+strings.Join(names, ";  "))
+	}
+	return out
 }

@@ -1,0 +1,154 @@
+package oneway
+
+import (
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// shop sells up to a limit. Each method has a variant that breaks a rule the
+// method keeps.
+type shop struct {
+	mu           sync.Mutex
+	sold, limit  int
+	open, strict bool
+	wait         time.Duration
+	byN          map[int]int
+	level        *atomic.Int64
+	flag         *bool
+	size         span
+}
+
+type span struct{ hits int }
+
+func (s *shop) sell() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sold < s.limit {
+		s.sold++
+	}
+}
+
+func (s *shop) sellInTwoSteps() {
+	s.mu.Lock()
+	ok := s.sold < s.limit
+	s.mu.Unlock()
+	if ok {
+		s.mu.Lock()
+		s.sold++
+		s.mu.Unlock()
+	}
+}
+
+// try counts first, and takes it back when the shop is full.
+func (s *shop) try() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sold++
+	if s.sold > s.limit {
+		s.sold--
+	}
+}
+
+func (s *shop) tryAndKeep() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sold++
+}
+
+func (s *shop) sellAndRefund() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sold++
+	s.sold--
+}
+
+func (s *shop) refundTwice() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sold++
+	s.sold--
+	s.sold--
+}
+
+// copies writes through copies of the map and of the pointer to the level,
+// which name no field of the shop.
+func (s *shop) copies(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	byN, level := s.byN, s.level
+	if n > 5 {
+		byN[1] = n
+		level.Store(int64(n))
+	}
+}
+
+// through writes a field by the pointer to it that the shop keeps.
+func (s *shop) through(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n > 5 {
+		*s.flag = true
+	}
+}
+
+func (s *shop) resize(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n > 5 {
+		s.size = span{hits: n}
+	}
+}
+
+func (s *shop) waits(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.wait += d
+}
+
+// lease is a number one holds.
+type lease struct {
+	id   int
+	held bool
+}
+
+type leases struct {
+	mu   sync.Mutex
+	next int
+}
+
+func (d *leases) take() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.next++
+	l := &lease{id: d.next}
+	l.held = true
+}
+
+func (d *leases) takeInTwoSteps() {
+	d.mu.Lock()
+	n := d.next + 1
+	d.mu.Unlock()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.next = n
+	l := &lease{id: n}
+	l.held = true
+}
+
+// gate lets b through once a has come.
+type gate struct {
+	ch          chan struct{}
+	strict, lax bool
+}
+
+func (g *gate) opens() { g.ch <- struct{}{} }
+
+func (g *gate) waits() { <-g.ch }
+
+func (g *gate) hurries() {
+	select {
+	case <-g.ch:
+	default:
+	}
+}

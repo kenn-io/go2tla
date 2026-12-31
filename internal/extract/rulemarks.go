@@ -11,7 +11,7 @@ import (
 )
 
 // ruleMarks finds the conditions of a rule, at which of them it can return
-// false, and the guards that can keep it from those.
+// false, and what it reads before it comes to each.
 type ruleMarks struct {
 	t    *translator
 	rule *oneway.Rule
@@ -19,8 +19,8 @@ type ruleMarks struct {
 	parts map[ast.Expr]int
 	loops map[*ast.RangeStmt]int
 	count int
-	// failing holds each condition at which the rule can fail, and whether it
-	// fails where that is true.
+	// failing holds each comparison of integers at which the rule can fail,
+	// and whether it fails where that is true.
 	failing map[ast.Expr]bool
 	watcher *watcher
 }
@@ -61,23 +61,21 @@ func (t *translator) markRule(name string, body *ast.BlockStmt) {
 	}
 	if r := t.model.p.marks.Rule(name); r != nil {
 		t.marks = &ruleMarks{t: t, rule: r, parts: map[ast.Expr]int{}, loops: map[*ast.RangeStmt]int{}, failing: map[ast.Expr]bool{}}
-		t.marks.block(body.List, breaks, where{top: true, open: true, first: true, outer: -1})
+		t.marks.block(body.List, breaks, where{part: -1})
 		t.marks.watcher = newWatcher(t, t.marks, body)
 	}
 }
 
-// where is the place of a statement in its rule.
+// where says what has to happen for the rule to come to a statement: the last
+// condition before it has to be way, or a loop has to have an object. part is
+// -1 for a statement it always comes to, and unsure for one behind a loop that
+// may have ended the rule.
 type where struct {
-	// top is set outside every if and loop.
-	top bool
-	// open is set while no condition around the statement says anything about
-	// the state the rule is about.
-	open bool
-	// first is set for the first thing a rule does, and for the first thing in
-	// the loop of the part outer, where that is the first thing itself.
-	first bool
-	outer int
+	part int
+	way  bool
 }
+
+const unsure = -2
 
 // block walks statements that go on to next at their end.
 func (m *ruleMarks) block(stmts []ast.Stmt, next leadsTo, in where) {
@@ -89,7 +87,7 @@ func (m *ruleMarks) block(stmts []ast.Stmt, next leadsTo, in where) {
 	case *ast.ReturnStmt:
 		if len(s.Results) == 1 {
 			m.add(s.Results[0])
-			m.fails(s.Results[0], holds, breaks, in.open)
+			m.fails(s.Results[0], holds, breaks)
 		}
 		return
 	case *ast.IfStmt:
@@ -104,38 +102,58 @@ func (m *ruleMarks) block(stmts []ast.Stmt, next leadsTo, in where) {
 		after := m.enters(rest, next)
 		then, otherwise := m.enters(s.Body.List, after), m.enters(elseOf(s), after)
 		m.add(s.Cond)
-		m.fails(s.Cond, then, otherwise, in.open)
-		inside := where{open: in.open && !m.telling(s.Cond)}
+		m.fails(s.Cond, then, otherwise)
+		n, way := m.whole(s.Cond)
 		from := m.count
-		m.block(s.Body.List, after, inside)
-		if body := m.since(from); len(body) > 0 && s.Else == nil && after == holds && in.open {
-			m.pattern(operandsOf(s.Cond, token.LAND), body)
-		}
-		m.block(elseOf(s), after, inside)
+		m.block(s.Body.List, after, where{n, way})
+		m.rule.Guard(n, way, m.since(from), false)
 		from = m.count
-		in.first = false
-		m.block(rest, next, in)
-		if behind := m.since(from); in.top && s.Else == nil && then == holds && !m.alternatives(s.Cond, behind) {
-			m.guard(s.Cond, false, behind, true)
+		m.block(elseOf(s), after, where{n, !way})
+		m.rule.Guard(n, !way, m.since(from), true)
+		if fallsThrough(s.Body.List) {
+			if returnsTrue(m.t.info, s) {
+				in = where{part: unsure}
+			}
+			m.block(rest, next, in)
+			return
 		}
+		from = m.count
+		m.block(rest, next, where{n, !way})
+		m.rule.Guard(n, !way, m.since(from), true)
 		return
 	case *ast.RangeStmt:
-		body := where{open: in.open, first: in.first}
-		if in.first {
-			body.outer = m.part(m.condition(s.X))
-			m.loops[s] = body.outer
-		}
+		n := m.part(m.condition(s.X))
+		m.loops[s] = n
 		from := m.count
-		m.block(s.Body.List, m.enters(rest, next), body)
-		if in.first {
-			m.rule.Loop(body.outer, in.outer, m.since(from))
+		m.block(s.Body.List, m.enters(rest, next), where{n, true})
+		if in.part != unsure {
+			m.rule.Loop(n, in.part, in.way, m.since(from))
 		}
-		in.first = false
+		if returnsTrue(m.t.info, s) {
+			in = where{part: unsure}
+		}
 	case *ast.BlockStmt:
 		m.block(slices.Concat(s.List, rest), next, in)
 		return
 	}
 	m.block(rest, next, in)
+}
+
+// returnsTrue reports a statement that may end the rule with true. One that
+// ends it with false did not, in a search in which the rule holds.
+func returnsTrue(info *types.Info, s ast.Stmt) bool {
+	found := false
+	ast.Inspect(s, func(n ast.Node) bool {
+		if r, ok := n.(*ast.ReturnStmt); ok {
+			v := constant.Value(nil)
+			if len(r.Results) == 1 {
+				v = info.Types[r.Results[0]].Value
+			}
+			found = found || v == nil || constant.BoolVal(v)
+		}
+		return true
+	})
+	return found
 }
 
 // enters says what the rule does at the start of statements that go on to next
@@ -196,21 +214,19 @@ func (m *ruleMarks) since(from int) []int {
 	return added
 }
 
-func (m *ruleMarks) partsOf(exprs ...ast.Expr) []int {
+func (m *ruleMarks) partsOf(e ast.Expr) []int {
 	var parts []int
-	for _, e := range exprs {
-		operands(e, func(x ast.Expr) {
-			if n, ok := m.parts[x]; ok {
-				parts = append(parts, n)
-			}
-		})
-	}
+	operands(e, func(x ast.Expr) {
+		if n, ok := m.parts[x]; ok {
+			parts = append(parts, n)
+		}
+	})
 	return parts
 }
 
 // fails notes the operands at which one answer ends the rule with false, where
-// the condition leads to yes and no, and the guards among them.
-func (m *ruleMarks) fails(e ast.Expr, yes, no leadsTo, open bool) leadsTo {
+// the condition leads to yes and no, and what is read before each.
+func (m *ruleMarks) fails(e ast.Expr, yes, no leadsTo) leadsTo {
 	if v := m.t.info.Types[e].Value; v != nil {
 		if constant.BoolVal(v) {
 			return yes
@@ -219,24 +235,25 @@ func (m *ruleMarks) fails(e ast.Expr, yes, no leadsTo, open bool) leadsTo {
 	}
 	switch x := e.(type) {
 	case *ast.ParenExpr:
-		return m.fails(x.X, yes, no, open)
+		return m.fails(x.X, yes, no)
 	case *ast.UnaryExpr:
 		if x.Op == token.NOT {
-			return m.fails(x.X, no, yes, open)
+			return m.fails(x.X, no, yes)
 		}
 	case *ast.BinaryExpr:
 		switch x.Op {
 		case token.LAND:
-			if yes == breaks && open {
-				m.pattern(operandsOf(x, token.LAND), nil)
-			}
-			return m.fails(x.X, m.fails(x.Y, yes, no, false), no, false)
+			m.guard(x.X, true, m.partsOf(x.Y))
+			return m.fails(x.X, m.fails(x.Y, yes, no), no)
 		case token.LOR:
-			if no == breaks {
-				m.implications(operandsOf(x, token.LOR))
-			}
-			return m.fails(x.X, yes, m.fails(x.Y, yes, no, false), false)
+			m.guard(x.X, false, m.partsOf(x.Y))
+			return m.fails(x.X, yes, m.fails(x.Y, yes, no))
 		}
+	}
+	// Whether a caller is done says nothing of the state. In broken && Done("a")
+	// the first is what the rule is about.
+	if call, ok := e.(*ast.CallExpr); ok && m.t.helper(call, "Done") {
+		return readsOn
 	}
 	if yes == breaks || no == breaks {
 		m.rule.Fails(m.parts[e])
@@ -245,119 +262,34 @@ func (m *ruleMarks) fails(e ast.Expr, yes, no leadsTo, open bool) leadsTo {
 	return readsOn
 }
 
-// pattern adds the guards of a && b && ..., which describes a state the rule
-// forbids, with the conditions behind it in then. Only the first operand that
-// tells something of the state is one. Where that held at times and the next
-// did not, the code may well keep the forbidden state away, as a lock does.
-func (m *ruleMarks) pattern(all []ast.Expr, then []int) {
-	for i, x := range all {
-		m.guard(x, true, slices.Concat(m.partsOf(all[i+1:]...), then), false)
-		if m.telling(x) {
-			return
-		}
-	}
-}
-
-// implications adds the guards of !a || b, x == nil || b, n == 0 || n <= limit
-// and paid == 0 || paid == price. Any other a || b may name two states that are
-// both allowed.
-func (m *ruleMarks) implications(all []ast.Expr) {
-	for i, x := range all[:len(all)-1] {
-		behind := m.partsOf(all[i+1:]...)
-		guard := ast.Unparen(x)
-		if not, ok := guard.(*ast.UnaryExpr); ok && not.Op == token.NOT {
-			m.guard(not.X, true, behind, false)
-			continue
-		}
-		c, ok := guard.(*ast.BinaryExpr)
-		if ok && (c.Op == token.NEQ || c.Op == token.EQL && (m.isNil(c.X) || m.isNil(c.Y) || m.compares(c, all[i+1:]))) {
-			m.guard(x, false, behind, false)
-		}
-	}
-}
-
-// compares reports that x == a, for a constant a, is followed by a comparison
-// of x with something that is no constant, or by one with < or its like. With
-// constants alone the rule lists the values x may have.
-func (m *ruleMarks) compares(first *ast.BinaryExpr, in []ast.Expr) bool {
-	x, constant := first.X, m.t.info.Types[first.Y].Value != nil
-	if !constant {
-		return false
-	}
-	found := false
-	for _, e := range in {
-		operands(e, func(o ast.Expr) {
-			c, ok := o.(*ast.BinaryExpr)
-			if !ok {
-				return
-			}
-			for _, side := range [][2]ast.Expr{{c.X, c.Y}, {c.Y, c.X}} {
-				same := types.ExprString(side[0]) == types.ExprString(x)
-				found = found || same && (c.Op != token.EQL && c.Op != token.NEQ || m.t.info.Types[side[1]].Value == nil)
-			}
-		})
-	}
-	return found
-}
-
-// alternatives reports x == a before nothing but more of x == b, for constants
-// a and b, a list of the values x may have.
-func (m *ruleMarks) alternatives(cond ast.Expr, behind []int) bool {
-	of := func(e ast.Expr) string {
-		if c, ok := ast.Unparen(e).(*ast.BinaryExpr); ok && c.Op == token.EQL && m.t.info.Types[c.Y].Value != nil {
-			return types.ExprString(c.X)
-		}
-		return ""
-	}
-	x := of(cond)
-	if x == "" {
-		return false
-	}
-	for e, n := range m.parts {
-		if slices.Contains(behind, n) && of(e) != x {
-			return false
-		}
-	}
-	return true
-}
-
-// guard gives a guard made of several conditions a mark of its own, for its
-// answer as a whole.
-func (m *ruleMarks) guard(e ast.Expr, way bool, next []int, early bool) {
-	e = ast.Unparen(e)
+// guard notes that the rule comes to the parts in next only where e is way.
+func (m *ruleMarks) guard(e ast.Expr, way bool, next []int) {
 	if len(next) == 0 || m.t.info.Types[e].Value != nil {
 		return
+	}
+	n, isTrue := m.whole(e)
+	m.rule.Guard(n, way == isTrue, next, !way)
+}
+
+// whole gives the part of a condition, and which way it goes where e is true.
+// One of several operands gets a mark for its answer as a whole.
+func (m *ruleMarks) whole(e ast.Expr) (n int, way bool) {
+	way = true
+	for {
+		e = ast.Unparen(e)
+		not, ok := e.(*ast.UnaryExpr)
+		if !ok || not.Op != token.NOT {
+			break
+		}
+		e, way = not.X, !way
 	}
 	n, ok := m.parts[e]
 	if !ok {
 		n = m.part(m.condition(e))
 		m.parts[e] = n
 	}
-	m.rule.Guard(n, way, next, early)
+	return n, way
 }
-
-// telling reports a condition that says something of the state the rule is
-// about: more than that a caller is done, that a pointer is or is not nil, or
-// that two pointers are not the same one.
-func (m *ruleMarks) telling(e ast.Expr) bool {
-	tells := false
-	operands(e, func(x ast.Expr) {
-		switch x := x.(type) {
-		case *ast.CallExpr:
-			tells = tells || !m.t.helper(x, "Done")
-		case *ast.BinaryExpr:
-			_, a := ast.Unparen(x.X).(*ast.Ident)
-			_, b := ast.Unparen(x.Y).(*ast.Ident)
-			pointers := isPointer(m.t.info.TypeOf(x.X))
-			tells = tells || !(a && b && pointers) && !m.isNil(x.X) && !m.isNil(x.Y)
-		default:
-			tells = true
-		}
-	})
-	return tells
-}
-
-func (m *ruleMarks) isNil(e ast.Expr) bool { return m.t.info.Types[e].IsNil() }
 
 func operandsOf(e ast.Expr, op token.Token) []ast.Expr {
 	if x, ok := ast.Unparen(e).(*ast.BinaryExpr); ok && x.Op == op {

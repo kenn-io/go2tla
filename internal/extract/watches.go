@@ -27,16 +27,22 @@ type watcher struct {
 	// has none, and reads those of each expression.
 	log   []int
 	reads map[ast.Expr][]int
+	// found is the place the last selector read, or nil for an entry of a map.
+	found *place
 	// given holds what each variable of the rule stands for.
 	given map[types.Object]ast.Expr
-	// bounds holds the upper bounds of the numbers the rule can fail at, by the
-	// number as written.
-	bounds map[string][]oneway.Bound
 }
 
 func newWatcher(t *translator, m *ruleMarks, body *ast.BlockStmt) *watcher {
-	w := &watcher{t: t, rule: m.rule, known: map[string]int{}, reads: map[ast.Expr][]int{}, given: map[types.Object]ast.Expr{}, bounds: map[string][]oneway.Bound{}}
-	w.findBounds(body, m.failing)
+	w := &watcher{t: t, rule: m.rule, known: map[string]int{}, reads: map[ast.Expr][]int{}, given: map[types.Object]ast.Expr{}}
+	ast.Inspect(body, func(n ast.Node) bool {
+		if s, ok := n.(*ast.AssignStmt); ok && len(s.Lhs) == 1 && len(s.Rhs) == 1 {
+			if id, ok := s.Lhs[0].(*ast.Ident); ok && t.info.Defs[id] != nil {
+				w.given[t.info.Defs[id]] = s.Rhs[0]
+			}
+		}
+		return true
+	})
 	return w
 }
 
@@ -45,20 +51,29 @@ func newWatcher(t *translator, m *ruleMarks, body *ast.BlockStmt) *watcher {
 // is where the log was before e: a pointer or a key on the way to a value tells
 // nothing of the value.
 func (w *watcher) read(e ast.Expr, value string, from int) string {
-	info := w.t.info
-	path, alias := e, false
+	info, found := w.t.info, w.found
+	w.found = nil
+	path, alias, load := e, false, ""
 	switch x := e.(type) {
 	case *ast.Ident:
-		// A variable of the rule stands for what it was given.
-		w.log = append(w.log, w.reads[w.given[info.Uses[x]]]...)
+		// A variable of the rule stands for what it was given. That of a loop
+		// is another object each time.
+		if v, ok := info.Uses[x].(*types.Var); ok {
+			if from := w.given[v]; from != nil {
+				w.log = append(w.log, w.reads[from]...)
+			} else {
+				w.log = append(w.log, -1)
+			}
+		}
 		return value
 	case *ast.SelectorExpr, *ast.IndexExpr:
 	case *ast.CallExpr:
 		sel, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr)
 		if !ok || sel.Sel.Name != "Load" || len(x.Args) != 0 {
+			w.log = append(w.log, -1) // whether a caller is done changes
 			return value
 		}
-		path, alias = sel.X, isPointer(info.TypeOf(sel.X))
+		path, alias, load = sel.X, isPointer(info.TypeOf(sel.X)), ".Load()"
 	default:
 		return value
 	}
@@ -69,26 +84,34 @@ func (w *watcher) read(e ast.Expr, value string, from int) string {
 	if _, table := typ.Underlying().(*types.Map); table {
 		return value // read for its entry, which is recorded
 	}
-	fields, way := w.fields(path)
+	fields, way, root := w.fields(path)
+	way += load // the pointer to an atomic is a value of its own
 	// A number or a text the check does not know cannot be compared with
 	// another. There is none among booleans and pointers.
 	basic, _ := typ.Underlying().(*types.Basic)
 	unknown := w.t.model.unknowns() && basic != nil && basic.Info()&types.IsBoolean == 0
 	if len(fields) == 0 || !simple(typ) || isDuration(typ) || w.t.model.handle(typ) || unknown {
-		w.rule.Unwatched()
 		w.log = append(w.log[:from], -1)
 		return value
 	}
-	key := value
+	key := w.t.names[info.Uses[root]] + way
 	for _, l := range w.loops {
 		key += " " + l.objects
 	}
 	n, ok := w.known[key]
 	if !ok {
+		at := ""
+		if found != nil {
+			// A pointer to the field alone may be written through.
+			alias = alias || found.base != ""
+			if numberField(info, e) != nil {
+				at = spot(*found)
+			}
+		}
 		c := oneway.Condition{Pos: w.t.model.position(e.Pos()), Text: types.ExprString(e)}
 		n = w.rule.Watch(c, fields, way, oneway.Value{
 			Pointer: isPointer(typ), Hidden: isString(typ), Alias: alias || strings.Contains(way, "["),
-		}, w.count(e))
+		}, at)
 		w.known[key] = n
 	}
 	w.log = append(w.log[:from], n)
@@ -98,16 +121,15 @@ func (w *watcher) read(e ast.Expr, value string, from int) string {
 
 // fields gives the fields a value is read from, outermost first, or nil where
 // it is not read from fields alone, and the way to it: the fields by their
-// declaration, and the keys of map entries as written.
-func (w *watcher) fields(path ast.Expr) ([]any, string) {
-	var fields []any
-	way := ""
+// declaration, and the keys of map entries as written. root is the variable
+// it starts at.
+func (w *watcher) fields(path ast.Expr) (fields []any, way string, root *ast.Ident) {
 	for {
 		switch x := ast.Unparen(path).(type) {
 		case *ast.SelectorExpr:
 			sel := w.t.info.Selections[x]
 			if sel == nil || sel.Kind() != types.FieldVal {
-				return nil, ""
+				return nil, "", nil
 			}
 			v := sel.Obj().(*types.Var).Origin()
 			fields = append(fields, v)
@@ -122,9 +144,9 @@ func (w *watcher) fields(path ast.Expr) ([]any, string) {
 				continue
 			}
 			slices.Reverse(fields)
-			return fields, way
+			return fields, way, x
 		default:
-			return nil, ""
+			return nil, "", nil
 		}
 	}
 }
@@ -161,70 +183,42 @@ func (w *watcher) resolve(e ast.Expr) ast.Expr {
 	}
 }
 
-// findBounds finds the numbers that a comparison at which the rule can fail
-// gives an upper bound.
-func (w *watcher) findBounds(body *ast.BlockStmt, failing map[ast.Expr]bool) {
-	ast.Inspect(body, func(n ast.Node) bool {
-		if s, ok := n.(*ast.AssignStmt); ok && len(s.Lhs) == 1 && len(s.Rhs) == 1 {
-			if id, ok := s.Lhs[0].(*ast.Ident); ok && w.t.info.Defs[id] != nil {
-				w.given[w.t.info.Defs[id]] = s.Rhs[0]
-			}
-		}
-		return true
-	})
-	flip := map[token.Token]token.Token{token.LSS: token.GTR, token.GTR: token.LSS, token.LEQ: token.GEQ, token.GEQ: token.LEQ}
-	not := map[token.Token]token.Token{token.LSS: token.GEQ, token.GEQ: token.LSS, token.GTR: token.LEQ, token.LEQ: token.GTR}
-	for e, onTrue := range failing {
-		x, ok := e.(*ast.BinaryExpr)
-		if !ok || flip[x.Op] == 0 {
-			continue
-		}
-		for _, side := range []struct {
-			number, bound ast.Expr
-			op            token.Token
-		}{{x.X, x.Y, x.Op}, {x.Y, x.X, flip[x.Op]}} {
-			op, number, bound := side.op, w.resolve(side.number), w.resolve(side.bound)
-			if onTrue {
-				op = not[op]
-			}
-			if op != token.LEQ && op != token.LSS || numberField(w.t.info, number) == nil {
-				continue
-			}
-			b := oneway.Bound{Text: types.ExprString(bound), Strict: op == token.LSS}
-			if v := w.t.info.Types[bound].Value; v != nil {
-				b.Text, b.Constant = constant.ToInt(v).ExactString(), true
-			}
-			text := types.ExprString(number)
-			w.bounds[text] = append(w.bounds[text], b)
-		}
+// room gives how far a comparison is from making the rule fail, or false for
+// one that is no comparison of two integers by their order.
+func (w *watcher) room(e ast.Expr, failsWhereTrue bool) (oneway.Room, bool) {
+	x, ok := e.(*ast.BinaryExpr)
+	if !ok || !isInteger(w.t.info.TypeOf(x.X)) {
+		return oneway.Room{}, false
 	}
+	low, high, least := x.X, x.Y, 0
+	switch x.Op {
+	case token.LSS:
+		least = 1
+	case token.LEQ:
+	case token.GTR:
+		low, high, least = x.Y, x.X, 1
+	case token.GEQ:
+		low, high = x.Y, x.X
+	default:
+		return oneway.Room{}, false
+	}
+	if failsWhereTrue {
+		low, high, least = high, low, 1-least
+	}
+	return oneway.Room{Low: w.side(low), High: w.side(high), Least: least}, true
 }
 
-// count gives what is known of a number with an upper bound, or nil for any
-// other value and for a number whose object the check cannot name.
-func (w *watcher) count(e ast.Expr) *oneway.Count {
-	bounds := w.bounds[types.ExprString(ast.Unparen(e))]
-	x, ok := ast.Unparen(e).(*ast.SelectorExpr)
-	if !ok || len(bounds) == 0 || numberField(w.t.info, x) == nil {
-		return nil
-	}
-	chain, base := []*ast.SelectorExpr{x}, ast.Unparen(x.X)
-	for {
-		inner, ok := base.(*ast.SelectorExpr)
-		if !ok {
-			break
+func (w *watcher) side(e ast.Expr) oneway.Side {
+	e = w.resolve(e)
+	if v := w.t.info.Types[e].Value; v != nil {
+		n, exact := constant.Int64Val(constant.ToInt(v))
+		if exact && !pastChecker(v) {
+			return oneway.Side{Constant: true, Value: int(n)}
 		}
-		chain, base = append(chain, inner), ast.Unparen(inner.X)
+	} else if read := w.reads[e]; len(read) == 1 {
+		return oneway.Side{Value: read[0]}
 	}
-	if _, ok := base.(*ast.Ident); !ok {
-		return nil
-	}
-	p, _, entry, ok := w.t.placeOf(x, chain, base, false)
-	at := spot(p)
-	if !ok || entry != nil || at == "" {
-		return nil
-	}
-	return &oneway.Count{Spot: at, Bounds: bounds}
+	return oneway.Side{Value: -1}
 }
 
 // spot names a number in the heap: its object, and the fields that lead to it
@@ -270,82 +264,33 @@ func addsToItself(s *ast.AssignStmt) bool {
 	return ok && (x.Op == token.ADD || x.Op == token.SUB) && types.ExprString(ast.Unparen(x.X)) == types.ExprString(s.Lhs[0])
 }
 
-// markWrites notes the fields the body of a function sets, for a function a
-// caller runs. Which of its statements a state comes to does not matter here.
-func (l *lowerer) markWrites(body *ast.BlockStmt) {
-	if l.p.marks == nil || l.r.index == 0 || l.wrote[body] {
+// callerMarks gives the marks for code a caller runs, and nil for Setup.
+func (l *lowerer) callerMarks() *oneway.Marks {
+	if l.p == nil || l.r == nil || l.r.index == 0 {
+		return nil
+	}
+	return l.p.marks
+}
+
+// written notes the field a store of a caller goes to. Each store of the model
+// into a field or a whole object is written by path or store. One through a
+// pointer to a single field names no field; see fixed in watcher.read.
+func (p place) written() {
+	if p.marks == nil {
 		return
 	}
-	l.wrote[body] = true
-	info := l.info.base
-	var set func(ast.Expr)
-	var whole func(types.Type)
-	whole = func(t types.Type) {
-		if st, ok := t.Underlying().(*types.Struct); ok {
-			for f := range st.Fields() {
-				l.p.marks.Written(f.Origin())
-				whole(f.Type())
-			}
+	if p.last != nil {
+		p.marks.Written(p.last.Origin())
+	}
+	writeAll(p.marks, p.typ)
+}
+
+// writeAll notes the fields of a struct that is stored whole.
+func writeAll(marks *oneway.Marks, t types.Type) {
+	if st, ok := t.Underlying().(*types.Struct); ok {
+		for f := range st.Fields() {
+			marks.Written(f.Origin())
+			writeAll(marks, f.Type())
 		}
 	}
-	set = func(e ast.Expr) {
-		if t := info.TypeOf(e); t != nil {
-			whole(t)
-		}
-		switch x := ast.Unparen(e).(type) {
-		case *ast.SelectorExpr:
-			if sel := info.Selections[x]; sel != nil && sel.Kind() == types.FieldVal {
-				l.p.marks.Written(sel.Obj().(*types.Var).Origin())
-			}
-		case *ast.IndexExpr:
-			set(x.X)
-		case *ast.StarExpr:
-			set(x.X)
-		}
-	}
-	ast.Inspect(body, func(n ast.Node) bool {
-		switch x := n.(type) {
-		case *ast.AssignStmt:
-			for _, to := range x.Lhs {
-				set(to)
-			}
-		case *ast.IncDecStmt:
-			set(x.X)
-		case *ast.UnaryExpr:
-			if x.Op == token.AND {
-				set(x.X)
-			}
-		case *ast.RangeStmt:
-			for _, to := range []ast.Expr{x.Key, x.Value} {
-				if to != nil && x.Tok == token.ASSIGN {
-					set(to)
-				}
-			}
-		case *ast.CompositeLit:
-			// Other code reads the object by the fields it is made with.
-			if t := info.TypeOf(x); t != nil {
-				whole(t)
-			}
-		case *ast.CallExpr:
-			// A method may set what it is called on, and a call what it is
-			// given: clear(s.m), s.n.Add(1).
-			if sel, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr); ok && info.Selections[sel] != nil {
-				set(sel.X)
-			}
-			obj, _ := callTarget(info, x.Fun)
-			fn, _ := obj.(*types.Func)
-			own := fn != nil && l.home.decls[fn.Origin()] != nil
-			for _, arg := range x.Args {
-				t := info.TypeOf(arg)
-				if _, basic := t.Underlying().(*types.Basic); !basic {
-					set(arg)
-				}
-				// Code of another package may set any field of what it is given.
-				if p, ok := t.Underlying().(*types.Pointer); ok && !own {
-					whole(p.Elem())
-				}
-			}
-		}
-		return true
-	})
 }

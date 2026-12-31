@@ -53,6 +53,8 @@ type world struct {
 	name  string
 }
 
+func made(w *world) bool { return w.m == 3 && w.b != nil }
+
 func empty() *world { return &world{name: "<<\"GoOneWay\", {}>>"} }
 
 func full() *world {
@@ -117,6 +119,9 @@ func (r *ruleWriter) about(from string, depth int) string {
 	}
 	if from != "" && r.IntN(5) == 0 {
 		return from + ".ok"
+	}
+	if r.IntN(12) == 0 {
+		return "go2tla.Done(\"" + r.pick("a", "b") + "\")"
 	}
 	if r.IntN(12) == 0 {
 		return "(w.name " + r.pick("==", "!=", "<") + " \"GoReached\")"
@@ -204,6 +209,60 @@ type oneRule struct{ scenario }
 
 func (o oneRule) read(context.Context) (*scenario, error) { s := o.scenario; return &s, nil }
 
+// written stores a generated package and reads it as a check does. It is in
+// this module, so that go2tla.All means what it does for a user, and formatted,
+// since a search of this directory finds the file while the test runs.
+func written(t *testing.T, source string) (*checked, func(name string) ast.Node) {
+	t.Helper()
+	dir, err := os.MkdirTemp("testdata", "written")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	tidy, err := format.Source([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "written.go")
+	WriteTestFile(t, file, string(tidy), 0o600)
+	src, err := parseFresh(t.Context(), file, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return src, func(name string) ast.Node {
+		fn, err := find(src.file, file, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fn
+	}
+}
+
+// The numbers of the marks must not run into those of the values, in a check
+// with far more conditions than any we know.
+func TestAsManyMarksAsAnyCheckHas(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("package many\n\nimport \"sync\"\n\ntype world struct {\n\tmu sync.Mutex\n\tn, m int\n\tok bool\n}\n\nfunc start() *world { return &world{} }\n\nfunc asks(w *world) {\n\tw.mu.Lock()\n\tdefer w.mu.Unlock()\n\tif w.n == 1")
+	for i := range 249 {
+		fmt.Fprintf(&source, " ||\nw.n == %d", i+2)
+	}
+	source.WriteString(" {\n\t\tw.ok = true\n\t}\n}\n\nfunc caller(w *world) {\n\tw.mu.Lock()\n\tw.m++\n\tw.m--\n\tw.mu.Unlock()\n" + strings.Repeat("\tasks(w)\n", 70) + "}\n\nfunc rule(w *world) bool { return w.m <= 1 && !w.ok }\n")
+	src, at := written(t, source.String())
+	_, err := everystate.Find(t.Context(), os.Stderr)
+	Report(t, err)
+	s := oneRule{scenario{
+		src: src, setup: at("start"), rules: []extract.GoRule{{Name: "Rule", Func: at("rule")}},
+		actors: []extract.Actor{{Name: "a", Func: at("caller")}},
+	}}
+	var seen oneway.Report
+	if err := checkScenario(t.Context(), s, "", []Option{OneWay(&seen)}); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen.Conditions) != 250 || len(seen.Rules) != 1 || seen.Unread {
+		t.Errorf("want 250 conditions and one rule, got %d and %v", len(seen.Conditions), seen.Rules)
+	}
+}
+
 // The log follows what a rule reads, and may read nothing the rule does not: a
 // rule asks for nil first, and a read outside of that would end the check. So
 // the result and every word of its message are the same without the log.
@@ -223,34 +282,7 @@ func TestTheLogReadsNothingTheRuleDoesNot(t *testing.T) {
 		texts[i] = r.rule(fmt.Sprintf("rule%d", i))
 		source.WriteString(texts[i])
 	}
-	// In this module, so that go2tla.All means what it does for a user.
-	dir, err := os.MkdirTemp("testdata", "guarded")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	file := filepath.Join(dir, "guarded.go")
-	// Formatted, since a search of this directory finds the file while the
-	// test runs.
-	store := func(text string) {
-		tidy, err := format.Source([]byte(text))
-		if err != nil {
-			t.Fatal(err)
-		}
-		WriteTestFile(t, file, string(tidy), 0o600)
-	}
-	store(source.String())
-	src, err := parseFresh(t.Context(), file, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	at := func(name string) ast.Node {
-		fn, err := find(src.file, file, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return fn
-	}
+	src, at := written(t, source.String())
 	found, err := everystate.Find(t.Context(), os.Stderr)
 	Report(t, err)
 	t.Setenv("TMPDIR", t.TempDir())
@@ -260,6 +292,10 @@ func TestTheLogReadsNothingTheRuleDoesNot(t *testing.T) {
 			src: src, setup: at(setup), rules: []extract.GoRule{{Name: "Rule", Func: at(rule)}},
 			actors: []extract.Actor{{Name: "a", Func: at("swaps")}, {Name: "b", Func: at("makes")}},
 		}}
+		if rule != "asks" {
+			// From empty no state is like this, which the check says after a pass.
+			s.reached = []extract.GoRule{{Name: "Made", Func: at("made")}}
+		}
 		return said(checkScenario(t.Context(), s, "", opts))
 	}
 	var mu sync.Mutex
@@ -287,7 +323,7 @@ func TestTheLogReadsNothingTheRuleDoesNot(t *testing.T) {
 	group.Wait()
 	t.Log(results)
 	// Rules that all end one way, or are mostly refused, would say little.
-	for _, kind := range []string{"pass", "violated", "failed", "refused"} {
+	for _, kind := range []string{"pass", "stopped", "violated", "failed", "refused"} {
 		if results[kind] == 0 || results["refused"] > rules/2 {
 			t.Errorf("want some rules to end as %q, and few refused, got %v", kind, results)
 		}
@@ -301,10 +337,7 @@ sed -i.bak 's/^GoRule1 == GoSetUp => /&(goHeap[goHeap[goRoot]["a"]]["n"] = 0 \\\
 exec '`+found.Path+`' "$@"
 `, 0o700)
 	rest := "\nfunc asks(w *world) bool { return w.a == nil || w.a.n >= 0 }\n"
-	store(source.String() + rest)
-	if src, err = parseFresh(t.Context(), file, nil); err != nil {
-		t.Fatal(err)
-	}
+	src, at = written(t, source.String()+rest)
 	if got := verdict("empty", "asks", OneWay(&oneway.Report{})); got != "pass " {
 		t.Fatalf("want the rule to pass, got %s", got)
 	}

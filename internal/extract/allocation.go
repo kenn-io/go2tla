@@ -210,6 +210,9 @@ func (l *lowerer) objectAt(pos token.Pos, key, value, kind string, holds types.T
 // they are. A new map starts with no marks from range loops.
 func (l *lowerer) makeObject(pos token.Pos, key string, a allocation) {
 	pool := l.pool(pos, a.kind, a.holds)
+	if marks := l.callerMarks(); marks != nil && a.holds != nil {
+		writeAll(marks, a.holds)
+	}
 	var store string
 	if len(a.cells) == 0 {
 		store = pool.put(a.object, "@")

@@ -552,6 +552,14 @@ func (t *translator) expr(e ast.Expr) string {
 	w.reads[e] = slices.Clone(w.log[from:])
 	if n, ok := t.marks.parts[e]; ok {
 		t.marks.rule.Reads(n, w.log[from:])
+		if _, compares := e.(*ast.BinaryExpr); !compares && len(w.log) == from+1 && w.log[from] >= 0 {
+			t.marks.rule.Flag(n)
+		}
+		if onTrue, ok := t.marks.failing[e]; ok {
+			if room, ok := w.room(e, onTrue); ok {
+				t.marks.rule.Compares(n, room)
+			}
+		}
 		return t.marks.of(n, text)
 	}
 	return text

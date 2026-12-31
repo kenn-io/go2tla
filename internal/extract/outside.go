@@ -1396,6 +1396,9 @@ func (l *lowerer) fillOne(call *ast.CallExpr, e ast.Expr) {
 				l.refuse(pos, "%s fills a %s through an interface, and a scenario check does not yet fill a struct with a field whose address the code keeps", types.ExprString(call.Fun), types.TypeString(elem, l.qualify))
 				return
 			}
+			if marks := l.callerMarks(); marks != nil {
+				writeAll(marks, elem)
+			}
 			full, _ := l.filled(elem)
 			b.WriteString(" ELSE IF GoTypeOf(filled) = " + quoted[i] + " THEN {" + kept + ", " + after("!.h[GoValueOf(filled)] = "+l.zero(elem)) + ", " + after("!.h[GoValueOf(filled)] = "+l.ownLengths(full)) + "}")
 		}

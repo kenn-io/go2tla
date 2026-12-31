@@ -55,6 +55,12 @@ func (t *translator) read(x *ast.SelectorExpr, atomic bool) string {
 	}
 
 	p, root, entry, ok := t.placeOf(x, chain, base, atomic)
+	if t.marks != nil {
+		t.marks.watcher.found = nil
+		if ok && entry == nil {
+			t.marks.watcher.found = &p
+		}
+	}
 	switch {
 	case !ok:
 		return "FALSE"
