@@ -89,7 +89,7 @@ var buildSettings = sync.OnceValues(func() (map[string]string, bool) {
 	settings := make(map[string]string)
 	for _, s := range info.Settings {
 		switch s.Key {
-		case "-tags", "GOOS", "GOARCH", "CGO_ENABLED", "-race", "-msan", "-asan":
+		case "-tags", "GOOS", "GOARCH", "CGO_ENABLED", "-race", "-msan", "-asan", "-trimpath":
 			settings[s.Key] = s.Value
 		}
 	}
