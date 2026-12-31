@@ -16,11 +16,11 @@ import (
 // after the first o, and its capacity is the array's less o: s[lo:hi] is
 // the same array with o + lo and hi - lo.
 //
-// An array is an object in the heap: [e |-> the elements, c |-> the
+// An array is an object in the heap: [range |-> the elements, const |-> the
 // capacity]. Two slices that share an array see each other's appends, as
 // they do in Go. make and a literal fix the capacity. Go does not say how
 // much room append leaves when it moves a slice to a new array, so such an
-// array has c = -1, the capacity is open, and e holds as many elements as
+// array has const = -1, the capacity is open, and range holds as many elements as
 // the array is known to have room for.
 
 // nilSlice is the nil slice.
@@ -72,7 +72,7 @@ func (l *lowerer) elementPlace(x *ast.IndexExpr, st *types.Slice) (place, bool) 
 // index. Only the access to the TLA+ sequence counts from one.
 func indexInArray(s, i string) string { return s + ".o + " + i }
 
-func elementField(index string) string { return ".e[" + index + " + 1]" }
+func elementField(index string) string { return "." + ArrayElements + "[" + index + " + 1]" }
 
 // elementAt gives the place of s[i] for an index in range.
 func elementAt(s, i string) place {
@@ -81,13 +81,13 @@ func elementAt(s, i string) place {
 
 // elementsOf is the sequence of the elements of slice s.
 func elementsOf(s string) string {
-	return "(IF " + s + `.a = "" THEN <<>> ELSE SubSeq(s.h[` + s + ".a].e, " + s + ".o + 1, " + indexInArray(s, s+".n") + "))"
+	return "(IF " + s + `.a = "" THEN <<>> ELSE SubSeq(s.h[` + s + ".a]." + ArrayElements + ", " + s + ".o + 1, " + indexInArray(s, s+".n") + "))"
 }
 
 // fillElements writes value into just the elements of s. The sequence
 // index k counts from one, so the first offset elements stay as they are.
 func fillElements(s, value string) string {
-	path := ".h[" + s + ".a].e"
+	path := ".h[" + s + ".a]." + ArrayElements
 	end := indexInArray(s, s+".n")
 	return "!" + path + " = [k \\in DOMAIN s" + path + " |-> IF " + s + ".o < k /\\ k <= " + end + " THEN " + value + " ELSE s" + path + "[k]]"
 }
@@ -98,7 +98,7 @@ func sliceAt(a, offset, n string) string {
 }
 
 func arrayObject(elements, capacity string) string {
-	return "[e |-> " + elements + ", c |-> " + capacity + "]"
+	return "[" + ArrayElements + " |-> " + elements + ", " + ArrayLength + " |-> " + capacity + "]"
 }
 
 // array takes the next array from the pool of this place in the source,
@@ -206,19 +206,20 @@ func (l *lowerer) appended(call *ast.CallExpr) bool {
 	next := l.next()
 	// The pool runs out only for an append that moves: one with nothing
 	// to add, or with room, makes nothing.
-	move := pool.put(arrayObject("SubSeq(arr.e, from.o + 1, end) \\o add", "-1"), "heap")
+	move := pool.put(arrayObject("SubSeq(elements, from.o + 1, end) \\o add", "-1"), "heap")
 	// The slice's elements are the n after the first o of its array, and
 	// its room is the array's capacity less o.
 	l.emit(call.Pos(), "LET from == "+from+" add == "+add+" more == Len(add) end == from.o + from.n\n"+
 		`        arr == IF from.a = "" THEN `+arrayObject("<<>>", "0")+" ELSE s.h[from.a]\n"+
-		"        room == (IF arr.c = -1 THEN Len(arr.e) ELSE arr.c) - from.o\n"+
-		"        stay == [s EXCEPT !.h[from.a].e = SubSeq(arr.e, 1, end) \\o add \\o SubSeq(arr.e, end + more + 1, Len(arr.e)), "+write(key)+" = "+sliceAt("from.a", "from.o", "from.n + more")+", !.pc = "+next+"]\n"+
+		"        elements == arr."+ArrayElements+" size == arr."+ArrayLength+"\n"+
+		"        room == (IF size = -1 THEN Len(elements) ELSE size) - from.o\n"+
+		"        stay == [s EXCEPT !.h[from.a]."+ArrayElements+" = SubSeq(elements, 1, end) \\o add \\o SubSeq(elements, end + more + 1, Len(elements)), "+write(key)+" = "+sliceAt("from.a", "from.o", "from.n + more")+", !.pc = "+next+"]\n"+
 		"        new == "+pool.next+"\n"+
 		"        move(heap) == [s EXCEPT "+move+", "+write(key)+" = "+sliceAt("new", "0", "from.n + more")+", !.pc = "+next+"]\n"+
 		"    IN IF more = 0 THEN "+tla.Transition(next, write(key)+" = from")+"\n"+
 		"       ELSE IF from.n + more <= room THEN {stay}\n"+
-		`       ELSE IF from.a = "" \/ arr.c # -1 THEN (IF `+pool.full+" THEN "+pool.halt+" ELSE {move(s.h)})\n"+
-		"       ELSE {stay} \\cup (IF "+pool.full+" THEN "+pool.halt+" ELSE {move([s.h EXCEPT ![from.a].c = had]) : had \\in Len(arr.e)..(end + more - 1)})")
+		`       ELSE IF from.a = "" \/ size # -1 THEN (IF `+pool.full+" THEN "+pool.halt+" ELSE {move(s.h)})\n"+
+		"       ELSE {stay} \\cup (IF "+pool.full+" THEN "+pool.halt+" ELSE {move([s.h EXCEPT ![from.a]."+ArrayLength+" = had]) : had \\in Len(elements)..(end + more - 1)})")
 	l.setResults(call, key)
 	return true
 }
@@ -293,12 +294,14 @@ func (l *lowerer) sliceBounds(x *ast.SliceExpr, length, slice string) (low, high
 }
 
 func (l *lowerer) sliceCapacity(x *ast.SliceExpr, s, high string) string {
-	known := "(IF " + s + `.a = "" THEN 0 ELSE IF s.h[` + s + ".a].c = -1 THEN Len(s.h[" + s + ".a].e) ELSE s.h[" + s + ".a].c) - " + s + ".o"
+	array := "s.h[" + s + ".a]."
+	size, length := array+ArrayLength, "Len("+array+ArrayElements+")"
+	known := "(IF " + s + `.a = "" THEN 0 ELSE IF ` + size + " = -1 THEN " + length + " ELSE " + size + ") - " + s + ".o"
 	// The model holds the elements an array is known to have. Where an
 	// append moved a slice, the array it left may have more room than
 	// that, open or found by a later append, and Go does not say what
 	// the elements past them are. Past its capacity Go stops.
-	open := s + `.a # "" /\ ` + high + " > Len(s.h[" + s + ".a].e) - " + s + ".o /\\ (s.h[" + s + ".a].c = -1 \\/ " + high + " <= s.h[" + s + ".a].c - " + s + ".o)"
+	open := s + `.a # "" /\ ` + high + " > " + length + " - " + s + ".o /\\ (" + size + " = -1 \\/ " + high + " <= " + size + " - " + s + ".o)"
 	l.halts(x.Pos(), open, types.ExprString(x)+" reaches past the elements of a slice that an append moved, and Go does not say how much room it left")
 	return known
 }

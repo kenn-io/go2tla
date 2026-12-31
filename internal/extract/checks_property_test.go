@@ -511,7 +511,7 @@ func CheckObjectFieldPaths(t testing.TB, names []string, i int) {
 	if i+1 < len(names) {
 		id = "(" + id + `) \o "/` + strings.Join(names[i+1:], ".") + `"`
 	}
-	want := ".h[" + id + `]["v"]`
+	want := ".h[" + id + `]["var"]`
 	if leaf.path() != want || leaf.base != "obj" || element.base != "" {
 		t.Fatalf("field %s, want %s based on obj, slice element %s", leaf.path(), want, element.path())
 	}
@@ -527,7 +527,7 @@ func CheckObjectFieldPaths(t testing.TB, names []string, i int) {
 	}
 	lookup := `(IF goRoot # "" /\ 0 \in DOMAIN goHeap[goRoot] THEN goHeap[goRoot][0]["P"] ELSE "")`
 	wantID := strings.Replace(id, "obj", lookup, 1)
-	if !strings.Contains(rules[0].Expr, "goHeap["+wantID+`]["v"]`) {
+	if !strings.Contains(rules[0].Expr, "goHeap["+wantID+`]["var"]`) {
 		t.Fatalf("rule %s missed cell %s", rules[0].Expr, wantID)
 	}
 }

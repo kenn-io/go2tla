@@ -210,7 +210,7 @@ func (d draw) slice(arrays ...string) string {
 func (d draw) job() string { return fmt.Sprintf("%q", d.from("", firstJob, otherJob)) }
 
 func (d draw) array(item func() string) string {
-	return "[e |-> <<" + item() + ", " + item() + ", " + item() + ">>, c |-> " + d.from("-1", "3", "4") + "]"
+	return "[range |-> <<" + item() + ", " + item() + ", " + item() + ">>, const |-> " + d.from("-1", "3", "4") + "]"
 }
 
 func (d draw) callers(sends bool) string {
@@ -278,7 +278,7 @@ func (d draw) world() world {
 	w.heap[idsID], w.heap[moreID], w.heap[jobsID] = d.array(d.number), d.array(d.number), d.array(d.job)
 	w.heap[countID] = d.from("<<>>", "[a |-> "+d.number()+"]", "[a |-> "+d.number()+", b |-> "+d.number()+"]", `("x y" :> `+d.number()+` @@ "a" :> `+d.number()+")")
 	w.heap[callsID] = "[buf |-> <<" + strings.Join(d.list(2, d.number), ", ") + ">>, cap |-> 2, closed |-> " + d.from("TRUE", "FALSE") + ", rq |-> " + d.callers(false) + ", sq |-> " + d.callers(true) + "]"
-	w.heap[sharedID] = "[v |-> " + d.number() + "]"
+	w.heap[sharedID] = "[var |-> " + d.number() + "]"
 	w.locals["1.d"], w.locals["1.n"], w.locals["1.ids"] = fmt.Sprintf("%q", deskID), d.number(), d.slice(idsID, moreID)
 	w.locals["1.shared"], w.locals["1.got"] = fmt.Sprintf("%q", sharedID), d.number()
 	w.locals["1.result"], w.locals["1.turn"] = d.job(), d.number()

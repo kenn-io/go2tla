@@ -626,12 +626,13 @@ func (l *lowerer) reachedByPointer(e ast.Expr) bool {
 // not a struct, as GoField(goRoot, "N"). A struct field's cell holds the
 // struct, as goHeap[GoCell(goRoot, "Org")]["Done"], and a field of it that
 // lives in a cell is GoField(GoCell(goRoot, "Org"), "ID"). An array's cell
-// holds its elements in e, which GoField reads.
+// holds its elements, which GoField reads. GoField of a struct stops the checker:
+// its cell has neither of the two fields.
 const fieldCellOperators = `\* The identity of the cell of the field f, a path as "A.B", of the object o.
 GoCell(o, f) == o \o "/" \o f
 \* The value of the field f of the object o, which lives in a cell of its own:
-\* its v, or the elements of an array.
-GoField(o, f) == LET c == goHeap[GoCell(o, f)] IN IF "v" \in DOMAIN c THEN c["v"] ELSE c["e"]
+\* its value, or the elements of an array.
+GoField(o, f) == LET c == goHeap[GoCell(o, f)] IN IF "` + CellValue + `" \in DOMAIN c THEN c["` + CellValue + `"] ELSE c["` + ArrayElements + `"]
 `
 
 // fieldCellAddress gives the cell of the field that sel names, which lives

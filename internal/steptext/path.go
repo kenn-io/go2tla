@@ -320,7 +320,7 @@ func (s *step) writtenAfter(id string) bool {
 // gave finds the line that gave an element of an array its value. It is not
 // valid where the step did not.
 func (s *step) gave(cell cellOf) (at token.Position, ok bool) {
-	f := s.ofObject(cell.array).part(`"e"`).part(strconv.Itoa(cell.index + 1))
+	f := s.ofObject(cell.array).part(elementsKey).part(strconv.Itoa(cell.index + 1))
 	places, ok := s.makers(&shown{followed: f})
 	if !ok || len(places) == 0 {
 		return token.Position{}, ok
@@ -413,7 +413,7 @@ func (s *step) ofWhole(id string) *shown {
 	case extract.CellObject:
 		// One that holds neither is of a kind the model has a form of its own for,
 		// as what sync.OnceFunc makes.
-		for _, field := range []string{"v", "e"} {
+		for _, field := range []string{extract.CellValue, extract.ArrayElements} {
 			if value := s.ending(f); value != nil {
 				if _, ok := value.at(field); ok {
 					return s.shows(f.part(strconv.Quote(field)), o.Type)
@@ -421,7 +421,7 @@ func (s *step) ofWhole(id string) *shown {
 			}
 		}
 	case extract.ArrayObject:
-		all.parts = []*shown{s.shows(f.part(`"e"`), types.NewArray(o.Type, 0))}
+		all.parts = []*shown{s.shows(f.part(elementsKey), types.NewArray(o.Type, 0))}
 	}
 	return all
 }
@@ -733,11 +733,9 @@ func (s *step) takesLock() {
 		is, ok2 = s.is.object(id)
 		name = s.names[id]
 	}
-	// An object that holds one value has it in a field of the model's own.
-	wrapped := !at.Local && s.Reader.object(s.lockedObject(s.was, s.by)).Kind != extract.StructObject
-	for i, field := range at.Fields[:max(0, len(at.Fields)-1)] {
+	for _, field := range at.Fields[:max(0, len(at.Fields)-1)] {
 		is, _ = is.at(field)
-		if i > 0 || !wrapped || field != "v" {
+		if field != extract.CellValue {
 			name += "." + field
 		}
 	}

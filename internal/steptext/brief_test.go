@@ -62,7 +62,7 @@ func TestAWokenCallerGoesOn(t *testing.T) {
 	p := newProgram(t)
 	state := func(first, wake string) map[string]string {
 		return map[string]string{
-			"goHeap": fmt.Sprintf("(%q :> [e |-> <<%s>>, c |-> -1])", idsID, first), "goLocals": "[A |-> <<>>]",
+			"goHeap": fmt.Sprintf("(%q :> [range |-> <<%s>>, const |-> -1])", idsID, first), "goLocals": "[A |-> <<>>]",
 			"goPC": "[A |-> 0]", "goWake": "[A |-> " + wake + "]",
 		}
 	}
@@ -96,7 +96,7 @@ func TestObjectsAlikeShareALine(t *testing.T) {
 	made := func(id, value string) {
 		number := id[strings.Index(id, "#")+1:]
 		p.objects[id] = extract.Object{Kind: extract.CellObject, Name: "n", Number: number, Type: types.Typ[types.Int]}
-		heap = append(heap, fmt.Sprintf("%q :> [v |-> %s]", id, value))
+		heap = append(heap, fmt.Sprintf("%q :> [var |-> %s]", id, value))
 	}
 	for _, i := range []int{1, 10, 11, 12, 2, 3, 4, 5, 6, 7, 8, 9} {
 		made(fmt.Sprintf("var@p.go:1#A.%d", i), "0")

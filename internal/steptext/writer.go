@@ -333,7 +333,7 @@ func (w *writer) slice(n *node, u *types.Slice) (string, bool) {
 	if err1 != nil || err2 != nil || !found || w.depth > 3 {
 		return "", false
 	}
-	parts, ok := array.fields("e", "c")
+	parts, ok := array.fields(extract.ArrayElements, extract.ArrayLength)
 	if !ok || parts[0].kind != tuple || from < 0 || size < 0 || from+size > len(parts[0].items) {
 		return "", false
 	}

@@ -22,7 +22,7 @@ func TestSliceWritesAgreeWithGo(t *testing.T) {
 		},
 	}, func(b *box) string {
 		x := b.list
-		return fmt.Sprintf(`Box["out"] = %d /\ goHeap[Box["list"].a].e = <<%d, %d, %d, %d, %d, %d>>`,
+		return fmt.Sprintf(`Box["out"] = %d /\ goHeap[Box["list"].a].range = <<%d, %d, %d, %d, %d, %d>>`,
 			b.out, x[0], x[1], x[2], x[3], x[4], x[5])
 	})
 }
