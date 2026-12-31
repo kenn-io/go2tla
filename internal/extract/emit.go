@@ -459,7 +459,7 @@ func (p *Program) Flow(contract, rules string) string {
 	// makes none has no such step.
 	if len(done) > 0 {
 		bodyBuf.WriteString(closeDone(p.doneZero))
-		actions = append(actions, "GoCloseDone")
+		actions = append(actions, CloseDone)
 	}
 	actions = append(actions, "(("+strings.Join(allDone, " /\\ ")+") /\\ goFatal = \"\" /\\ goStop = \"\" /\\ UNCHANGED goData)")
 	fmt.Fprintf(&bodyBuf, "GoNext ==\n  \\/ %s\n", strings.Join(actions, "\n  \\/ "))
@@ -736,6 +736,10 @@ func emitStepOperators(b *strings.Builder, spawns bool) {
 // first synchronization point.
 const StartStep = "GoStarts"
 
+// CloseDone is the action in which a channel a Done method gave closes, which
+// no caller does.
+const CloseDone = "GoCloseDone"
+
 // actorPrefix names a runner's actions, including its instance number
 // when a go statement starts the routine.
 func (r *routine) actorPrefix(n int) string {
@@ -778,6 +782,9 @@ func writeDispatch[T any](b *strings.Builder, pc string, items []T, key func(T) 
 // select the action by binary search on the runner's program counter.
 // The instruction walk supplies the actions in increasing pc order.
 func (r *routine) dispatch(b *strings.Builder, list []pcAction) []string {
+	// The checker looks through a definition that is only another's call, and
+	// names the step after that one, which says nothing of the actor. So each
+	// name of an actor's own has a condition of its own.
 	const groupThreshold = 3
 	runners := r.runners()
 	var actions []string
@@ -789,7 +796,7 @@ func (r *routine) dispatch(b *strings.Builder, list []pcAction) []string {
 			}
 			for n, actor := range runners {
 				name := r.actionName(n, a.pc)
-				fmt.Fprintf(b, "%s == %s(%s)\n", name, a.name, quote(actor))
+				fmt.Fprintf(b, "%s == goPC[%s] = %d /\\ %s(%[2]s)\n", name, quote(actor), a.pc, a.name)
 				actions = append(actions, name)
 			}
 		}
@@ -809,8 +816,6 @@ func (r *routine) dispatch(b *strings.Builder, list []pcAction) []string {
 	}
 	for n, actor := range runners {
 		name := r.actorPrefix(n) + "Step"
-		// The checker looks through a definition that is only another's
-		// call, and names the step GoStep, which says nothing of the actor.
 		fmt.Fprintf(b, "%s == goPC[%s] > 0 /\\ %s(%[2]s)\n", name, quote(actor), step)
 		actions = append(actions, name)
 	}

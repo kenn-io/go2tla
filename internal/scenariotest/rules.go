@@ -36,10 +36,16 @@ func Breaks[T any](t *testing.T, setup func() T, run func(T), name string, rule 
 	Followed(t, One(setup, run, name, rule).ExpectViolation(t, name))
 }
 
-// Followed requires that the checker could take each step of a counterexample
-// again. One it cannot names no line of Go.
+// Followed requires that each step of a counterexample names who took it and
+// where, and that the checker could take it again. One it cannot names no line
+// for what it changed.
 func Followed(t testing.TB, v *go2tla.Violation) {
 	t.Helper()
+	for _, step := range v.Steps {
+		if strings.HasPrefix(step, "Go") || strings.HasPrefix(step, "Actor") {
+			t.Errorf("a step has the name it has in the model: %s", step)
+		}
+	}
 	for _, line := range v.Final {
 		if strings.HasPrefix(line, "(the check could not follow ") {
 			t.Errorf("%s:\n%s", line, strings.Join(v.Steps, "\n"))

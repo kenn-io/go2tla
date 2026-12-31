@@ -666,7 +666,7 @@ final state:
       counter {n: 1}
 ```
 
-A step is named by the synchronization point it starts at. Step 6 is the second `Lock` of `First` and the write after it. Step 8 writes 1 over 1, and an update is lost.
+A step is named by the synchronization point it starts at. The one step that no caller takes is `a Done channel closes`: a channel that a context's `Done` method gave may close at any time. Step 6 is the second `Lock` of `First` and the write after it. Step 8 writes 1 over 1, and an update is lost.
 
 Step 1 is where the callers start. Every caller runs its code up to its first synchronization point in that one step, one caller after another. No other caller can see that code run without a data race, so a state in which some callers have started and some have not would be one more state the checker stores that no caller could tell apart. A caller that can return before its first synchronization point is the exception: it starts in a step of its own, because `GoDone` shows when it returned, and it may return before another caller starts or after another has returned. A caller whose start stops the program in that step stops the callers after it from starting. When a caller stops the program in its start, the result names where, as [`TestAStopBeforeTheFirstLockSaysWhere`](../internal/scenarios/steps/starts_test.go) shows.
 

@@ -196,6 +196,8 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 				}
 			} else if step.Action == extract.StartStep {
 				last, label = started(p, step.State["goPC"])
+			} else if step.Action == extract.CloseDone {
+				label = "a Done channel closes"
 			}
 			v.Steps = append(v.Steps, steps.Step(i, label))
 			final = step.State
