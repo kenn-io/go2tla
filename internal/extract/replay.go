@@ -86,7 +86,7 @@ func (p *Program) Replay(actions []string, states []map[string]string) string {
 
 	var b strings.Builder
 	b.WriteString(module)
-	var stops, dispatch []string
+	var stops, dispatch, ones, writes []string
 	for _, index := range slices.Sorted(maps.Keys(needed)) {
 		r := p.routines[index]
 		at := []string{"0"}
@@ -102,9 +102,23 @@ func (p *Program) Replay(actions []string, states []map[string]string) string {
 		among := "s.me \\in {" + strings.Join(names, ", ") + "}"
 		stops = append(stops, among+" -> s.pc \\in {"+strings.Join(at, ", ")+"}")
 		dispatch = append(dispatch, among+" -> "+replayName(index)+"(s)")
+		var one, write []string
+		for _, pc := range slices.Sorted(maps.Keys(needed[index])) {
+			body := r.instrs[pc-1].body
+			if oneOutcome(body) {
+				one = append(one, strconv.Itoa(pc))
+			}
+			if strings.Contains(body, "!.h") || strings.Contains(body, "GoTimerRestart(") {
+				write = append(write, strconv.Itoa(pc))
+			}
+		}
+		ones = append(ones, among+" -> s.pc \\in {"+strings.Join(one, ", ")+"}")
+		writes = append(writes, among+" -> s.pc \\in {"+strings.Join(write, ", ")+"}")
 	}
 	fmt.Fprintf(&b, "GoReplayStop(s) == s.f # \"\" \\/ s.x # \"\" \\/ (CASE %s)\n", strings.Join(stops, " [] "))
 	fmt.Fprintf(&b, "GoReplayRun(s) == CASE %s\n", strings.Join(dispatch, " [] "))
+	b.WriteString("\\* The instructions with one outcome, and those that may write an object.\n")
+	fmt.Fprintf(&b, "GoReplayOne(s) == CASE %s\nGoReplayWrites(s) == CASE %s\n", strings.Join(ones, " [] "), strings.Join(writes, " [] "))
 	// The checker goes through the states the steps start in. An instruction may
 	// read the state itself, as one that compares times asks where the other
 	// callers are.
@@ -159,7 +173,9 @@ GoReplayNext ==
 // The front of the search is every state the instructions so far can lead to,
 // and the path is read back from the state the step ended in. Each is kept
 // behind its text, and texts are compared: the checker fails where it has to
-// compare or order a number and a text, and one slot may hold either.
+// compare or order a number and a text, and one slot may hold either. The text
+// of a state takes long to write, so a state that is alone, as most are, goes
+// without.
 const replayOperators = `GoReplaySame(a, b) == ToString(a) = ToString(b)
 GoReplayKeyed(states) == {<<ToString(t), t>> : t \in states}
 GoReplayBegin(from, s, actor) == [s EXCEPT !.l = from.goLocals[actor], !.pc = from.goPC[actor], !.a = from.goAlloc[actor], !.me = actor]
@@ -167,8 +183,10 @@ GoReplayMet(to, s) == s.pc = to.goPC[s.me] /\ GoReplaySame(s.l, to.goLocals[s.me
 GoReplayRest(t) == ~t.go /\ GoReplayStop(t.s)
 GoReplayLast(t) == t.left = <<>> \/ t.s.f # "" \/ t.s.x # ""
 GoReplayDone(to, t) == GoReplayRest(t) /\ GoReplayLast(t) /\ GoReplayMet(to, t.s) /\ GoReplaySame(t.s.h, to.goHeap)
-GoReplayNexts(from, to, t) ==
-  IF ~GoReplayRest(t) THEN GoReplayKeyed({[s |-> s, left |-> t.left, go |-> FALSE] : s \in GoReplayRun(t.s)})
+GoReplayNexts(from, to, t, alone) ==
+  IF ~GoReplayRest(t) THEN
+    IF alone /\ GoReplayOne(t.s) THEN {<<"", [s |-> CHOOSE s \in GoReplayRun(t.s) : TRUE, left |-> t.left, go |-> FALSE]>>}
+    ELSE GoReplayKeyed({[s |-> s, left |-> t.left, go |-> FALSE] : s \in GoReplayRun(t.s)})
   ELSE IF GoReplayLast(t) \/ ~GoReplayMet(to, t.s) THEN {}
   ELSE GoReplayKeyed({[s |-> GoReplayBegin(from, t.s, Head(t.left)), left |-> Tail(t.left), go |-> TRUE]})
 RECURSIVE GoReplayWalk(_, _, _, _)
@@ -176,19 +194,36 @@ GoReplayWalk(from, to, front, fuel) ==
   LET met == {e \in front : GoReplayDone(to, e[2])} IN
   IF met # {} THEN <<CHOOSE e \in met : TRUE>>
   ELSE IF fuel = 0 \/ front = {} \/ Cardinality(front) > 1000 THEN <<>>
-  ELSE LET rest == GoReplayWalk(from, to, UNION {GoReplayNexts(from, to, e[2]) : e \in front}, fuel - 1) IN
+  ELSE LET rest == GoReplayWalk(from, to, UNION {GoReplayNexts(from, to, e[2], Cardinality(front) = 1) : e \in front}, fuel - 1) IN
     IF rest = <<>> THEN <<>>
     ELSE <<IF Cardinality(front) = 1 THEN CHOOSE e \in front : TRUE
-           ELSE CHOOSE e \in front : \E n \in GoReplayNexts(from, to, e[2]) : n[1] = Head(rest)[1]>> \o rest
+           ELSE CHOOSE e \in front : \E n \in GoReplayNexts(from, to, e[2], FALSE) : n[1] = Head(rest)[1]>> \o rest
 GoReplayChanged(old, new) == LET keys == {k \in DOMAIN new : k \notin DOMAIN old \/ ~GoReplaySame(old[k], new[k])} IN [k \in keys |-> new[k]]
 GoReplayTold(path, i) == LET t == path[i - 1][2].s u == path[i][2].s IN
-  <<t.me, t.pc, GoReplayChanged(t.h, u.h), IF t.me = u.me THEN GoReplayChanged(t.l, u.l) ELSE <<>>>>
+  <<t.me, t.pc, IF GoReplayWrites(t) THEN GoReplayChanged(t.h, u.h) ELSE <<>>, IF t.me = u.me THEN GoReplayChanged(t.l, u.l) ELSE <<>>>>
 GoReplayStep(from, to, actors) ==
   LET first == [h |-> from.goHeap, l |-> from.goLocals[actors[1]], pc |-> from.goPC[actors[1]], a |-> from.goAlloc[actors[1]], w |-> from.goRanged, f |-> from.goFatal, x |-> from.goStop, k |-> from.goWake,
                 me |-> actors[1], n |-> <<>>, y |-> {a \in DOMAIN from.goPC : from.goPC[a] # -1}]
       path == GoReplayWalk(from, to, GoReplayKeyed({[s |-> first, left |-> Tail(actors), go |-> TRUE]}), 20000) IN
   [i \in 1..(IF path = <<>> THEN 0 ELSE Len(path) - 1) |-> GoReplayTold(path, i + 1)]
 `
+
+// oneOutcome reports an instruction that leads to one state, whichever way its
+// conditions go.
+func oneOutcome(body string) bool {
+	for strings.HasPrefix(body, "IF ") {
+		_, then, next, ok := tla.SplitIf(body)
+		if !ok || !oneOutcome(then) {
+			return false
+		}
+		body = next
+	}
+	if strings.HasPrefix(body, "GoPanic(") {
+		return tla.Closing(body, len("GoPanic")) == len(body)-1
+	}
+	_, ok := tla.SingleState(body)
+	return ok
+}
 
 func replayName(routine int) string { return "GoReplay" + strconv.Itoa(routine) }
 
