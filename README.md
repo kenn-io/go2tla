@@ -79,20 +79,37 @@ func TestWithdrawControl(t *testing.T) {
 }
 ```
 
-`TestWithdraw` passes across every interleaving. `TestWithdrawControl` logs the counterexample that breaks `NeverOverdrawn` (per-step state diffs and final heap details trimmed; `balance` ends at `-60`):
+`TestWithdraw` passes across every interleaving. `TestWithdrawControl` logs the counterexample that breaks `NeverOverdrawn`, listing what each step changed:
 
 ```text
 go2tla: invariant NeverOverdrawn violated after 8 steps
    0  Initial state
    1  ann  account_test.go:26:11  starts; bob  account_test.go:27:11  starts
+          ann enters function literal(a: account)
+          ann enters account.withdrawInTwoSteps(a: account, n: 80)
+          bob enters function literal(a: account)
+          bob enters account.withdrawInTwoSteps(a: account, n: 80)
    2  ann  account.go:19:2  a.mu.Lock
+          account.mu: unlocked -> locked by ann
+          ann's enough: false -> true
    3  ann  account.go:21:2  a.mu.Unlock
+          account.mu: locked by ann -> unlocked
    4  bob  account.go:19:2  a.mu.Lock
+          account.mu: unlocked -> locked by bob
+          bob's enough: false -> true
    5  bob  account.go:21:2  a.mu.Unlock
+          account.mu: locked by bob -> unlocked
    6  ann  account.go:23:3  a.mu.Lock
+          account.mu: unlocked -> locked by ann
+          account.balance: 100 -> 20
    7  ann  account.go:25:3  a.mu.Unlock
+          account.mu: locked by ann -> unlocked
+          ann returns
    8  bob  account.go:23:3  a.mu.Lock
-... (variable diffs and final state trimmed; balance ends at -60)
+          account.mu: unlocked -> locked by bob
+          account.balance: 20 -> -60
+final state:
+      account {mu: locked by bob, balance: -60}
 ```
 
 To run this example from a checkout of this repository (Go 1.27.5 or later):

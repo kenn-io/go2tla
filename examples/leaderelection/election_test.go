@@ -1,8 +1,6 @@
 package leaderelection
 
 import (
-	"fmt"
-	"strings"
 	"testing"
 
 	"go.kenn.io/go2tla"
@@ -93,7 +91,7 @@ func TestSplitBrainWithoutRecheck(t *testing.T) {
 		},
 		Rules: rules,
 	}.ExpectViolation(t, "NoSplitBrain")
-	logSteps(t, failure)
+	t.Log(failure)
 }
 
 // campaignWrongTerm re-checks the term it wants instead of the one it read,
@@ -123,19 +121,5 @@ func TestNobodyLeadsFailsSomeoneLeads(t *testing.T) {
 		},
 		Rules: rules,
 	}.ExpectViolation(t, "SomeoneLeads")
-	logSteps(t, failure)
-}
-
-// logSteps logs a counterexample one step to a line, without the variables
-// each step changed, and then the objects of the final state.
-func logSteps(t *testing.T, failure *go2tla.Violation) {
-	t.Helper()
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s violated after %d steps", failure.Status, failure.Name, len(failure.Steps)-1)
-	for i, step := range failure.Steps {
-		step, _, _ = strings.Cut(step, "  [")
-		fmt.Fprintf(&b, "\n%4d  %s", i, step)
-	}
-	fmt.Fprintf(&b, "\nfinal goHeap: %s", failure.State["goHeap"])
-	t.Log(b.String())
+	t.Log(failure)
 }
