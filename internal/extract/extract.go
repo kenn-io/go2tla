@@ -105,8 +105,9 @@ type Program struct {
 	// followed is the origins' followed call, beside which no rule may read
 	// an approximation.
 	followed string
-	// gaps and unknowns are as in receiverSet, for the rules.
-	gaps, unknowns bool
+	// gaps and wides are as in receiverSet, for the rules, and unknowns is
+	// set for either kind of number the checker does not hold.
+	gaps, unknowns, wides bool
 	// makers names the calls that made values up, as in receiverSet.
 	makers map[string]bool
 	// madeMaps is receiverSet's, for the rules.
@@ -327,7 +328,8 @@ func Compile(ctx context.Context, pkg Package, s Scenario) (*Program, error) {
 	if err := l.refusal(); err != nil {
 		return nil, err
 	}
-	l.p.gaps, l.p.unknowns, l.p.makers, l.p.madeMaps = receivers.gaps, receivers.unknowns, receivers.makers, receivers.madeMaps
+	l.p.gaps, l.p.unknowns, l.p.wides = receivers.gaps, receivers.unknowns || receivers.wides, receivers.wides
+	l.p.makers, l.p.madeMaps = receivers.makers, receivers.madeMaps
 	l.p.settleClock()
 	l.judgeKeepers()
 	l.judgeRuns()

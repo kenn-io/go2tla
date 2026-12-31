@@ -11,12 +11,10 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-// A contract and the generated model each keep their own names. The checker
-// keeps the later of two definitions of one name when one module extends
-// another, and says nothing. So the generated module does not extend the
-// contract: it reads it under a name. Each contract below shares a name with
-// the generated model, and each would have changed its own rule or the model
-// if the two were one module.
+// A contract and the generated model each keep their own names. TLA+ refuses
+// two definitions of one name where one module extends another. So the
+// generated module does not extend the contract: it reads it under a name. Each
+// contract below shares a name with the generated model.
 //
 // Every row is held both ways. The model still stores what Go stores, which
 // the rule Stored reads from the model's state, and the control still fails
@@ -56,24 +54,14 @@ func TestAContractAndTheModelKeepTheirOwnNames(t *testing.T) {
 			run:    (*box).ifElse, control: (*box).ifElseControl,
 		},
 		{
-			// The model divides with GoQuo and GoRem, runs a step for
-			// GoDepth instructions, and GoDone is what a contract reads.
+			// The model divides with GoQuo and GoRem, and runs a step for
+			// GoDepth instructions.
 			name: "a helper of the generated model",
 			body: "EXTENDS GoData, Integers\n" +
-				"GoQuo(a, b) == 0\nGoRem(a, b) == 0\nGoDepth == 1\nGoDone(actor) == FALSE\n" + stored +
-				"Mine == GoQuo(7, 2) = 0 /\\ GoRem(7, 2) = 0 /\\ GoDepth = 1 /\\ ~GoDone(\"A\")\n",
+				"GoQuo(a, b) == 0\nGoRem(a, b) == 0\nGoDepth == 1\n" + stored +
+				"Mine == GoQuo(7, 2) = 0 /\\ GoRem(7, 2) = 0 /\\ GoDepth = 1\n",
 			rules: []string{"INVARIANT Stored", "INVARIANT Mine"},
 			run:   (*box).division, control: (*box).divisionControl,
-		},
-		{
-			// The model takes a step only while goStop is empty, and counts
-			// what each caller made in goAlloc.
-			name: "a variable of the generated model",
-			body: "EXTENDS GoData, Integers\n" +
-				"goStop == \"mine\"\ngoAlloc == 3\n" + stored +
-				"Mine == goStop = \"mine\" /\\ goAlloc = 3\n",
-			rules: []string{"INVARIANT Stored", "INVARIANT Mine"},
-			run:   (*box).ifElse, control: (*box).ifElseControl,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -144,6 +132,14 @@ func TestACheckNamesARuleAsTheContractDoes(t *testing.T) {
 		failure := scenariotest.Actor(fresh, (*box).ifElse).ExpectViolation(t, scenariotest.Contract(t, "Timed", timed, "PROPERTY "+rule), rule)
 		if failure.Status != status {
 			t.Errorf("%s: want the rule broken as %s, got %s", rule, status, failure.Status)
+		}
+	}
+	// A rule that is FALSE in every state is broken in the first one. The
+	// checker finds it before it looks at any.
+	for kind, status := range map[string]string{"INVARIANT": "invariant-init", "PROPERTY": "implied-init"} {
+		failure := scenariotest.Actor(fresh, (*box).ifElse).ExpectViolation(t, scenariotest.Contract(t, "Fixed", "EXTENDS GoData\nNever == FALSE\nOther == TRUE\n", "INVARIANT Other", kind+" Never"), "Never")
+		if failure.Status != status {
+			t.Errorf("want %s Never broken as %s, got %s", kind, status, failure.Status)
 		}
 	}
 	// A rule about one state says nothing about time, and is refused under

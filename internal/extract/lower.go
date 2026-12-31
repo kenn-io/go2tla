@@ -706,7 +706,7 @@ func (l *lowerer) body(body *ast.BlockStmt) {
 				if t := l.info.TypeOf(cond); isInterface(t) && !isInterface(tagged) {
 					tagged, tag = t, l.box(cond.Pos(), tag, tagged, t)
 				}
-				other := l.value(cond, tagged)
+				other := l.numericAs(cond, tagged)
 				match := "FALSE"
 				if k, ok := l.comparisonKind(cond.Pos(), tagged); ok {
 					match = l.equal(cond.Pos(), tagged, k, tag, other)

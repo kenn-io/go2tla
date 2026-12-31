@@ -7,7 +7,6 @@ import (
 	"go/token"
 	"go/types"
 	"runtime"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -818,9 +817,15 @@ func (l *lowerer) expr(e ast.Expr) string {
 		return `""`
 	}
 	value := l.carry(e)
-	if l.mayCarry(e) {
-		l.knownSpans(e.Pos(), l.info.TypeOf(e), value)
+	if !l.mayCarry(e) {
+		return value
 	}
+	if k, _ := l.kindOf(l.info.TypeOf(e)); k == integer && l.wides() {
+		// One past 32 bits is known, and this use does not compute with it.
+		l.readable(e.Pos(), value)
+		return value
+	}
+	l.knownSpans(e.Pos(), l.info.TypeOf(e), value)
 	return value
 }
 
@@ -830,7 +835,7 @@ func (l *lowerer) summand(e ast.Expr) string {
 	if k, _ := l.kindOf(l.info.TypeOf(e)); k == duration || k == text {
 		return l.carry(e)
 	}
-	return l.expr(e)
+	return l.numeric(e)
 }
 
 // mayCarry reports an expression that may give an unknown value. One computed
@@ -839,9 +844,12 @@ func (l *lowerer) mayCarry(e ast.Expr) bool {
 	e = ast.Unparen(e)
 	t := l.info.TypeOf(e)
 	if t == nil || l.info.value(e).Value != nil {
-		return false
+		return t != nil && l.isPast(e)
 	}
 	k, _ := l.kindOf(t)
+	if k == integer && l.wides() {
+		return true
+	}
 	switch x := e.(type) {
 	case *ast.BinaryExpr, *ast.UnaryExpr:
 		return k != integer && k != boolean
@@ -1032,9 +1040,9 @@ func (l *lowerer) constant(e ast.Expr, tv types.TypeAndValue) string {
 			if isDuration(tv.Type) {
 				return spanText(n)
 			}
-			return number(n)
+			return l.integer(n)
 		}
-		l.refuse(e.Pos(), "%s is above the largest integer the checker holds", types.ExprString(e))
+		l.refuse(e.Pos(), "%s is above the largest integer the model holds", types.ExprString(e))
 	case constant.String:
 		value := constant.StringVal(tv.Value)
 		if !l.printable(e, value) {
@@ -1067,14 +1075,6 @@ func unkept(value string) string {
 		return "holds U+E000, which the model uses for NUL"
 	}
 	return ""
-}
-
-// number writes an integer so that it reads as one value in any expression.
-func number(n int64) string {
-	if n < 0 {
-		return "(" + strconv.FormatInt(n, 10) + ")"
-	}
-	return strconv.FormatInt(n, 10)
 }
 
 // unary reads !x, -x, +x, ^x and the address of a new struct.
@@ -1228,7 +1228,7 @@ func (l *lowerer) binary(x *ast.BinaryExpr) string {
 		if !ok {
 			return "FALSE"
 		}
-		equal := l.equal(x.Pos(), t, k, l.value(x.X, t), l.value(x.Y, t))
+		equal := l.equal(x.Pos(), t, k, l.numericAs(x.X, t), l.numericAs(x.Y, t))
 		if x.Op == token.NEQ {
 			return "(~" + equal + ")"
 		}
@@ -1239,7 +1239,7 @@ func (l *lowerer) binary(x *ast.BinaryExpr) string {
 			// Where a duration may be unknown, the comparison is a step of
 			// its own (see asksGap), and this one is not reached.
 			a, b := l.value(x.X, t), l.value(x.Y, t)
-			return inOrder(t, x.Op, a, b)
+			return l.inOrder(t, x.Op, a, b)
 		}
 		if k, _ := l.kindOf(t); k != integer {
 			why := ""
@@ -1249,12 +1249,16 @@ func (l *lowerer) binary(x *ast.BinaryExpr) string {
 			l.refuse(x.Pos(), "a scenario check orders integers, strings and durations only, and %s is a %s%s", types.ExprString(x.X), types.TypeString(t, l.qualify), why)
 			return "FALSE"
 		}
-		return "(" + l.expr(x.X) + " " + x.Op.String() + " " + l.expr(x.Y) + ")"
+		a, b := l.numeric(x.X), l.numeric(x.Y)
+		if l.wides() {
+			return l.inOrder(t, x.Op, a, b)
+		}
+		return "(" + a + " " + x.Op.String() + " " + b + ")"
 	case token.ADD, token.SUB, token.MUL, token.QUO, token.REM:
 		return l.arithmetic(x.Pos(), x.Op, l.info.TypeOf(x), l.summand(x.X), l.summand(x.Y), x.Y)
 	}
 	if isBitOperator(x.Op) {
-		return l.bitwise(x.Pos(), x.Op, l.info.TypeOf(x), l.summand(x.X), l.expr(x.Y), x.Y)
+		return l.bitwise(x.Pos(), x.Op, l.info.TypeOf(x), l.summand(x.X), l.bits(x.Op, x.Y), x.Y)
 	}
 	l.refuse(x.Pos(), "a scenario check does not read the operator %s", x.Op)
 	return "FALSE"
@@ -1263,14 +1267,14 @@ func (l *lowerer) binary(x *ast.BinaryExpr) string {
 // Go orders strings by their bytes, and durations by their length. Both
 // rules and executable code use the same strict ordering, reversing the
 // arguments for > and <=.
-func inOrder(t types.Type, op token.Token, a, b string) string {
+func (l *lowerer) inOrder(t types.Type, op token.Token, a, b string) string {
 	if op == token.GTR || op == token.LEQ {
 		a, b = b, a
 	}
 	if op == token.LEQ || op == token.GEQ {
-		return "(~" + orderedBefore(t, a, b) + ")"
+		return "(~" + l.before(t, a, b) + ")"
 	}
-	return "(" + orderedBefore(t, a, b) + ")"
+	return "(" + l.before(t, a, b) + ")"
 }
 
 // Validate the type before reading either operand of a comparison.
@@ -1364,16 +1368,23 @@ func (l *lowerer) arithmetic(pos token.Pos, op token.Token, t types.Type, a, b s
 		l.refuse(pos, "a scenario check does arithmetic on integers only, and this is a %s", types.TypeString(t, l.qualify))
 		return "0"
 	}
+	zero := b + " = 0"
+	if l.wides() {
+		zero = "GoIntSame(" + b + ", 0)"
+	}
 	var value string
 	switch op {
 	case token.ADD, token.SUB, token.MUL:
 		value = "(" + a + " " + op.String() + " " + b + ")"
 	case token.QUO, token.REM:
-		l.panics(divisor.Pos(), b+" = 0", "panic: runtime error: integer divide by zero")
+		l.panics(divisor.Pos(), zero, "panic: runtime error: integer divide by zero")
 		value = "GoQuo(" + a + ", " + b + ")"
 		if op == token.REM {
 			value = "GoRem(" + a + ", " + b + ")"
 		}
+	}
+	if l.wides() {
+		value = l.wideArithmetic(op, t, a, b)
 	}
 	l.within(pos, t, value)
 	return value
@@ -1381,38 +1392,38 @@ func (l *lowerer) arithmetic(pos token.Pos, op token.Token, t types.Type, a, b s
 
 // within ends the check when an integer leaves the range of its type. The
 // checker reports a result outside 32 bits as an error, which ends the check
-// too, so the upper edge of a type as wide as that needs no test here. In a
-// 64-bit type a sum can wrap around and come back inside 32 bits. Everystate
-// 0.4.6 wraps it as Go does: 9223372036854775807 + 9223372036854775807 is -2
-// in both. So a signed 64-bit type needs no test at all, and an unsigned one
-// only the test for a negative value.
+// too, so a type at least that wide needs a test only where it has no sign. A
+// scenario that holds an integer past 32 bits computes past them, and tests
+// both ends of the type.
 func (l *lowerer) within(pos token.Pos, t types.Type, value string) {
-	basic, ok := t.Underlying().(*types.Basic)
-	if !ok {
+	if _, ok := t.Underlying().(*types.Basic); !ok {
 		return
 	}
-	bits := 8 * types.SizesFor("gc", runtime.GOARCH).Sizeof(basic)
-	unsigned := basic.Info()&types.IsUnsigned != 0
+	bits, unsigned := integerSize(t)
 	if l.unknowns() && !literal(value) {
 		// One the check does not know passes on as it is.
-		l.guards = append(l.guards, "~GoUnknown("+value+")")
-		defer func() { l.guards = l.guards[:len(l.guards)-1] }()
+		if known := l.unknownIn(t, value); known != "" {
+			l.guards = append(l.guards, "~"+known)
+			defer func() { l.guards = l.guards[:len(l.guards)-1] }()
+		}
 	}
 	var out []string
 	switch {
+	case l.wides():
+		out = append(out, outside(t, value))
 	case unsigned:
 		out = append(out, value+" < 0")
-		if bits < 64 {
-			out = append(out, value+" > "+strconv.FormatUint(1<<bits-1, 10))
+		if bits < 32 {
+			out = append(out, value+" > "+number(1<<bits-1))
 		}
-	case bits < 64:
+	case bits < 32:
 		out = append(out, value+" < "+number(-1<<(bits-1)), value+" > "+number(1<<(bits-1)-1))
 	}
 	switch {
 	case unsigned && bits == 64:
 		// A negative number here is a value below 0, or one above the
-		// largest signed number, which Go holds and the checker does not.
-		l.halts(pos, strings.Join(out, " \\/ "), fmt.Sprintf("a %s went below 0, where Go wraps around, or above 9223372036854775807, the largest number the checker holds, and the model follows neither", types.TypeString(t, l.qualify)))
+		// largest signed number, which Go holds and the model does not.
+		l.halts(pos, strings.Join(out, " \\/ "), fmt.Sprintf("a %s went below 0, where Go wraps around, or above 9223372036854775807, the largest number the model holds, and the model follows neither", types.TypeString(t, l.qualify)))
 	case len(out) > 0:
 		l.halts(pos, strings.Join(out, " \\/ "), fmt.Sprintf("a %s left the range of its type, where Go wraps around and the model does not follow", types.TypeString(t, l.qualify)))
 	}

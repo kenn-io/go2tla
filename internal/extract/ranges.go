@@ -176,7 +176,7 @@ func (l *lowerer) turn(s *ast.RangeStmt, body, done int) {
 		// Go's U+FFFD for a byte that is not does not arise.
 		char := "SubSeq(" + read(r.over) + ", 1, 1)"
 		more := append(variable(s.Key, read(r.offset)), variable(s.Value, "GoCode("+char+")")...)
-		more = append(more, write(r.over)+" = SubSeq(@, 2, Len(@))", write(r.offset)+" = @ + Len(GoUTF8["+char+"])")
+		more = append(more, write(r.over)+" = Tail(@)", write(r.offset)+" = @ + Len(GoUTF8["+char+"])")
 		end := []string{write(r.offset) + " = 0"}
 		l.emit(s.Pos(), "IF "+read(r.over)+` # "" THEN {`+join(more, body)+"} ELSE {"+join(end, done)+"}")
 		return

@@ -105,6 +105,11 @@ func timeOpOf(name string) (timeOp, bool) {
 			at := "GoTime" + name + "(" + strings.Join(args, ", ") + ")"
 			if guessed {
 				at = timeAny
+			} else if l.wides() {
+				at = l.wideTime(call, name, args)
+				if l.receivers.unknowns {
+					at = "(IF GoLost(" + strings.Join(args, ") \\/ GoLost(") + ") THEN " + timeAny + " ELSE " + at + ")"
+				}
 			} else if l.unknowns() {
 				at = "(IF GoUnknown(" + strings.Join(args, ") \\/ GoUnknown(") + ") THEN " + timeAny + " ELSE " + at + ")"
 			}
@@ -324,9 +329,10 @@ func (l *lowerer) unknown(pos token.Pos, what string) string {
 	return "[unknown |-> " + quote(what+" at "+l.position(pos).String()) + "]"
 }
 
-// unknowns reports a scenario in which a number or a text may be unknown.
+// unknowns reports a scenario in which a number or a text may be unknown, or
+// an integer past 32 bits, which the model holds as one (see wideints.go).
 func (l *lowerer) unknowns() bool {
-	return l.receivers != nil && l.receivers.unknowns || l.receivers == nil && l.p != nil && l.p.unknowns
+	return l.wides() || l.receivers != nil && l.receivers.unknowns || l.receivers == nil && l.p != nil && l.p.unknowns
 }
 
 // ifKnownScalar gives value, made from the numbers and texts given, or the

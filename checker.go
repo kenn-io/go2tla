@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"go.kenn.io/go2tla/internal/telemetry"
+	"go.kenn.io/go2tla/internal/tla"
 )
 
 // Everystate can report a violation or a mismatch on a nonzero exit.
@@ -138,6 +141,35 @@ type verdict struct {
 	clean bool
 }
 
+// constantRule is the checker's message for a rule that is FALSE whatever the
+// state. It says so before it searches.
+var constantRule = regexp.MustCompile(`^The (invariant|property) of (\S+) is equal to FALSE`)
+
+// partOfRule is the name the checker gives a part of a PROPERTY that has none
+// of its own: where it is.
+var partOfRule = regexp.MustCompile(`^line (\d+), col \d+ to line \d+, col \d+ of module (\w+)$`)
+
+// settle names the broken rule where the checker says it in another way. dir
+// holds the modules it read.
+func (v *verdict) settle(dir string) {
+	if m := constantRule.FindStringSubmatch(v.Message); v.Status == "setup-error" && m != nil {
+		v.Status, v.Name = "invariant-init", m[2]
+		if m[1] == "property" {
+			v.Status = "implied-init"
+		}
+		return
+	}
+	if m := partOfRule.FindStringSubmatch(v.Name); m != nil {
+		line, err := strconv.Atoi(m[1])
+		if err != nil {
+			return
+		}
+		if text, err := os.ReadFile(filepath.Join(dir, m[2]+".tla")); err == nil {
+			v.Name = cmp.Or(tla.DefinitionAt(string(text), line), v.Name)
+		}
+	}
+}
+
 // runSearch runs the checker on the module root with the config file cfg, probing
 // its properties first, and returns its verdict. Both files are in one directory,
 // where the probe for state predicates writes its own. contract names the
@@ -176,6 +208,7 @@ func runSearch(ctx context.Context, root, cfg string, properties []string, contr
 		return report, fmt.Errorf("everystate returned no JSON verdict: %w\n%s%s", err, out.stdout, out.stderr)
 	}
 	report.clean = out.err == nil
+	report.settle(filepath.Dir(root))
 	queue := 0
 	if report.Queue != nil {
 		queue = *report.Queue

@@ -37,11 +37,11 @@ func TestTheModelsDivisionAgreesWithGo(t *testing.T) {
 			}
 			return "<<" + strings.Join(texts, ",\n  ") + ">>\n"
 		}
-		module := "---- MODULE GoDivision ----\nEXTENDS Integers, Sequences\nVARIABLE x\n" + extract.Division +
+		module := "---- MODULE GoDivision ----\nEXTENDS Integers, Sequences\nVARIABLE held\n" + extract.Division +
 			"Quos == " + tuples(quos) + "Rems == " + tuples(rems) +
 			"Agrees == /\\ \\A i \\in 1..Len(Quos) : GoQuo(Quos[i][1], Quos[i][2]) = Quos[i][3]\n" +
 			"          /\\ \\A i \\in 1..Len(Rems) : GoRem(Rems[i][1], Rems[i][2]) = Rems[i][3]\n" +
-			"Init == x = 0\nNext == x' = x\n====\n"
+			"Init == held = 0\nNext == held' = held\n====\n"
 		return arithmeticVerdict(t, "GoDivision", module)
 	}
 	if len(quos) != 42 || len(rems) != 42 {

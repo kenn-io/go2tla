@@ -72,13 +72,13 @@ func (l *lowerer) slicesFunction(call *ast.CallExpr, fn *types.Func) bool {
 			a, b := l.value(call.Args[0], t), l.value(call.Args[1], t)
 			l.knownElements(call.Pos(), st.Elem(), a)
 			l.knownElements(call.Pos(), st.Elem(), b)
-			l.give(call, types.Typ[types.Bool], "("+a+".n = "+b+".n /\\ \\A i \\in 1.."+a+".n : "+elementAt(a, "i - 1").read()+" = "+elementAt(b, "i - 1").read()+")")
+			l.give(call, types.Typ[types.Bool], "("+a+".n = "+b+".n /\\ \\A i \\in 1.."+a+".n : "+l.same(st.Elem(), elementAt(a, "i - 1").read(), elementAt(b, "i - 1").read())+")")
 			return true
 		}
-		s, v := l.value(call.Args[0], t), l.value(call.Args[1], st.Elem())
+		s, v := l.value(call.Args[0], t), l.numericAs(call.Args[1], st.Elem())
 		l.knownElements(call.Pos(), st.Elem(), s)
 		// The places of s that hold v, counted from 0.
-		at := "{i \\in 0..(" + s + ".n - 1) : " + elementAt(s, "i").read() + " = " + v + "}"
+		at := "{i \\in 0..(" + s + ".n - 1) : " + l.same(st.Elem(), elementAt(s, "i").read(), v) + "}"
 		if name == "Contains" {
 			l.give(call, types.Typ[types.Bool], "("+at+" # {})")
 			return true
@@ -306,7 +306,7 @@ func (l *lowerer) sortIn(call *ast.CallExpr, slice string, elem types.Type, comp
 	case byValue:
 		l.knownSpans(pos, elem, left.read())
 		l.knownSpans(pos, elem, right.read())
-		after = orderedBefore(elem, right.read(), left.read())
+		after = l.before(elem, right.read(), left.read())
 	case byCompare:
 		a, b := l.temporary("element", l.zero(elem)), l.temporary("element", l.zero(elem))
 		l.update(pos, write(a)+" = "+left.read(), write(b)+" = "+right.read())
@@ -341,12 +341,12 @@ func (l *lowerer) compareOrdered(call *ast.CallExpr, less bool) bool {
 	if !l.ordered(t) {
 		return false
 	}
-	a, b := l.value(call.Args[0], t), l.value(call.Args[1], t)
+	a, b := l.numericAs(call.Args[0], t), l.numericAs(call.Args[1], t)
 	if less {
-		l.give(call, types.Typ[types.Bool], "("+orderedBefore(t, a, b)+")")
+		l.give(call, types.Typ[types.Bool], "("+l.before(t, a, b)+")")
 		return true
 	}
-	l.give(call, types.Typ[types.Int], "IF "+orderedBefore(t, a, b)+" THEN -1 ELSE IF "+orderedBefore(t, b, a)+" THEN 1 ELSE 0")
+	l.give(call, types.Typ[types.Int], "IF "+l.before(t, a, b)+" THEN -1 ELSE IF "+l.before(t, b, a)+" THEN 1 ELSE 0")
 	return true
 }
 

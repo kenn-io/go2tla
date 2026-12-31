@@ -507,7 +507,11 @@ func (t *translator) expr(e ast.Expr) string {
 			if n, exact := constant.Int64Val(tv.Value); exact && isDuration(tv.Type) {
 				return spanText(n)
 			}
-			return tv.Value.ExactString()
+			if pastChecker(tv.Value) {
+				return wideText(tv.Value)
+			}
+			n, _ := constant.Int64Val(tv.Value)
+			return number(n)
 		case constant.String:
 			// One the model cannot hold as text is refused, not changed.
 			text := constant.StringVal(tv.Value)
@@ -552,16 +556,22 @@ func (t *translator) expr(e ast.Expr) string {
 				t.refuse(x.Pos(), "a rule compares %s with nil only: the check may not know which object one another package gave is", types.TypeString(t.info.TypeOf(x.X), l.qualify))
 				return "FALSE"
 			}
+			if t.wide(x) {
+				return t.wideOrder(x)
+			}
 			op := map[token.Token]string{token.EQL: "=", token.NEQ: "#"}[x.Op]
 			return "(" + t.compared(x.X) + " " + op + " " + t.compared(x.Y) + ")"
 		case token.LSS, token.LEQ, token.GTR, token.GEQ:
 			typ := t.info.TypeOf(x.X)
 			if isString(typ) || isDuration(typ) {
-				return inOrder(typ, x.Op, t.compared(x.X), t.compared(x.Y))
+				return t.model.inOrder(typ, x.Op, t.compared(x.X), t.compared(x.Y))
 			}
 			if !isInteger(typ) {
 				t.refuse(x.Pos(), "a rule orders integers, strings and durations only, and %s is of type %s", types.ExprString(x.X), typ)
 				return "FALSE"
+			}
+			if t.wide(x) {
+				return t.wideOrder(x)
 			}
 			return "(" + t.compared(x.X) + " " + x.Op.String() + " " + t.compared(x.Y) + ")"
 		}
@@ -628,6 +638,33 @@ func (t *translator) compared(e ast.Expr) string {
 		return "GoKnownValue(" + value + ")"
 	}
 	return value
+}
+
+// wide reports a comparison of integers of which one may be past 32 bits.
+func (t *translator) wide(x *ast.BinaryExpr) bool {
+	if !isInteger(t.info.TypeOf(x.X)) || isDuration(t.info.TypeOf(x.X)) {
+		return false
+	}
+	return t.model.wides() || pastChecker(t.info.Types[x.X].Value) || pastChecker(t.info.Types[x.Y].Value)
+}
+
+// wideOrder writes such a comparison. The operators end the check at a number
+// it does not know.
+func (t *translator) wideOrder(x *ast.BinaryExpr) string {
+	a, b, op, not := t.expr(x.X), t.expr(x.Y), "GoIntLess", "~"
+	switch x.Op {
+	case token.EQL:
+		op, not = "GoIntSame", ""
+	case token.NEQ:
+		op = "GoIntSame"
+	case token.LSS:
+		not = ""
+	case token.GTR:
+		a, b, not = b, a, ""
+	case token.LEQ:
+		a, b = b, a
+	}
+	return "(" + not + op + "(" + a + ", " + b + "))"
 }
 
 // simple reports a type a rule compares: a boolean, an integer, a string,

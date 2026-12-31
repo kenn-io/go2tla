@@ -18,6 +18,18 @@ var heldTime = regexp.MustCompile(`\[at \|-> <<(-?\d+), (\d+), (\d+)>>, by \|-> 
 // checker says, with what gave it.
 var unknownValue = regexp.MustCompile(`\[unknown \|-> \\?"([^"\\]*)\\?"\]`)
 
+// wideNumber finds an integer past 32 bits in a state or a message (see
+// internal/extract/wideints.go).
+var wideNumber = regexp.MustCompile(`\[unknown \|-> <<(-?\d+), (\d+), (\d+)>>\]`)
+
+// readableNumbers writes such integers in digits.
+func readableNumbers(text string) string {
+	return wideNumber.ReplaceAllStringFunc(text, func(held string) string {
+		m := wideNumber.FindStringSubmatch(held)
+		return extract.WideNumber(m[1], m[2], m[3])
+	})
+}
+
 // readableTimes writes the times in a state's text for people: one the
 // program computed as a date, and a reading of the clock by who read it,
 // where, and how far the time is from it. It leaves out what the model knows

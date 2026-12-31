@@ -49,8 +49,8 @@ func floorDiv(a, b int64) (quotient, rest int64) {
 
 // Spans holds the operators the model computes durations with.
 //
-// GoSpanOf reads an integer the checker holds: a constant may be past 32
-// bits, and \div and % of a positive one are exact. GoSpanNumber gives the
+// GoSpanOf reads an integer the checker holds. That is less than a day of
+// nanoseconds, so the days are 0, or -1 for a negative one. GoSpanNumber gives the
 // integer back, for one that GoSpanSmall says fits. GoSpanDivide is long
 // division of a span that is not negative by one above zero, and gives the
 // quotient, as a span, and the rest. GoSpanTimes stops at the first partial
@@ -58,7 +58,7 @@ func floorDiv(a, b int64) (quotient, rest int64) {
 // since GoSpanScale may turn the sign. GoSpanFits then refuses it, as it does
 // the result GoSpanShl stops at.
 const Spans = `GoSpanMake(d, s, n) == LET t == s + n \div 1000000000 IN <<d + t \div 86400, t % 86400, n % 1000000000>>
-GoSpanOf(n) == <<n \div 86400000000000, (n \div 1000000000) % 86400, n % 1000000000>>
+GoSpanOf(n) == <<IF n < 0 THEN -1 ELSE 0, (n \div 1000000000) % 86400, n % 1000000000>>
 GoSpanAdd(a, b) == GoSpanMake(a[1] + b[1], a[2] + b[2], a[3] + b[3])
 GoSpanSub(a, b) == GoSpanMake(a[1] - b[1], a[2] - b[2], a[3] - b[3])
 GoSpanNeg(a) == GoSpanMake(0 - a[1], 0 - a[2], 0 - a[3])
@@ -227,6 +227,12 @@ func (l *lowerer) spanOf(e ast.Expr, value string) string {
 	case l.guessed(e):
 		l.gap()
 		return "GoGapAny"
+	case l.wides():
+		if !l.receivers.unknowns {
+			return "GoIntSpan(" + value + ")"
+		}
+		l.gap()
+		return "(IF GoLost(" + value + ") THEN GoGapAny ELSE GoIntSpan(" + value + "))"
 	case l.unknowns() && !literal(value):
 		l.gap()
 		return "(IF GoUnknown(" + value + ") THEN GoGapAny ELSE GoSpanOf(" + value + "))"

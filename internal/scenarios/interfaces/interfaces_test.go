@@ -100,7 +100,7 @@ func TestAStructThatHoldsAnInterfaceInAnInterface(t *testing.T) {
 // returned compare errors whose identity the check does not know, which
 // ends the check.
 func TestStructsThatHoldOutsideErrorsEndTheCheck(t *testing.T) {
-	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, (*box).boxedErrorsCompared), scenariotest.Contract(t, "Any", "EXTENDS GoData\nAny == TRUE\n", "INVARIANT Any"),
+	scenariotest.UnfinishedBecause(t, scenariotest.Actor(fresh, (*box).boxedErrorsCompared), scenariotest.Contract(t, "Holds", "EXTENDS GoData\nHolds == TRUE\n", "INVARIANT Holds"),
 		"compares structs in interfaces whose fields hold an error")
 	// Where a field before the errors differs, Go stops there, and so does
 	// the check.

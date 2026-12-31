@@ -72,18 +72,33 @@ func (l *lowerer) bitwise(pos token.Pos, op token.Token, t types.Type, a, b stri
 		l.refuse(pos, "a scenario check reads the operator %s of integers only, and this is a %s", op, types.TypeString(t, l.qualify))
 		return "0"
 	}
+	shr, shl, join := "GoShr(", "GoShl(", "GoBits("
+	negative := a + " < 0"
+	if l.wides() {
+		shr, shl, join = "GoIntShr(", "GoIntShl(", "GoIntBits("
+		negative = "GoIntLess(" + a + ", 0)"
+	}
 	switch op {
 	case token.SHL, token.SHR:
 		l.checkShift(b, count)
 		bits := l.width(t)
 		if op == token.SHR {
-			return "(IF " + b + " >= " + bits + " THEN (IF " + a + " < 0 THEN -1 ELSE 0) ELSE GoShr(" + a + ", " + b + "))"
+			return "(IF " + b + " >= " + bits + " THEN (IF " + negative + " THEN -1 ELSE 0) ELSE " + shr + a + ", " + b + "))"
 		}
-		value := "(IF " + b + " >= " + bits + " THEN 0 ELSE GoShl(" + a + ", " + b + "))"
+		value := "(IF " + b + " >= " + bits + " THEN 0 ELSE " + shl + a + ", " + b + "))"
 		l.within(pos, t, value)
 		return value
 	}
-	return "GoBits(" + quote(op.String()) + ", " + a + ", " + b + ")"
+	return join + quote(op.String()) + ", " + a + ", " + b + ")"
+}
+
+// bits reads the right operand of a bit operator. The count of a shift is a
+// number the checker holds.
+func (l *lowerer) bits(op token.Token, e ast.Expr) string {
+	if op == token.SHL || op == token.SHR {
+		return l.expr(e)
+	}
+	return l.numeric(e)
 }
 
 // checkShift adds Go's stop on a shift by a negative count.
@@ -94,25 +109,32 @@ func (l *lowerer) checkShift(n string, count ast.Expr) {
 }
 
 // complement reads ^x: -x - 1 in a signed type, and the largest value of an
-// unsigned type less x. The largest value of a 64-bit one is past the
-// checker's range.
+// unsigned type less x. The largest value of a 64-bit one is past what the
+// model holds.
 func (l *lowerer) complement(x *ast.UnaryExpr) string {
 	t := l.info.TypeOf(x)
 	if k, _ := l.kindOf(t); k != integer {
 		l.refuse(x.Pos(), "a scenario check reads the operator ^ of integers only, and this is a %s", types.TypeString(t, l.qualify))
 		return "0"
 	}
-	value := l.expr(x.X)
+	value := l.numeric(x.X)
 	basic, _ := t.Underlying().(*types.Basic)
 	if basic == nil || basic.Info()&types.IsUnsigned == 0 {
+		if l.wides() {
+			return "GoIntSub(-1, " + value + ")"
+		}
 		return "(-1 - " + value + ")"
 	}
 	size := types.SizesFor("gc", runtime.GOARCH).Sizeof(basic)
 	if size >= 8 {
-		l.refuse(x.Pos(), "%s is above 9223372036854775807, the largest integer the checker holds, for every %s the model holds", types.ExprString(x), types.TypeString(t, l.qualify))
+		l.refuse(x.Pos(), "%s is above 9223372036854775807, the largest integer the model holds, for every %s the model holds", types.ExprString(x), types.TypeString(t, l.qualify))
 		return "0"
 	}
-	return "(" + number(1<<(8*size)-1) + " - " + value + ")"
+	largest := l.integer(1<<(8*size) - 1)
+	if l.wides() {
+		return "GoIntSub(" + largest + ", " + value + ")"
+	}
+	return "(" + largest + " - " + value + ")"
 }
 
 // width is the number of bits of an integer type, as TLA+.

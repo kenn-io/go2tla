@@ -421,9 +421,9 @@ func TestLayoutsWithALabel(t *testing.T) {
 			ParallelGo(t)
 			passes(t, l.source)
 			// The label is what lets the check end: without it, the checker
-			// stops where it orders the two kinds.
+			// stops where it orders the two kinds, or asks whether they are equal.
 			v := verdictOf(t, l.source, func(data, flow string) (string, string) { return l.old(t, data, flow) })
-			if v.Status != "error" || !strings.Contains(v.Message, "Attempted to compare") {
+			if v.Status != "error" || !strings.Contains(v.Message, "Attempted to compare") && !strings.Contains(v.Message, "Attempted to check equality") {
 				t.Errorf("want the old layout to stop the checker, got %s %s: %s", v.Status, v.Name, v.Message)
 			}
 		})

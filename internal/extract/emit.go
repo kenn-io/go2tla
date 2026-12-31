@@ -25,9 +25,8 @@ const Follows = "GoFollows"
 const SetUp = "GoSetUp"
 
 // Contract is the name GoFlow reads the contract under. GoFlow does not
-// extend the contract: the checker keeps the later of two definitions of one
-// name across EXTENDS and says nothing, so a name the two shared would
-// change the contract's rule or the model without a word. Under a name, the
+// extend the contract: TLA+ refuses two definitions of one name across
+// EXTENDS, so a contract could not use a name GoFlow has. Under a name, the
 // contract's definitions are its own, and GoFlow's are GoFlow's.
 const Contract = "GoContract"
 
@@ -192,12 +191,13 @@ func (p *Program) TypeSet(name string) (op string, empty bool, ok bool) {
 // the Go values the callers use, and what a contract reads them with.
 func (p *Program) Data() string {
 	var b strings.Builder
-	// A field that lives in a cell is named by \o, which Sequences gives.
-	extends := "TLC"
+	// A contract gets :> and @@ from here, which write a map. It gets no name
+	// that depends on the code: a field that lives in a cell is named by \o,
+	// and a contract may have a Head or a Tail of its own.
+	fmt.Fprintf(&b, "---- MODULE %s ----\nEXTENDS TLC\n", DataModule)
 	if len(p.fieldCells) > 0 {
-		extends = "TLC, Sequences"
+		b.WriteString("LOCAL INSTANCE Sequences\n")
 	}
-	fmt.Fprintf(&b, "---- MODULE %s ----\nEXTENDS %s\n", DataModule, extends)
 	b.WriteString("\\* Generated from a scenario. It holds the state of the Go values the\n\\* callers use. A contract that extends this module can read that state, and\n\\* must not change it.\n")
 	fmt.Fprintf(&b, "VARIABLES %s\ngoData == <<%[1]s>>\n", strings.Join(variables[:], ", "))
 	b.WriteString("\\* True once the caller has returned.\nGoDone(actor) == goPC[actor] = 0\n")
@@ -266,6 +266,8 @@ func function(entries []string) string {
 // one synchronization point to the next, and one action for each such point.
 // Rules are emitted at the end of the module. Inline Go rules can also
 // introduce string operators and characters absent from the routines.
+// tla.Order puts each definition below the ones it uses, as TLA+ asks, so
+// the order in which this function writes them does not matter.
 func (p *Program) Flow(contract, rules string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "---- MODULE GoFlow ----\nEXTENDS %s, Integers, Sequences, FiniteSets, TLC\n", DataModule)
@@ -518,7 +520,15 @@ func (p *Program) Flow(contract, rules string) string {
 	if strings.Contains(body, lengthReason) {
 		b.WriteString(lengthReason + " == " + quote(p.unknownLength()) + "\n")
 	}
-	if strings.Contains(body, readReason) {
+	// A rule may compare with an integer past 32 bits where the code has none.
+	wides := p.wides || strings.Contains(rules, "GoIntSame(") || strings.Contains(rules, "GoIntLess(")
+	if wides {
+		b.WriteString(Wides)
+	}
+	if strings.Contains(body, "GoTimeCounted(") {
+		b.WriteString(WideTimes)
+	}
+	if wides || strings.Contains(body, readReason) {
 		b.WriteString(readReason + " == " + quote(p.UnknownRead()) + "\n")
 	}
 	if strings.Contains(body, "GoHalt(") {
@@ -529,7 +539,7 @@ func (p *Program) Flow(contract, rules string) string {
 	}
 	gaps := strings.Contains(body, "GoGap") || strings.Contains(rules, "GoGap") || strings.Contains(compared, "GoGap")
 	times := gaps || usesTimes(body)
-	if times || usesSpans(body) || usesSpans(rules) {
+	if times || wides || usesSpans(body) || usesSpans(rules) {
 		b.WriteString(Spans)
 	}
 	if times {
@@ -538,13 +548,13 @@ func (p *Program) Flow(contract, rules string) string {
 	if gaps {
 		b.WriteString(Gaps)
 	}
-	if unknowns := "GoUnknown("; p.unknowns || strings.Contains(body, unknowns) || strings.Contains(compared, unknowns) || strings.Contains(rules, "GoKnownValue(") || strings.Contains(body, "GoHoldsUnknown(") {
+	if unknowns := "GoUnknown("; wides || p.unknowns || strings.Contains(body, unknowns) || strings.Contains(compared, unknowns) || strings.Contains(rules, "GoKnownValue(") || strings.Contains(body, "GoHoldsUnknown(") {
 		b.WriteString(Unknowns)
 	}
 	if contract != "" && p.unknowns {
 		b.WriteString(knownState)
 	}
-	if usesBits(body) {
+	if wides || usesBits(body) {
 		b.WriteString(Bits)
 	}
 	if slices.ContainsFunc([]string{"GoRuns", "GoChanges", recoveredTest, "GoKeeps", keptTest, givesTest}, func(name string) bool { return strings.Contains(body, name) }) {
@@ -673,7 +683,7 @@ GoAsAll(h, es, name) == IF es = <<>> THEN [r |-> "no", e |-> %[5]s]
   ELSE h[o]]
 `)
 	}
-	return b.String() + body + rules + "====\n"
+	return tla.Order(b.String()+body+rules) + "====\n"
 }
 
 func stepOperatorNames(spawns bool) (state, commit string) {
@@ -1022,8 +1032,7 @@ func (f *routineFlow) write(b *strings.Builder) {
 		}
 	}
 	// Each instruction runs on into the next forward instruction, so the
-	// checker does not go back through GoRun for each. They are written
-	// last first: an operator is defined before one that uses it.
+	// checker does not go back through GoRun for each.
 	for n := len(f.steps) - 1; n >= 1; n-- {
 		if f.steps[n].live {
 			fmt.Fprintf(b, "GoFrom%d_%d(s) == %s\n", i, n, f.steps[n].render(r))

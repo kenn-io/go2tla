@@ -61,9 +61,6 @@ func TestTheModelsDurationsAgreeWithGo(t *testing.T) {
 		} else {
 			holds("GoSpanSmall("+A+")", "FALSE")
 		}
-		if a >= 0 {
-			holds(fmt.Sprintf("GoSpanOf(%d)", a), A)
-		}
 		if n := a.Milliseconds(); n == int64(int32(n)) {
 			holds("GoSpanCount("+A+", 86400000, 1000, 1000000)", fmt.Sprint(n))
 		}
@@ -98,16 +95,7 @@ func TestTheModelsDurationsAgreeWithGo(t *testing.T) {
 	}
 	check := func(rows []string) verdict {
 		t.Helper()
-		var b strings.Builder
-		b.WriteString("---- MODULE GoSpans ----\nEXTENDS Integers, Sequences, TLC\nVARIABLE x\n" + extract.Spans)
-		var parts []string
-		for i := 0; i < len(rows); i += 100 {
-			name := fmt.Sprintf("Rows%d", i)
-			fmt.Fprintf(&b, "%s == <<%s>>\n", name, strings.Join(rows[i:min(i+100, len(rows))], ",\n  "))
-			parts = append(parts, fmt.Sprintf("/\\ \\A i \\in 1..Len(%[1]s) : %[1]s[i][1] = %[1]s[i][2]", name))
-		}
-		b.WriteString("Agrees ==\n  " + strings.Join(parts, "\n  ") + "\nInit == x = 0\nNext == x' = x\n====\n")
-		return arithmeticVerdict(t, "GoSpans", b.String())
+		return pairsAgree(t, "GoSpans", extract.Spans, rows)
 	}
 	if got := check(rows); got.Status != "ok" || !got.clean || got.Distinct != 1 {
 		t.Errorf("the model's durations differ from Go's: %s %s", got.Status, got.Message)
@@ -125,4 +113,20 @@ func TestTheModelsDurationsAgreeWithGo(t *testing.T) {
 			t.Errorf("want %s to break the rule, got %s %s %s", wrong, got.Status, got.Name, got.Message)
 		}
 	}
+}
+
+// pairsAgree has the checker compare the two sides of each row, <<got, want>>,
+// with the operators given.
+func pairsAgree(t *testing.T, module, operators string, rows []string) verdict {
+	t.Helper()
+	var b strings.Builder
+	fmt.Fprintf(&b, "---- MODULE %s ----\nEXTENDS Integers, Sequences, TLC\nVARIABLE held\n%s", module, operators)
+	var parts []string
+	for i := 0; i < len(rows); i += 100 {
+		name := fmt.Sprintf("Rows%d", i)
+		fmt.Fprintf(&b, "%s == <<%s>>\n", name, strings.Join(rows[i:min(i+100, len(rows))], ",\n  "))
+		parts = append(parts, fmt.Sprintf("/\\ \\A i \\in 1..Len(%[1]s) : %[1]s[i][1] = %[1]s[i][2]", name))
+	}
+	b.WriteString("Agrees ==\n  " + strings.Join(parts, "\n  ") + "\nInit == held = 0\nNext == held' = held\n====\n")
+	return arithmeticVerdict(t, module, b.String())
 }

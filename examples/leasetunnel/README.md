@@ -13,7 +13,7 @@ mise install
 go test -count=1 -v ./examples/leasetunnel
 ```
 
-The test passes when the original check succeeds and each control produces its expected failure. Excerpt from a run with Everystate 0.4.6:
+The test passes when the original check succeeds and each control produces its expected failure. Excerpt from a run with Everystate 0.4.14:
 
 ```text
 === RUN   TestLease

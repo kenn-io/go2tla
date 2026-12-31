@@ -103,7 +103,7 @@ func TestARuleCopiesAStructWithAFieldInACell(t *testing.T) {
 func TestAStoreThroughNilToAFieldInACellStops(t *testing.T) {
 	forced(t)
 	check := scenariotest.Actor(fieldcells.NewBox, (*fieldcells.Box).NilPair)
-	scenariotest.Panic(t, check, scenariotest.Contract(t, "Any", "EXTENDS GoData\nAny == TRUE\n", "INVARIANT Any"),
+	scenariotest.Panic(t, check, scenariotest.Contract(t, "Holds", "EXTENDS GoData\nHolds == TRUE\n", "INVARIANT Holds"),
 		"invalid memory address or nil pointer dereference")
 }
 

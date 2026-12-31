@@ -931,7 +931,7 @@ func (b *syncModel) init() string {
 		fmt.Fprintf(&text, "          /\\ %s = %s\n", o.variable, initial(o.kind))
 	}
 	if len(b.order) > 0 {
-		fmt.Fprintf(&text, "          /\\ %s = [a \\in GoActors |-> [r \\in %s |-> FALSE]]\n", results, quoted(b.order))
+		fmt.Fprintf(&text, "          /\\ %s = [goActor \\in GoActors |-> [goOf \\in %s |-> FALSE]]\n", results, quoted(b.order))
 	}
 	fmt.Fprintf(&text, "          /\\ %s = \"\"\n", fatal)
 	return text.String()

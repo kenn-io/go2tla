@@ -83,7 +83,16 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 	}
 	report, err := check.run(ctx, p.Flow(contractModule, defs))
 	unfinished := func(reason string) *Unfinished {
-		return &Unfinished{Contract: contract, Limit: check.maxStates, States: report.Distinct, Depth: report.Depth - 1, Reason: reason, scenario: true}
+		return &Unfinished{Contract: contract, Limit: check.maxStates, States: report.Distinct, Depth: report.Depth - 1, Reason: readableNumbers(reason), scenario: true}
+	}
+	// A rule may not have a value in a state the program or the model stopped
+	// in, as one that reads through what Setup never returned. The stop is the
+	// result, whichever the checker met first.
+	if v, ok := err.(*checkerFailure); ok && v.status == "error" && len(report.Trace) > 0 {
+		last := report.Trace[len(report.Trace)-1].State
+		if unquoted(last["goFatal"]) != "" || unquoted(last["goStop"]) != "" {
+			err = &Violation{Status: "deadlock"}
+		}
 	}
 	switch v := err.(type) {
 	case *statePredicates:
@@ -105,6 +114,10 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		// The checker stopped at a number or a text the check does not know.
 		if at := unknownValue.FindStringSubmatch(v.message); v.status == "error" && at != nil {
 			return unfinished("the code or a rule reads " + at[1] + p.UnknownRead() + ".")
+		}
+		// A rule uses an integer past 32 bits for more than a comparison.
+		if at := wideNumber.FindString(v.message); v.status == "error" && at != "" {
+			return unfinished("a rule reads " + at + extract.WideRead + ".")
 		}
 		// A rule missed in a map of a type a library gave.
 		if v.status == "error" && strings.Contains(v.message, extract.UnknownEntry) {
@@ -217,7 +230,7 @@ func visible(p *extract.Program, state map[string]string) map[string]string {
 		delete(shown, name)
 	}
 	for name, text := range shown {
-		shown[name] = readableTimes(p, text)
+		shown[name] = readableNumbers(readableTimes(p, text))
 	}
 	return shown
 }

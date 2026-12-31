@@ -29,7 +29,7 @@ func TestTheOtherSideIsReadAndArithmeticIsRefused(t *testing.T) {
 	scenariotest.PanicWithPrefix(t, scenariotest.One(fresh, (*device).nilGeneration, "Any", always), "",
 		"panic: runtime error: invalid memory address or nil pointer dereference")
 	scenariotest.Refused(t, scenariotest.One(fresh, (*device).adds, "Any", always),
-		"math.MaxUint64 is above the largest integer the checker holds")
+		"math.MaxUint64 is above the largest integer the model holds")
 }
 
 func saturated(d *device) bool { return !go2tla.Done("a") || d.out == 42 }

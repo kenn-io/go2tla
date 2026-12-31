@@ -9,15 +9,18 @@ import (
 	"strings"
 )
 
-// A constant above the largest integer the checker holds, as
-// math.MaxUint64, has no number in the model. Compared with an integer the
-// model holds, it still has an answer: every such integer lies within the
-// checker's range, so it is below such a constant, or above one below
-// the range. bigCompare reads that comparison as its answer. A constant
-// like it anywhere else, as in arithmetic, is refused where it is read.
+// A constant above the largest int64, as math.MaxUint64, is past every integer
+// the model holds. Compared with one, it still has an answer: the integer is
+// below such a constant. bigCompare reads that comparison as its answer. A
+// constant like it anywhere else, as in arithmetic, is refused where it is read.
+//
+// A constant past 32 bits only, as math.MaxInt64, is compared in the same way
+// where every integer of the scenario is within them, which most programs that
+// name one do: they compare with it and store nothing. The model holds one
+// that is stored (see wideints.go).
 
-// beyond says where a constant integer lies past the checker's range: 1
-// above it, -1 below it, or 0 within it or for anything else.
+// beyond says where a constant integer lies past int64: 1 above it, -1 below
+// it, or 0 within it or for anything else.
 func (l *lowerer) beyond(e ast.Expr) int {
 	v := l.info.value(e).Value
 	if v == nil || v.Kind() != constant.Int {
@@ -29,27 +32,35 @@ func (l *lowerer) beyond(e ast.Expr) int {
 	return constant.Sign(v)
 }
 
-// bigCompare reads a comparison of an integer with a constant past the
-// checker's range, and reports false for any other expression.
+// past is beyond for what the integers of the scenario can be.
+func (l *lowerer) past(e ast.Expr) int {
+	if !l.wides() && l.isPast(e) {
+		return constant.Sign(l.info.value(e).Value)
+	}
+	return l.beyond(e)
+}
+
+// bigCompare reads a comparison of an integer with a constant past what the
+// integers of the scenario can be, and reports false for any other expression.
 func (l *lowerer) bigCompare(x *ast.BinaryExpr) (string, bool) {
 	switch x.Op {
 	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
 	default:
 		return "", false
 	}
-	op, other, side := x.Op, x.X, l.beyond(x.Y)
-	if left := l.beyond(x.X); left != 0 {
+	op, other, side := x.Op, x.X, l.past(x.Y)
+	if left := l.past(x.X); left != 0 {
 		// C < v is v > C.
 		op, other, side = flipped[op], x.Y, left
 	}
-	if side == 0 || l.beyond(other) != 0 {
+	if side == 0 || l.past(other) != 0 {
 		return "", false
 	}
 	if k, _ := l.kindOf(l.info.TypeOf(other)); k != integer {
 		return "", false
 	}
 	// Go evaluates the other side, with its checks.
-	l.expr(other)
+	l.numeric(other)
 	below := side > 0
 	switch op {
 	case token.EQL:
@@ -77,7 +88,7 @@ func boolText(b bool) string {
 	return "FALSE"
 }
 
-// above reports an expression above the checker's range for every value
+// above reports an expression above int64 for every value
 // the model can hold: a constant past it, or such a constant less an
 // integer, as math.MaxUint64 - n. The model holds no integer above
 // 9223372036854775807, so math.MaxUint64 - n is at least
@@ -100,14 +111,14 @@ func (l *lowerer) above(e ast.Expr) (ast.Expr, bool) {
 	return x.Y, true
 }
 
-// Ignore an operand beyond the checker's range only when a smaller
+// Ignore an operand beyond int64 only when a smaller
 // operand can win. Its subtraction still runs, in source order.
 func (l *lowerer) minMax(call *ast.CallExpr, minimum bool) string {
 	args, t := call.Args, l.info.TypeOf(call)
-	first := orderedBefore(t, "a", "b")
+	first := l.before(t, "a", "b")
 	skipLarge := false
 	if minimum {
-		first = orderedBefore(t, "b", "a")
+		first = l.before(t, "b", "a")
 		// If all arguments are too large, read them to report the error.
 		skipLarge = slices.ContainsFunc(args, func(arg ast.Expr) bool {
 			_, past := l.above(arg)
@@ -119,7 +130,7 @@ func (l *lowerer) minMax(call *ast.CallExpr, minimum bool) string {
 		if skipLarge {
 			if sub, past := l.above(arg); past {
 				if sub != nil {
-					l.expr(sub)
+					l.numeric(sub)
 				}
 				continue
 			}
@@ -128,7 +139,7 @@ func (l *lowerer) minMax(call *ast.CallExpr, minimum bool) string {
 			values = append(values, l.carried(arg, t))
 			continue
 		}
-		values = append(values, l.value(arg, t))
+		values = append(values, l.numericAs(arg, t))
 	}
 	if len(values) == 1 {
 		return values[0]

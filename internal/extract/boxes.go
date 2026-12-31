@@ -261,6 +261,23 @@ func (l *lowerer) compareValues(t types.Type, a, b string) comparison {
 	if isFloat(t) {
 		return comparison{eq: "(" + a + " = " + b + ")", bad: `""`, blind: unknownFloat(a, b)}
 	}
+	if k == integer && l.wides() {
+		blind := "FALSE"
+		if l.receivers.unknowns {
+			blind = "(GoLost(" + a + `) \/ GoLost(` + b + "))"
+		}
+		return comparison{eq: "GoIntSame(" + a + ", " + b + ")", bad: `""`, blind: blind}
+	}
+	if array := l.heldArray(t); array != nil && l.wides() {
+		// Each element is compared by itself: some may be past 32 bits.
+		i := "i" + strconv.Itoa(len(a))
+		c := l.compareValues(array.Elem(), "("+a+")["+i+"]", "("+b+")["+i+"]")
+		each := " " + i + " \\in DOMAIN (" + a + ") : "
+		if c.blind != "FALSE" {
+			c.blind = "(\\E" + each + c.blind + ")"
+		}
+		return comparison{eq: "(\\A" + each + c.eq + ")", bad: `""`, blind: c.blind}
+	}
 	if unknown := l.unknownIn(t, a); unknown != "" {
 		return comparison{eq: "(" + a + " = " + b + ")", bad: `""`, blind: "(" + unknown + ` \/ ` + l.unknownIn(t, b) + ")"}
 	}

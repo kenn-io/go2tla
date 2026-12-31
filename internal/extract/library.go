@@ -85,7 +85,7 @@ func (l *lowerer) known(call *ast.CallExpr, fn *types.Func, receiver ast.Expr, e
 	case "strconv":
 		if name == "Itoa" {
 			n := l.carried(call.Args[0], types.Typ[types.Int])
-			l.give(call, types.Typ[types.String], l.ifKnownScalar("ToString("+n+")", n))
+			l.give(call, types.Typ[types.String], l.digits(n))
 			return true
 		}
 	case "strings":

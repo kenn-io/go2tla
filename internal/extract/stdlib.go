@@ -262,10 +262,10 @@ func (l *lowerer) printed(arg ast.Expr, t types.Type, verb byte, stringer *types
 		return l.ifKnownScalar("GoQuote("+v+")", v), ""
 	case k == duration && verb == 'd':
 		n := l.spanNumber(arg.Pos(), l.carried(arg, t))
-		return l.ifKnownScalar("ToString("+n+")", n), ""
+		return l.digits(n), ""
 	case k == integer && (verb == 'd' || verb == 'v'):
 		v := l.carried(arg, t)
-		return l.ifKnownScalar("ToString("+v+")", v), ""
+		return l.digits(v), ""
 	case isFloat(t):
 		// The model holds a float only to tell it equal to another or not.
 		return l.unknown(arg.Pos(), "the text of a "+types.TypeString(t, l.qualify)), ""
@@ -455,7 +455,7 @@ func fmtOperators(body string) string {
 	var b strings.Builder
 	if strings.Contains(body, "GoQuote(") {
 		b.WriteString(`RECURSIVE GoQuoteIn(_)
-GoQuoteIn(s) == IF s = "" THEN "" ELSE LET c == SubSeq(s, 1, 1) IN (IF c = "\"" THEN "\\\"" ELSE IF c = "\\" THEN "\\\\" ELSE IF c = "\n" THEN "\\n" ELSE IF c = "\t" THEN "\\t" ELSE c) \o GoQuoteIn(SubSeq(s, 2, Len(s)))
+GoQuoteIn(s) == IF s = "" THEN "" ELSE LET c == SubSeq(s, 1, 1) IN (IF c = "\"" THEN "\\\"" ELSE IF c = "\\" THEN "\\\\" ELSE IF c = "\n" THEN "\\n" ELSE IF c = "\t" THEN "\\t" ELSE c) \o GoQuoteIn(Tail(s))
 GoQuote(s) == "\"" \o GoQuoteIn(s) \o "\""
 `)
 	}

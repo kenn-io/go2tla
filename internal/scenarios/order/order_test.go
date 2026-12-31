@@ -111,7 +111,7 @@ func TestACallerCallsTheCodeItChecks(t *testing.T) {
 // the statement it is in.
 func TestAStopInSetupNamesItsStatement(t *testing.T) {
 	setUp := scenariotest.Actor(setupTwoStops, (*box).idle)
-	failure := scenariotest.Panic(t, setUp, one(t, "Any", "TRUE"))
+	failure := scenariotest.Panic(t, setUp, one(t, "Holds", "TRUE"))
 	if got, want := failure.State["fatal error"], nilPointer+" at order.go:130:2"; got != want {
 		t.Errorf("fatal error %q, want the statement's position: %q", got, want)
 	}

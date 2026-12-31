@@ -51,7 +51,7 @@ fails on any skip. Leave build errors to CI. It runs `gofmt`, `go vet` and
 Trust the developer's files, contract, config and checker selected by
 `PATH` or `EVERYSTATE_BIN`. Claims about flags, statuses or JSON need
 `everystate -help` output from the pinned release or its source at
-https://github.com/mattzcarey/everystate/tree/v0.4.6.
+https://github.com/mattzcarey/everystate/tree/v0.4.14.
 
 ## Workflows
 
