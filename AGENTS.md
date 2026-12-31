@@ -4,6 +4,10 @@
 
 **If you came to use go2tla in another repository**, read these instead of this file: [`skills/go2tla-write-check/SKILL.md`](skills/go2tla-write-check/SKILL.md) to write a check and prove that it can fail, and [`skills/go2tla-check-result/SKILL.md`](skills/go2tla-check-result/SKILL.md) to act on a violation, a refusal or a search that stopped. The rest of this file is for changing go2tla itself.
 
+## Releases
+
+Never make a release on your own. A release, which includes a version tag, requires explicit instructions from a user.
+
 ## Tools and tests
 
 - `mise install` puts the pinned Go and `everystate` on `PATH`. `go run ./cmd/go2tla doctor` says which checker a check runs. Without the pinned release on `PATH`, go2tla fetches its own copy into your cache directory, as it does for a user.
