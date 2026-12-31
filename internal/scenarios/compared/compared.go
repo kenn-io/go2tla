@@ -462,6 +462,22 @@ func (b *box) kept() {
 // scaled compares a product, which no value the check tries brings past 25.
 func (b *box) scaled() { b.setHit(number(b.in)*10 > 25) }
 
+// clamped multiplies what max chose, which is the 2 for each number the check tries.
+func (b *box) clamped() { b.setHit(max(number(b.in), 2)*10 > 25) }
+
+// capped has a value on each side of 50.
+func (b *box) capped() { b.setHit(min(number(b.in), 100) > 50) }
+
+// named has a String of the package, which fmt calls.
+type named struct{ name string }
+
+func (n named) String() string { return n.name }
+
+func (b *box) labelled() {
+	n := named{strings.TrimSpace(b.in)}
+	b.setHit(fmt.Sprintf("<%v>", n) == "<on>")
+}
+
 func (b *box) long() { b.setHit(len(strings.TrimSpace(b.in)) > 40) }
 
 func (b *box) joined() { b.setHit("on-"+strings.TrimSpace(b.in) == "on-line") }

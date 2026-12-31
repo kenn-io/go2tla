@@ -225,6 +225,12 @@ type flowStep struct {
 // lengthOf is len of a text, a step with no constant.
 const lengthOf = token.ILLEGAL
 
+// smallerOf and largerOf are min and max of a value and a constant.
+const (
+	smallerOf = token.LSS
+	largerOf  = token.GTR
+)
+
 // maxFlowSteps bounds the steps, which a loop would add to without end.
 const maxFlowSteps = 4
 
@@ -278,6 +284,12 @@ func (s *flowStep) apply(v flowConst) (flowConst, bool) {
 		return v, false
 	}
 	x, y := v, s.by
+	if s.op == smallerOf || s.op == largerOf {
+		if y.holds(s.op, x) {
+			x = y
+		}
+		return x, true
+	}
 	if s.left {
 		x, y = y, x
 	}
@@ -307,12 +319,14 @@ func (s *flowStep) apply(v flowConst) (flowConst, bool) {
 	return flowConst{number: n}, exact
 }
 
-// added gives the constant k where the steps are sums that come to x + k.
+// added gives the constant k where the steps are sums that come to x + k, for an x
+// that no min or max among them cuts off.
 func (s *flowStep) added() (int64, bool) {
 	total := int64(0)
 	for ; s != nil; s = s.before {
 		by := s.by.number
 		switch {
+		case s.op == smallerOf || s.op == largerOf:
 		case s.by.isText || by > math.MaxInt32 || by < math.MinInt32:
 			return 0, false
 		case s.op == token.ADD:
@@ -873,8 +887,12 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 	}
 	// What the check reads exactly and only moves its operands.
 	switch builtinName(f.info, call.Fun) {
-	case "append", "min", "max":
+	case "append":
 		return f.operands(call.Args)
+	case "min":
+		return f.chosen(call, smallerOf)
+	case "max":
+		return f.chosen(call, largerOf)
 	case "len":
 		arg := ast.Unparen(call.Args[0])
 		if bytes, ok := arg.(*ast.CallExpr); ok && f.info.Types[bytes.Fun].IsType() && isBytes(f.info.TypeOf(bytes)) {
@@ -932,6 +950,20 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 	return f.unread(call)
 }
 
+// chosen gives the result of min or max: one of its operands, which its constants
+// bound.
+func (f *flow) chosen(call *ast.CallExpr, op token.Token) []flowRef {
+	refs := f.operands(call.Args)
+	for _, arg := range call.Args {
+		if v := f.info.Types[arg].Value; v != nil {
+			if by := constantFlow(v); len(by) == 1 {
+				refs = f.changed(refs, flowStep{op: op, by: by[0].from.(flowConst)})
+			}
+		}
+	}
+	return refs
+}
+
 // sameKind reports a call as slices.Max(xs), whose result is an element.
 func (f *flow) sameKind(call *ast.CallExpr, xs ast.Expr) bool {
 	slice, ok := f.info.TypeOf(xs).Underlying().(*types.Slice)
@@ -950,6 +982,10 @@ func (f *flow) unread(call *ast.CallExpr) []flowRef {
 	for _, arg := range call.Args {
 		if _, made := f.facts.made[printedAt(arg)]; made {
 			refs = append(refs, flowRef{from: printedAt(arg), computed: true})
+		}
+		// A String or Error of the package, which fmt calls (see callStringer).
+		for _, node := range f.facts.runs[printedAt(arg).call] {
+			refs = append(refs, flowRef{from: resultOf{node, 0}, computed: true})
 		}
 	}
 	return append(refs, flowRef{from: unseen{}})
