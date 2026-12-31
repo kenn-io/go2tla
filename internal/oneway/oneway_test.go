@@ -125,7 +125,7 @@ func TestAnAnswerThatCannotBeReadIsSaid(t *testing.T) {
 }
 
 func TestTheListIsCut(t *testing.T) {
-	r := Report{Rules: []string{"R  a", "R  b"}, Errors: 1}
+	r := Report{Rules: []Untested{{"n  is 0", []string{"R  a", "R  b"}}}, Errors: 1}
 	for n := range 12 {
 		r.Conditions = append(r.Conditions, fmt.Sprintf("line %d", n))
 	}
@@ -136,9 +136,13 @@ func TestTheListIsCut(t *testing.T) {
 	if long := r.Text(""); !strings.Contains(long, "line 11") || strings.Contains(long, "more") {
 		t.Errorf("want all, got %s", long)
 	}
-	rules := Report{Rules: slices.Repeat([]string{"R  a"}, Most+1)}
-	if text := rules.Text("ask for all"); !strings.HasSuffix(text, "\n  and 1 more: ask for all") || strings.Contains(text, "one way") {
-		t.Errorf("want the rule that was cut under the rules, got %s", text)
+	// The places count, and a cause whose places are all cut goes with them.
+	rules := Report{Rules: []Untested{{"n  is 0", slices.Repeat([]string{"R  a"}, Most-1)}, {"m  is 0", []string{"R  b", "R  c"}}, {"k  is 0", []string{"R  d"}}}}
+	if text := rules.Text("ask for all"); !strings.HasSuffix(text, "\n  m  is 0\n    R  b\n  and 2 more: ask for all") || strings.Contains(text, "one way") {
+		t.Errorf("want the places that were cut under the rules, got %s", text)
+	}
+	if text := rules.Text(""); !strings.HasSuffix(text, "\n    R  c\n  k  is 0\n    R  d") {
+		t.Errorf("want every place, got %s", text)
 	}
 	r.Conditions = r.Conditions[:Most]
 	if whole := r.Text("ask for all"); strings.Contains(whole, "more") {

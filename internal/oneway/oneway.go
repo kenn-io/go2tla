@@ -28,8 +28,7 @@ const (
 	// purpose, and most lines would then say so.
 	ErrNotNil
 	ErrIsNil
-	// Nil is any other comparison with nil. It is counted too, unless the code
-	// it kept the search from sets a field a rule reads.
+	// Nil is any other comparison with nil. It is counted too.
 	Nil
 	// ConstantCase is a case of a switch that is a constant. A switch names
 	// every value there is, and a check rarely comes to all of them, so a case
@@ -83,12 +82,8 @@ type mark struct {
 // where it is false, and where it is evaluated at all.
 type Behind struct{ True, False, Any Code }
 
-// Code is a part of the source. ForRule is set where it sets a field a rule
-// reads.
-type Code struct {
-	Spans   []Span
-	ForRule bool
-}
+// Code is a part of the source.
+type Code struct{ Spans []Span }
 
 // Span is a stretch of a file, by offset.
 type Span struct {
@@ -235,14 +230,6 @@ func (f finding) lost() Code {
 	return f.behind.True
 }
 
-// forRule reports a condition that decides whether a field a rule reads is
-// set. A write that would not run if the condition went the other way counts
-// as much as one that does not run now: if s.left == 0 { return } keeps the
-// write after it.
-func (f finding) forRule() bool {
-	return f.behind.True.ForRule || f.behind.False.ForRule
-}
-
 // counted reports a finding that is only counted.
 func (f finding) counted() bool {
 	switch f.Kind {
@@ -250,10 +237,8 @@ func (f finding) counted() bool {
 		return !f.yes
 	case ErrIsNil:
 		return !f.evaluated || f.yes
-	case Nil:
-		return !f.lost().ForRule
 	}
-	return f.Kind == ConstantCase
+	return f.Kind == Nil || f.Kind == ConstantCase
 }
 
 func (f finding) String() string {
@@ -313,7 +298,7 @@ func (m *Marks) report(unset map[int]bool, known facts) Report {
 	for _, rule := range m.rules {
 		causes = append(causes, rule.untested(unset, known)...)
 	}
-	r.Rules = lines(causes)
+	r.Rules = untestedBy(causes)
 	// A function that ran has a finding of its own for what it did not do.
 	ran := func(s Span) bool {
 		for i, k := range m.all {
@@ -330,7 +315,8 @@ func (m *Marks) report(unset map[int]bool, known facts) Report {
 		return slices.ContainsFunc(by, func(g finding) bool { return explains(g, f) })
 	}
 	var listed, counted, unpicked, never []finding
-	for _, f := range m.findings(unset) {
+	all := m.findings(unset)
+	for _, f := range all {
 		switch {
 		case f.Kind == Callee:
 			if !(f.evaluated && f.yes) && !m.entered[f.Pos] {
@@ -384,14 +370,14 @@ func (m *Marks) report(unset map[int]bool, known facts) Report {
 	// for a case that nobody tried, where one that is never false is the way the
 	// code goes on.
 	slices.SortStableFunc(listed, func(a, b finding) int {
-		return cmp.Or(btoi(b.forRule())-btoi(a.forRule()), btoi(b.evaluated)-btoi(a.evaluated), btoi(a.yes)-btoi(b.yes))
+		return cmp.Or(btoi(b.evaluated)-btoi(a.evaluated), btoi(a.yes)-btoi(b.yes))
 	})
 	shown := map[Condition]bool{}
 	for _, f := range listed {
 		r.Conditions = append(r.Conditions, f.String())
 		shown[f.Condition] = true
 	}
-	for _, f := range m.findings(unset) {
+	for _, f := range all {
 		switch {
 		case f.Kind == Callee || shown[f.Condition]:
 		case !f.evaluated && explained(unpicked, f):
@@ -412,13 +398,10 @@ func btoi(b bool) int {
 
 // Report is what a search in which the rules hold did not see.
 type Report struct {
-	// Rules has a line for each cause that kept conditions of rules from their
-	// test.
-	Rules []string
+	// Rules has the causes that kept conditions of rules from their test.
+	Rules []Untested
 	// Conditions has a line for each condition of the code that did not go
-	// both ways, the most useful first: before all others the ones that kept
-	// the search from code that sets what a rule reads, then from other writes
-	// of shared state.
+	// both ways, never true before never false.
 	Conditions []string
 	// Rest has a line, in source order, for each condition that is not in
 	// Conditions: the ones that are counted, and the ones another line explains.
@@ -430,30 +413,48 @@ type Report struct {
 	Errors, Nils, Cases, Behind, Uncalled int
 	// Unread is set where the checker's answer is missing or cannot be read.
 	Unread bool
+	// Defect says what went wrong in go2tla where the log stopped the check,
+	// which then ran without it.
+	Defect string
 }
 
-// Most is how many lines Text gives for the rules, and for the conditions,
+// Most is how many places Text gives for the rules, and conditions for the code,
 // unless it is asked for all.
 const Most = 10
 
 // Text is what a test logs, or "" where there is nothing to say. more says
 // how to see the lines that were cut, and is "" to cut none.
 func (r Report) Text(more string) string {
+	if r.Defect != "" {
+		return "go2tla: the log of what the search did not see has a defect, so this check ran without it. Please report it: " + r.Defect
+	}
 	if r.Unread {
 		return "go2tla: the rules hold, but the checker's answer about which conditions went only one way is missing or cannot be read"
 	}
-	rules, conditions := r.Rules, r.Conditions
+	var rules []string
+	places, conditions := 0, r.Conditions
+	for _, u := range r.Rules {
+		show := u.Places
+		if more != "" {
+			show = show[:min(len(show), max(Most-places, 0))]
+		}
+		if places += len(u.Places); len(show) > 0 {
+			rules = append(rules, u.Cause)
+		}
+		for _, p := range show {
+			rules = append(rules, "  "+p)
+		}
+	}
 	if more != "" {
-		rules = rules[:min(len(rules), Most)]
 		conditions = conditions[:min(len(conditions), Most)]
 	}
 	left, hint := r.left(), " ("+more+")"
 	if more == "" {
 		left, hint = "", ""
 	}
-	section := func(heading string, shown, all []string, rest string) string {
+	section := func(heading string, shown []string, cut int, rest string) string {
 		lines := slices.Clone(shown)
-		if cut := len(all) - len(shown); cut > 0 {
+		if more != "" && cut > 0 {
 			lines = append(lines, fmt.Sprintf("and %d more: %s", cut, more))
 		}
 		if rest != "" {
@@ -465,12 +466,12 @@ func (r Report) Text(more string) string {
 		return "go2tla: the rules hold, but " + heading + ":\n  " + strings.Join(lines, "\n  ")
 	}
 	sections := []string{
-		section("these parts of them were not put to the test", rules, r.Rules, ""),
-		section("these conditions only ever went one way", conditions, r.Conditions, left),
+		section("these parts of them read the same values in every state, or were never reached", rules, places-Most, ""),
+		section("these conditions only ever went one way", conditions, len(r.Conditions)-len(conditions), left),
 	}
 	if more == "" {
-		sections = append(sections, section("these went one way too, and the short list leaves them out", r.Rest, r.Rest, ""),
-			section("these are in functions no caller came to", r.Apart, r.Apart, ""))
+		sections = append(sections, section("these went one way too, and the short list leaves them out", r.Rest, 0, ""),
+			section("these are in functions no caller came to", r.Apart, 0, ""))
 	}
 	return strings.Join(slices.DeleteFunc(sections, func(s string) bool { return s == "" }), "\n")
 }

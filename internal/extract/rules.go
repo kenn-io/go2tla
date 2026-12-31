@@ -228,9 +228,7 @@ func (t *translator) block(stmts []ast.Stmt, next string, search bool) string {
 				return "FALSE"
 			}
 		}
-		leave := t.enter(rng)
 		pred := t.rangeExists(rng, s)
-		leave()
 		cont := t.block(rest, next, search)
 		if rng.empty {
 			return cont
@@ -314,7 +312,6 @@ func (t *translator) rangeExists(outer rangeInfo, s *ast.RangeStmt) string {
 	if !ok {
 		return "FALSE"
 	}
-	defer t.enter(inner)()
 	object := t.objects()
 	if outer.typeKey != inner.typeKey {
 		return outer.exists(t.object(s, inner.exists(t.object(loop, t.block(loop.Body.List, "FALSE", true)))))
@@ -574,13 +571,8 @@ func (t *translator) expr(e ast.Expr) string {
 	w.reads[e] = slices.Clone(w.log[from:])
 	if n, ok := t.marks.parts[e]; ok {
 		t.marks.rule.Reads(n, w.log[from:])
-		if w.flag(e) && len(w.log) == from+1 && w.log[from] >= 0 {
-			t.marks.rule.Flag(n)
-		}
-		if onTrue, ok := t.marks.failing[e]; ok {
-			if room, ok := w.room(e, onTrue); ok {
-				t.marks.rule.Compares(n, room)
-			}
+		if room, ok := w.room(e); ok {
+			t.marks.rule.Compares(n, room)
 		}
 		return t.marks.of(n, text)
 	}

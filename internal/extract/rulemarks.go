@@ -16,12 +16,9 @@ type ruleMarks struct {
 	t    *translator
 	rule *oneway.Rule
 	// parts holds the conditions with a mark, and loops the ranges with one.
-	parts map[ast.Expr]int
-	loops map[*ast.RangeStmt]int
-	count int
-	// failing holds each comparison of integers at which the rule can fail,
-	// and whether it fails where that is true.
-	failing map[ast.Expr]bool
+	parts   map[ast.Expr]int
+	loops   map[*ast.RangeStmt]int
+	count   int
 	watcher *watcher
 }
 
@@ -60,9 +57,9 @@ func (t *translator) markRule(name string, body *ast.BlockStmt) {
 		return
 	}
 	if r := t.model.p.marks.Rule(name); r != nil {
-		t.marks = &ruleMarks{t: t, rule: r, parts: map[ast.Expr]int{}, loops: map[*ast.RangeStmt]int{}, failing: map[ast.Expr]bool{}}
-		t.marks.block(body.List, breaks, where{part: -1})
+		t.marks = &ruleMarks{t: t, rule: r, parts: map[ast.Expr]int{}, loops: map[*ast.RangeStmt]int{}}
 		t.marks.watcher = newWatcher(t, t.marks, body)
+		t.marks.block(body.List, breaks, where{part: -1})
 	}
 }
 
@@ -104,26 +101,21 @@ func (m *ruleMarks) block(stmts []ast.Stmt, next leadsTo, in where) {
 		m.add(s.Cond)
 		m.fails(s.Cond, then, otherwise)
 		n, way := m.whole(s.Cond)
+		picks := m.watcher.picks(s.Cond)
 		from := m.count
 		m.block(s.Body.List, after, where{n, way})
-		m.rule.Guard(n, way, m.since(from), false)
+		m.rule.Guard(n, way, m.since(from), false, picks)
 		from = m.count
 		m.block(elseOf(s), after, where{n, !way})
-		m.rule.Guard(n, !way, m.since(from), true)
+		m.rule.Guard(n, !way, m.since(from), true, picks)
 		if fallsThrough(s.Body.List) {
-			if returnsTrue(m.t.info, s) {
-				in = where{part: unsure}
-			}
-			m.block(rest, next, in)
+			m.after(s, rest, next, in)
 			return
 		}
 		from = m.count
 		in = where{n, !way}
-		if s.Else != nil && returnsTrue(m.t.info, s.Else) {
-			in = where{part: unsure}
-		}
-		m.block(rest, next, in)
-		m.rule.Guard(n, !way, m.since(from), true)
+		m.after(s.Else, rest, next, in)
+		m.rule.Guard(n, !way, m.since(from), true, picks)
 		return
 	case *ast.RangeStmt:
 		n := m.part(m.condition(s.X))
@@ -133,14 +125,25 @@ func (m *ruleMarks) block(stmts []ast.Stmt, next leadsTo, in where) {
 		if in.part != unsure {
 			m.rule.Loop(n, in.part, in.way, m.since(from))
 		}
-		if returnsTrue(m.t.info, s) {
-			in = where{part: unsure}
-		}
+		m.after(s, rest, next, in)
+		return
 	case *ast.BlockStmt:
 		m.block(slices.Concat(s.List, rest), next, in)
 		return
 	}
 	m.block(rest, next, in)
+}
+
+// after walks the statements behind s, which may have ended the rule.
+func (m *ruleMarks) after(s ast.Stmt, rest []ast.Stmt, next leadsTo, in where) {
+	from, ends := m.count, s != nil && returnsTrue(m.t.info, s)
+	if ends {
+		in = where{part: unsure}
+	}
+	m.block(rest, next, in)
+	if ends {
+		m.rule.Unsure(m.since(from))
+	}
 }
 
 // returnsTrue reports a statement that may end the rule with true. One that
@@ -153,9 +156,10 @@ func returnsTrue(info *types.Info, s ast.Stmt) bool {
 			if len(r.Results) == 1 {
 				v = info.Types[r.Results[0]].Value
 			}
-			found = found || v == nil || constant.BoolVal(v)
+			found = found || v == nil || v.Kind() != constant.Bool || constant.BoolVal(v)
 		}
-		return true
+		_, lit := n.(*ast.FuncLit)
+		return !lit
 	})
 	return found
 }
@@ -256,12 +260,11 @@ func (m *ruleMarks) fails(e ast.Expr, yes, no leadsTo) leadsTo {
 	}
 	// Whether a caller is done says nothing of the state. In broken && Done("a")
 	// the first is what the rule is about.
-	if call, ok := e.(*ast.CallExpr); ok && m.t.helper(call, "Done") {
+	if call, ok := m.watcher.resolve(e).(*ast.CallExpr); ok && m.t.helper(call, "Done") {
 		return readsOn
 	}
 	if yes == breaks || no == breaks {
 		m.rule.Fails(m.parts[e])
-		m.failing[e] = yes == breaks
 	}
 	return readsOn
 }
@@ -272,7 +275,7 @@ func (m *ruleMarks) guard(e ast.Expr, way bool, next []int) {
 		return
 	}
 	n, isTrue := m.whole(e)
-	m.rule.Guard(n, way == isTrue, next, !way)
+	m.rule.Guard(n, way == isTrue, next, !way, m.watcher.picks(e))
 }
 
 // whole gives the part of a condition, and which way it goes where e is true.
@@ -290,6 +293,9 @@ func (m *ruleMarks) whole(e ast.Expr) (n int, way bool) {
 	n, ok := m.parts[e]
 	if !ok {
 		n = m.part(m.condition(e))
+		if operands := m.partsOf(e); len(operands) > 0 {
+			m.rule.Whole(n, operands)
+		}
 		m.parts[e] = n
 	}
 	return n, way

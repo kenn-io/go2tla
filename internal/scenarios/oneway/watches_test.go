@@ -69,8 +69,8 @@ func TestACountIsThatOfItsObject(t *testing.T) {
 			"West":  func(h *halls) bool { return h.west.n <= h.west.max },
 		},
 	}
-	want := untested + `  h.right.running  is 0 wherever the rule reads it, though the code writes it at  X, X:  Right (h.right.running <= h.right.limit)
-  h.west.n  is 0 wherever the rule reads it, though the code writes it at  X, X:  West (h.west.n <= h.west.max)
+	want := untested + `  h.right.running  is 0 wherever the rule reads it here, though the code writes it at  X, X | Right  X  h.right.running <= h.right.limit
+  h.west.n  is 0 wherever the rule reads it here, though the code writes it at  X, X | West  X  h.west.n <= h.west.max
 `
 	if got := text(t, check); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
@@ -91,7 +91,7 @@ func TestRulesOnValuesNobodySets(t *testing.T) {
 			"Right": func(h *halls) bool { return h.right.paused },
 		},
 	}
-	want := untested + "  h.left.paused  is false wherever the rule reads it, and no caller sets it:  Left (h.left.paused)\n"
+	want := untested + "  h.left.paused  is false wherever the rule reads it here, and no caller sets it | Left  X  h.left.paused\n"
 	if got := text(t, check); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
@@ -105,7 +105,7 @@ func TestACountALoopSkipsIsNotTheOneThatChanges(t *testing.T) {
 		Actors: map[string]func(*halls){"a": (*halls).busyRight},
 		Rules:  map[string]func(*halls) bool{"Left": leftInLoop, "Right": rightInLoop},
 	}
-	want := untested + "  p.running  is 0 wherever the rule reads it, though the code writes it at  X, X:  Right (p.running > 1)\n"
+	want := untested + "  p.running  is 0 wherever the rule reads it here, though the code writes it at  X, X | Right  X  p.running > 1\n"
 	if got := text(t, check); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
@@ -146,8 +146,8 @@ func TestTwoPoolsOfOneNameDoNotShareALine(t *testing.T) {
 			},
 		},
 	}
-	want := untested + `  p.running  is 0 wherever the rule reads it, though the code writes it at  X, X:  Left (p.running <= 1)
-  p.running  is 0 wherever the rule reads it, though the code writes it at  X, X:  Right (p.running <= 1)
+	want := untested + `  p.running  is 0 wherever the rule reads it here, though the code writes it at  X, X | Left  X  p.running <= 1
+  p.running  is 0 wherever the rule reads it here, though the code writes it at  X, X | Right  X  p.running <= 1
 `
 	if got := text(t, check); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
@@ -185,8 +185,8 @@ func TestValuesOfOneNameDoNotShareALine(t *testing.T) {
 			},
 		},
 	}
-	each := "  x.running  is 0 wherever the rule reads it, though the code writes it at  X, X:  "
-	if got, want := text(t, counts), untested+each+"Meters (x.running > 1)\n"+each+"Pools (x.running > 1)\n"; got != want {
+	each := "  x.running  is 0 wherever the rule reads it here, though the code writes it at  X, X | "
+	if got, want := text(t, counts), untested+each+"Meters  X  x.running > 1\n"+each+"Pools  X  x.running > 1\n"; got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
 }
@@ -260,8 +260,8 @@ type stepRules = map[string]func(*step) bool
 // The log speaks of the condition that was not tried, and not of the other.
 func TestAPartOfARuleIsNamedAsAPart(t *testing.T) {
 	both := func(s *step) bool { return s.n < 2 && s.delta < 2 }
-	const n = "  s.n  is 0 wherever the rule reads it, though the code writes it at  X, X:  "
-	if got, want := text(t, stepping((*step).both, stepRules{"R": both})), untested+n+"R (s.n < 2)\n"; got != want {
+	const n = "  s.n  is 0 wherever the rule reads it here, though the code writes it at  X, X | "
+	if got, want := text(t, stepping((*step).both, stepRules{"R": both})), untested+n+"R  X  s.n < 2\n"; got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
 	// It was put to the test: with one step more it breaks.
@@ -276,7 +276,7 @@ func TestAPartOfARuleIsNamedAsAPart(t *testing.T) {
 		}
 		return s.n < 2
 	}
-	if got, want := text(t, stepping((*step).both, stepRules{"R": early})), untested+"  s.active  is false wherever the rule reads it, and no caller sets it:  R never came to  s.n < 2\n"; got != want {
+	if got, want := text(t, stepping((*step).both, stepRules{"R": early})), untested+"  s.active  is false wherever the rule reads it here, and no caller sets it | R  X  never came to  s.n < 2 (L)\n"; got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
 	stepping((*step).more, stepRules{"R": early}).ExpectViolation(t, "R")
@@ -293,14 +293,15 @@ func TestAnAliasIsNotNobody(t *testing.T) {
 
 // Adding nothing writes the count and does not change it.
 func TestAddingNothingWrites(t *testing.T) {
-	want := untested + "  s.n  is 0 wherever the rule reads it, though the code writes it at  X:  R (s.n <= 1)\n"
+	want := untested + "  s.n  is 0 wherever the rule reads it here, though the code writes it at  X | R  X  s.n <= 1\n"
 	if got := text(t, stepping((*step).adds, stepRules{"R": func(s *step) bool { return s.n <= 1 }})); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
 }
 
-// What one rule reads is no statement about another one.
-func TestARuleSpeaksForItself(t *testing.T) {
+// Once active is set the rule does not read the count, which is then 1. So the
+// log cannot say that the count did not move.
+func TestAGuardHidesStates(t *testing.T) {
 	check := stepping(func(s *step) {
 		s.mu.Lock()
 		s.active = true
@@ -311,16 +312,15 @@ func TestARuleSpeaksForItself(t *testing.T) {
 		"Other":   func(s *step) bool { return s.n >= 0 },
 	})
 	check.Reached = stepRules{"Counted": func(s *step) bool { return s.n == 1 }}
-	want := untested + "  s.n  is 0 wherever the rule reads it, though the code writes it at  X:  Guarded (s.n <= 1)\n"
-	if got := text(t, check); got != want {
-		t.Errorf("got\n%swant\n%s", got, want)
+	if got := text(t, check); got != "" {
+		t.Errorf("got %s", got)
 	}
 }
 
 // A text of the program may look like an answer of the checker.
 func TestATextIsNoAnswer(t *testing.T) {
 	named := func(s *step) bool { return s.name != "" && !s.swapped }
-	want := untested + "  s.swapped  is false wherever the rule reads it, and no caller sets it:  R (s.swapped)\n"
+	want := untested + "  s.swapped  is false wherever the rule reads it here, and no caller sets it | R  X  s.swapped\n"
 	check := stepping((*step).both, stepRules{"R": named})
 	if got := text(t, check); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
@@ -335,7 +335,7 @@ func TestATextIsNoAnswer(t *testing.T) {
 // all the same.
 func TestAnUnknownTextLeavesFlagsWatched(t *testing.T) {
 	check := stepping((*step).stamps, stepRules{"R": func(s *step) bool { return !s.swapped }})
-	want := untested + "  s.swapped  is false wherever the rule reads it, and no caller sets it:  R (s.swapped)\n"
+	want := untested + "  s.swapped  is false wherever the rule reads it here, and no caller sets it | R  X  s.swapped\n"
 	if got := text(t, check); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
@@ -395,16 +395,16 @@ func noneByVariable(p *pool) bool {
 
 // How a count, its limit and its change are written makes no difference.
 func TestACountHoweverItIsWritten(t *testing.T) {
-	const idle = "p.running  is 0 wherever the rule reads it, though the code writes it at  X, X:  R"
+	const idle = "p.running  is 0 wherever the rule reads it here, though the code writes it at  X, X | R  X"
 	for name, tc := range map[string]struct {
 		limit int
 		run   func(*pool)
 		rule  func(*pool) bool
 		want  string
 	}{
-		"in variables of the rule": {2, (*pool).run, byVariables, idle + " (n <= limit)"},
-		"n = n + 1":                {2, (*pool).spelled, plain, idle + " (p.running <= p.limit)"},
-		"the limit first":          {2, (*pool).run, func(p *pool) bool { return p.limit >= p.running }, idle + " (p.limit >= p.running)"},
+		"in variables of the rule": {2, (*pool).run, byVariables, idle + "  n <= limit"},
+		"n = n + 1":                {2, (*pool).spelled, plain, idle + "  p.running <= p.limit"},
+		"the limit first":          {2, (*pool).run, func(p *pool) bool { return p.limit >= p.running }, idle + "  p.limit >= p.running"},
 		// These are about no job being seen.
 		"no more than a variable of 0": {2, (*pool).run, noneByVariable, ""},
 		"no more than a limit of 0":    {0, (*pool).run, plain, ""},

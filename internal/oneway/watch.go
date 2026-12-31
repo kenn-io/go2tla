@@ -1,7 +1,6 @@
 package oneway
 
 import (
-	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -9,7 +8,7 @@ import (
 	"strings"
 )
 
-// watch records one value a rule reads, where the rule reads it. Its mark is
+// watch records the value at one place where a rule reads one. Its mark is
 // set the first way by the first read, and the second way by a read of another
 // value. What the value was in a state where the rule did not come to it is
 // not known.
@@ -29,9 +28,10 @@ type watch struct {
 
 // Value says what a value is, for what the log may say of it.
 type Value struct {
-	// Pointer and Hidden are set for values the log does not show. The model
-	// names a pointer by an identity of its own, and a text may hold anything,
-	// also what looks like an answer of the checker.
+	// Pointer and Hidden are set for values of which the log shows only whether
+	// they are nil or empty. The model names a pointer by an identity of its own,
+	// and a text may hold anything, also what looks like an answer of the
+	// checker.
 	Pointer, Hidden bool
 	// Alias is set where code may write the value without naming its field, as
 	// an entry of a map through a copy of the map.
@@ -39,7 +39,7 @@ type Value struct {
 }
 
 // facts is what the checker said beside the registers: the first value of each
-// watch that the log may show, and for a number and a statement that adds to
+// watch, or whether that is nil or empty, and for a number and a statement that adds to
 // such a field, whether the statement wrote that very number. missing is set
 // where the checker left one out.
 type facts struct {
@@ -120,7 +120,10 @@ func say(all []watch, known facts) string {
 	all = shown(all)
 	parts := make([]string, len(all))
 	for i, w := range all {
-		parts[i] = w.Text + "  is " + cmp.Or(known.first[w.mark], "the same")
+		parts[i] = w.Text + "  is " + known.first[w.mark]
+		if known.first[w.mark] == "" {
+			parts[i] = w.Text + "  never changes"
+		}
 	}
 	return strings.Join(parts, ", ")
 }
@@ -144,8 +147,14 @@ func (m *Marks) facts(out []byte, open map[int]bool) facts {
 		known.changed[[2]int{number(a[1]), number(a[2])}] = string(a[3]) == "TRUE"
 	}
 	m.asked(func(w watch) {
-		_, given := known.first[w.mark]
+		v, given := known.first[w.mark]
 		known.missing = known.missing || !given && !open[w.mark]
+		switch {
+		case w.Pointer && given:
+			known.first[w.mark] = map[string]string{"true": "nil", "false": "not nil"}[v]
+		case w.Hidden && given:
+			known.first[w.mark] = map[string]string{"true": `""`}[v]
+		}
 	}, func(w watch, c int) {
 		_, given := known.changed[[2]int{w.mark, c}]
 		known.missing = known.missing || !given && !open[w.mark] && !open[c]
@@ -158,9 +167,7 @@ func (m *Marks) facts(out []byte, open map[int]bool) facts {
 func (m *Marks) asked(value func(watch), change func(w watch, c int)) {
 	for _, r := range m.rules {
 		for _, w := range r.watches {
-			if !w.Pointer && !w.Hidden {
-				value(w)
-			}
+			value(w)
 			if !w.counts {
 				continue
 			}
@@ -177,7 +184,11 @@ func (m *Marks) asked(value func(watch), change func(w watch, c int)) {
 func (m *Marks) asks() string {
 	var b strings.Builder
 	m.asked(func(w watch) {
-		fmt.Fprintf(&b, " /\\ (TLCGet(%[1]d) => PrintT(<<\"%[2]sValue\", %[1]d, TLCGet(%[3]d)>>))", w.mark, name, w.mark-first+values)
+		value := fmt.Sprintf("TLCGet(%d)", w.mark-first+values)
+		if w.Pointer || w.Hidden {
+			value = "(" + value + " = \"\")"
+		}
+		fmt.Fprintf(&b, " /\\ (TLCGet(%[1]d) => PrintT(<<\"%[2]sValue\", %[1]d, %[3]s>>))", w.mark, name, value)
 	}, func(w watch, c int) {
 		same := fmt.Sprintf("(TLCGet(%d) \\cap TLCGet(%d) # {})", w.mark-first+spots, c-first+values)
 		fmt.Fprintf(&b, " /\\ (TLCGet(%[1]d) /\\ TLCGet(%[2]d) => PrintT(<<\"%[3]sChange\", %[1]d, %[2]d, %[4]s /\\ TLCGet(%[5]d)>>))", w.mark, c, name, same, w.mark-first+starts)

@@ -822,18 +822,21 @@ When the rules hold, `Verify` on `Scenario` or `SourceScenario` logs this, also 
 First come conditions in `Rules` at which a rule can return false:
 
 ```text
-go2tla: the rules hold, but these parts of them were not put to the test:
-  p.running  is 0 wherever these rules read it, though the code writes it at  pool.go:14:2, pool.go:15:2:  AtMostOne (p.running <= 1);  WithinLimit (p.running <= p.limit)
-  p.paused  is never true:  PausedIsIdle never came to  p.running == 0
+go2tla: the rules hold, but these parts of them read the same values in every state, or were never reached:
+  p.running  is 0 wherever the rule reads it here, though the code writes it at  pool.go:14:2, pool.go:15:2
+    AtMostOne  pool_test.go:10:41  p.running <= 1
+    WithinLimit  pool_test.go:9:41  p.running <= p.limit
+  p.closed  is false wherever the rule reads it here, and no caller sets it
+    ClosedIsIdle  pool_test.go:12:43  never came to  p.running == 0 (12:55)
 ```
 
-Each line gives a cause, then the rules it affects with the conditions, never the whole rule: the rest may be tested. A condition in parentheses read the same values each time. `never came to` names conditions no state reached. The causes are:
+Each cause stands above its places: the rule, the position, and the condition, or `never came to` with the conditions not reached from there and their line and column. A line covers that place only. The rest of the rule may be tested, and another place may read the value differently.
 
-- **A count.** A whole-number field of an object, changed by `++`, `--`, `+=`, `-=`, `n = n + x` or `n = n - x`, kept its first value wherever the rule read it, as `running`, which goes up and down in one step. A count at its limit is left out: one step more breaks the rule.
-- **A value nobody sets.** No caller has code that sets it, and it is still 0 or false. A value `Setup` chose, such as a limit of 2, is not reported on its own.
-- **A condition never reached.** The condition before it read only values of those two causes, a plain boolean before it was never true (or never false), or a `go2tla.All` loop before it had no object.
+- **A count.** A whole-number field of an object, changed by `++`, `--`, `+=`, `-=`, `n = n + x` or `n = n - x`, had its first value each time the rule read it there. `running` rises and falls in one step. Left out are comparisons with `<`, `<=`, `>` or `>=` that one step more would turn, and counts first read after the start, as in an object a caller made or after `go2tla.Done`.
+- **A value nobody sets.** No caller has code that sets it. A condition that can break the rule is named only while the value is 0, false, nil or empty, since anything else is a choice of `Setup`, such as a limit of 2. As the reason why another condition was not reached, any such value counts.
+- **An empty loop.** A `go2tla.All` loop had no object.
 
-It stays silent in doubt: where code could set a value and did not (as a flag that marks a fault), where a comparison before it never held (in `sold > limit && open`, the lock may prevent the first), for map entries, which a copy of the map may write, for values it does not follow (durations, `go2tla.Done`), and for conditions of nested `go2tla.All` loops the check reads in another order than Go. Silence does not mean a rule was tested; `Reached` shows that a state was reached. Rules of a TLA+ contract and `Reached` functions are not covered.
+It is silent in doubt: where code could set a value and did not, as a flag that marks a fault; for a count or an empty loop behind a condition that went both ways, which hides states; for `sold > limit && open` when the first never held, since the lock may prevent it; for map entries, which a copy of the map may write, and values it does not follow (durations, `go2tla.Done`); and for conditions of nested `go2tla.All` loops read in another order than Go. Silence does not mean a rule was tested; `Reached` shows that a state was reached. Rules of a TLA+ contract and `Reached` functions are not covered.
 
 Then come conditions of the callers' code:
 
@@ -842,11 +845,11 @@ go2tla: the rules hold, but these conditions only ever went one way:
   shelf.go:27:5  s.left == 0  is never true
 ```
 
-No order took the other way, so the pass says nothing about the code behind it. `is never evaluated` means no caller reached it, and is omitted where another listed condition explains it. Conditions count across all callers. Those that decide whether a field a rule reads is set (around a write, or returning before it) come first, then the rest; within each, never true precedes never false.
+No order took the other way, so the pass says nothing about the code behind it. `is never evaluated` means no caller reached it, and is omitted where another listed condition explains it. Conditions count across all callers. They are in the order of the source, never true before never false.
 
-Covered are `if` and `for` conditions, cases of a `switch` with or without a value, and each `&&` or `||` operand in them. Not covered are `select`, type switches, `range`, other boolean expressions, code in `_test.go` files (stubs too), followed library source, constant conditions and those only `Setup` runs. The last line, `not listed:`, counts comparisons of an error with `nil` that never saw an error (an error that always comes is listed); other comparisons with `nil`, unless code behind one sets a field a rule reads; constant `switch` cases; conditions behind these; and conditions in functions no caller came to, as one that fits a callback but is never passed.
+Covered are `if` and `for` conditions, cases of a `switch` with or without a value, and each `&&` or `||` operand in them. Not covered are `select`, type switches, `range`, other boolean expressions, code in `_test.go` files (stubs too), followed library source, constant conditions and those only `Setup` runs. The last line, `not listed:`, counts comparisons of an error with `nil` that never saw an error (an error that always comes is listed); other comparisons with `nil`; constant `switch` cases; conditions behind these; and conditions in functions no caller came to, as one that fits a callback but is never passed.
 
-Each part shows at most ten lines and counts any missing. `GO2TLA_ONE_WAY=all` shows every line, also those otherwise only counted or left out. If the checker's answer is missing or unreadable, the log says so.
+Each part shows at most ten places or conditions and counts any missing. `GO2TLA_ONE_WAY=all` shows every line, also those otherwise only counted or left out. If the checker's answer is missing or unreadable, the log says so.
 
 ### Calls outside the package
 

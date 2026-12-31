@@ -13,25 +13,28 @@ import (
 )
 
 const (
-	untested = "go2tla: the rules hold, but these parts of them were not put to the test:\n"
+	untested = "go2tla: the rules hold, but these parts of them read the same values in every state, or were never reached:\n"
 	oneWay   = "go2tla: the rules hold, but these conditions only ever went one way:\n"
 )
 
 // text runs Verify, which has to pass, and returns what it logged without the
-// positions.
+// positions. The places of a cause are on its line, with | between them.
 func text[T any](t *testing.T, check go2tla.Scenario[T]) string {
 	t.Helper()
 	scenariotest.Checker(t)
-	got, failed := verify(t, check)
-	if failed {
-		t.Fatalf("want a pass, got %s", got)
+	l := verified(t, check)
+	if l.failed {
+		t.Fatalf("want a pass, got %s", l.why)
 	}
-	return at.ReplaceAllString(position.ReplaceAllString(got, "$1"), "X")
+	got := l.text.String()
+	got = at.ReplaceAllString(position.ReplaceAllString(got, "$1"), "X")
+	return strings.ReplaceAll(inFile.ReplaceAllString(got, "(L)"), "\n    ", " | ")
 }
 
 // The positions change with every edit here, and oneway_test.go has some.
 var (
 	position = regexp.MustCompile(`(?m)^  \w+\.go:\d+:\d+(  )`)
+	inFile   = regexp.MustCompile(`\(\d+:\d+\)`)
 	at       = regexp.MustCompile(`\w+\.go:\d+:\d+`)
 )
 
@@ -144,31 +147,32 @@ func peakToo(p *pool) bool { return p.running <= p.limit && p.peak <= p.limit }
 // running. Nobody closes it.
 func TestARuleThatIsNeverPutToTheTest(t *testing.T) {
 	// What the rules read, with the places that change the count.
-	idle := "p.running  is 0 wherever the rule reads it, though the code writes it at  X, X:  R"
-	limit, early := idle+" (p.running <= p.limit)", idle+" never came to  p.running <= p.limit"
-	closed := "p.closed  is false wherever the rule reads it, and no caller sets it:  R"
+	idle := "p.running  is 0 wherever the rule reads it here, though the code writes it at  X, X | R  X"
+	limit, early := idle+"  p.running <= p.limit", idle+"  never came to  p.running <= p.limit (L)"
+	closed := "p.closed  is false wherever the rule reads it here, and no caller sets it | R  X"
 	for name, tc := range map[string]struct {
 		rule        func(*pool) bool
 		step, apart string
 	}{
-		"a count under a limit":       {plain, limit, ""},
-		"an early return":             {idleFirst, early, ""},
-		"an early return as an or":    {idleOr, early, ""},
-		"a guard against nil":         {notNil, limit, ""},
-		"after a check of the limit":  {afterACheck, limit, ""},
+		"a count under a limit":    {plain, limit, ""},
+		"an early return":          {idleFirst, early, ""},
+		"an early return as an or": {idleOr, early, ""},
+		"a guard against nil":      {notNil, limit, ""},
+		// The peak changes, so the return in front hides states from the count.
+		"after a check of the peak":   {afterACheck, "", ""},
 		"a rule for each case":        {byCase, early, ""},
-		"a second count that changes": {peakToo, limit, "p.peak  is 0, p.limit  is 2 wherever the rule reads them, and no caller sets them:  R (p.peak <= p.limit)"},
+		"a second count that changes": {peakToo, limit, "p.peak  is 0, p.limit  is 2 wherever the rule reads them here, and no caller sets them | R  X  p.peak <= p.limit"},
 
-		"a condition that never holds": {ifClosed, closed + " never came to  p.running == 0", closed + " never came to  p.running == 0"},
-		"an if that is never entered":  {afterClose, closed + " never came to  p.running > 0", closed + " never came to  p.running > 0"},
-		"a state that never begins":    {closedAndBusy, closed + " never came to  p.running > 0", closed + " never came to  p.running > 0"},
+		"a condition that never holds": {ifClosed, closed + "  never came to  p.running == 0 (L)", closed + "  never came to  p.running == 0 (L)"},
+		"an if that is never entered":  {afterClose, closed + "  never came to  p.running > 0 (L)", closed + "  never came to  p.running > 0 (L)"},
+		"a state that never begins":    {closedAndBusy, closed + "  never came to  p.running > 0 (L)", closed + "  never came to  p.running > 0 (L)"},
 
 		"a flag no caller sets": {
-			neverPaused, "p.paused  is false wherever the rule reads it, and no caller sets it:  R (p.paused)",
-			"p.paused  is false wherever the rule reads it, and no caller sets it:  R (p.paused)",
+			neverPaused, "p.paused  is false wherever the rule reads it here, and no caller sets it | R  X  p.paused",
+			"p.paused  is false wherever the rule reads it here, and no caller sets it | R  X  p.paused",
 		},
 		// That Setup gave the pool a limit is no news.
-		"a flag and a limit no caller sets": {openPool, closed + " (p.closed)", closed + " (p.closed)"},
+		"a flag and a limit no caller sets": {openPool, closed + "  p.closed", closed + "  p.closed"},
 		// The code would set it if something went wrong, and nothing did.
 		"a flag that marks a fault": {neverBroken, "", ""},
 		// It is about nobody seeing a job run, and nobody does. Where the lock
@@ -179,17 +183,17 @@ func TestARuleThatIsNeverPutToTheTest(t *testing.T) {
 		// the caller left.
 		"once a caller is done": {onceDone, "", ""},
 		// No state has a job running, so the rule never gets past the first.
-		"a list of values":           {allowed, idle + " never came to  p.running == 2", ""},
-		"a list of values, by an if": {allowedOneByOne, idle + " never came to  p.running == 2", ""},
-		"two states that are fine":   {eitherIsFine, idle + " never came to  p.limit == 2", ""},
+		"a list of values":           {allowed, idle + "  never came to  p.running == 2 (L)", ""},
+		"a list of values, by an if": {allowedOneByOne, idle + "  never came to  p.running == 2 (L)", ""},
+		"two states that are fine":   {eitherIsFine, idle + "  never came to  p.limit == 2 (L)", ""},
 		// That nothing runs may be what the code is for. The rest of the rule
 		// is about a pool that nobody closes.
-		"a forbidden state that begins":   {busyAndClosed, "", closed + " (p.closed)"},
-		"a forbidden state, by variables": {inLocals, "", closed + " (p.closed)"},
+		"a forbidden state that begins":   {busyAndClosed, "", closed + "  p.closed"},
+		"a forbidden state, by variables": {inLocals, "", closed + "  p.closed"},
 		// The pool is open, so the early return is not what kept the rule from
 		// a desk. There is none.
 		"an early return before an empty loop": {
-			everyDesk, "go2tla.All[*desk]()  is always empty:  R never came to  d.left < 0", "go2tla.All[*desk]()  is always empty:  R never came to  d.left < 0",
+			everyDesk, "go2tla.All[*desk]()  is empty wherever the rule reads it here | R  X  never came to  d.left < 0 (L)", "go2tla.All[*desk]()  is empty wherever the rule reads it here | R  X  never came to  d.left < 0 (L)",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -218,13 +222,13 @@ func TestARuleThatIsNeverPutToTheTest(t *testing.T) {
 func TestRulesOfOneCauseShareALine(t *testing.T) {
 	check := jobs((*pool).run, nil)
 	check.Rules = map[string]func(*pool) bool{
-		"Most":  func(p *pool) bool { return p.running <= 1 },
-		"Limit": func(q *pool) bool { return q.running <= q.limit },
-		"Open":  ifClosed,
-		"Shut":  closedAndBusy,
+		"Most":   func(p *pool) bool { return p.running <= 1 },
+		"Limit":  func(q *pool) bool { return q.running <= q.limit },
+		"Open":   ifClosed,
+		"Paused": neverPaused,
 	}
-	want := untested + `  q.running  is 0 wherever these rules read it, though the code writes it at  X, X:  Limit (q.running <= q.limit);  Most (p.running <= 1)
-  these rules read what never changed and no caller sets:  Open never came to  p.running == 0, where  p.closed  is false;  Shut never came to  p.running > 0, where  p.closed  is false
+	want := untested + `  q.running  is 0 wherever the rule reads it here, though the code writes it at  X, X | Limit  X  q.running <= q.limit | Most  X  p.running <= 1
+  what these read never changed, and no caller sets it | Open  X  never came to  p.running == 0 (L), where  p.closed  is false | Paused  X  p.paused, where  p.paused  is false
 `
 	if got := text(t, check); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
@@ -268,7 +272,7 @@ func TestAComparisonOfTwoValuesIsNoList(t *testing.T) {
 			},
 		},
 	}
-	if got, want := text(t, check), untested+"  o.charged  is 0 wherever the rule reads it, and no caller sets it:  ChargedAsQuoted never came to  o.charged == o.quote, o.quote == o.price\n"; got != want {
+	if got, want := text(t, check), untested+"  o.charged  is 0 wherever the rule reads it here, and no caller sets it | ChargedAsQuoted  X  never came to  o.charged == o.quote (L), o.quote == o.price (L)\n"; got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
 	// The code would charge for a high quote.
@@ -295,8 +299,14 @@ func TestALineNamesThePlacesThatWrite(t *testing.T) {
 		}
 	}
 	// The first two are those of run.
+	tests, err := os.ReadFile("rules_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, line, _ := strings.Cut(string(tests), "func plain(p *pool) bool ")
+	rule := fmt.Sprintf("%d:%d", strings.Count(before, "\n")+1, len("func plain(p *pool) bool ")+strings.Index(line, "p.running")+1)
 	got, _ := verify(t, jobs((*pool).run, plain))
-	if want := "  p.running  is 0 wherever the rule reads it, though the code writes it at  " + strings.Join(places[:2], ", ") + ":  R (p.running <= p.limit)\n"; !strings.Contains(got, want) {
+	if want := "  p.running  is 0 wherever the rule reads it here, though the code writes it at  " + strings.Join(places[:2], ", ") + "\n    R  rules_test.go:" + rule + "  p.running <= p.limit\n"; !strings.Contains(got, want) {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
 }
@@ -347,7 +357,7 @@ func TestARuleOverObjects(t *testing.T) {
 		what, want string
 		add        func(*desk)
 	}{
-		{"no clerk", "go2tla.All[*clerk]()  is always empty:  Apart never came to  b.holding", nil},
+		{"no clerk", "go2tla.All[*clerk]()  is empty wherever the rule reads it here | Apart  X  never came to  b.holding (L)", nil},
 		// The checker reads a.holding before it looks for b, so what it read is
 		// not what Go would read, and the log says nothing of it.
 		{"one clerk", "", func(d *desk) { (&clerk{d: d}).take() }},
@@ -410,7 +420,7 @@ func TestARuleOverObjectsOfTwoTypes(t *testing.T) {
 		Actors: map[string]func(*desk){"a": func(d *desk) { d.left++ }},
 		Rules:  map[string]func(*desk) bool{"Seated": seated},
 	}
-	line := untested + "  go2tla.All[*%s]()  is always empty:  Seated never came to  s.taken\n"
+	line := untested + "  go2tla.All[*%s]()  is empty wherever the rule reads it here | Seated  X  never came to  s.taken (L)\n"
 	if got, want := text(t, check), fmt.Sprintf(line, "clerk"); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
@@ -431,7 +441,7 @@ func visiting(run func(*lookups)) go2tla.Scenario[*lookups] {
 // The model has a choice for every function that fits a callback. Those no
 // state calls are counted.
 func TestFunctionsNoCallerComesTo(t *testing.T) {
-	hits := untested + "  l.shown.hits  is 0 wherever the rule reads it, and no caller sets it:  Hits (l.shown.hits >= 0)\n"
+	hits := untested + "  l.shown.hits  is 0 wherever the rule reads it here, and no caller sets it | Hits  X  l.shown.hits >= 0\n"
 	got := text(t, visiting(func(l *lookups) { l.hit(1) }))
 	if want := hits + oneWay + "  n > 5  is never true\n  not listed (GO2TLA_ONE_WAY=all lists every line): 2 conditions in functions no caller came to\n"; got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
@@ -443,17 +453,15 @@ func TestFunctionsNoCallerComesTo(t *testing.T) {
 	}
 }
 
-// First what sets a field a rule reads, then the rest in the order of the source. A
-// comparison with nil is listed only where the code behind it sets a field a
-// rule reads.
-func TestTheMostUsefulLineIsFirst(t *testing.T) {
+// What is never true comes first, in the order of the source, and comparisons
+// with nil are counted.
+func TestTheOrderOfTheConditions(t *testing.T) {
 	got := text(t, visiting(func(l *lookups) { l.touch(0) }))
-	want := oneWay + `  n > 3  is never true
-  l.last != nil  is never true
-  n > 6  is never true
-  n > 1  is never true
+	want := oneWay + `  n > 1  is never true
   n > 2  is never true
-  not listed (GO2TLA_ONE_WAY=all lists every line): 1 other comparison with nil
+  n > 3  is never true
+  n > 6  is never true
+  not listed (GO2TLA_ONE_WAY=all lists every line): 2 other comparisons with nil
 `
 	if got != want {
 		t.Errorf("got\n%swant\n%s", got, want)

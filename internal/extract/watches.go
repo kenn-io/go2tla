@@ -19,10 +19,8 @@ import (
 type watcher struct {
 	t    *translator
 	rule *oneway.Rule
-	// loops are the ranges around what is read, outermost first.
-	loops []rangeInfo
-	// known holds the watch of each value, by its text in the model.
-	known map[string]int
+	// known holds the watch of each place that reads a value.
+	known map[ast.Expr]int
 	// log lists the watches as the rule reads them, with -1 for a value that
 	// has none, and reads those of each expression.
 	log   []int
@@ -34,7 +32,7 @@ type watcher struct {
 }
 
 func newWatcher(t *translator, m *ruleMarks, body *ast.BlockStmt) *watcher {
-	w := &watcher{t: t, rule: m.rule, known: map[string]int{}, reads: map[ast.Expr][]int{}, given: map[types.Object]ast.Expr{}}
+	w := &watcher{t: t, rule: m.rule, known: map[ast.Expr]int{}, reads: map[ast.Expr][]int{}, given: map[types.Object]ast.Expr{}}
 	ast.Inspect(body, func(n ast.Node) bool {
 		if s, ok := n.(*ast.AssignStmt); ok && len(s.Lhs) == 1 && len(s.Rhs) == 1 {
 			if id, ok := s.Lhs[0].(*ast.Ident); ok && t.info.Defs[id] != nil {
@@ -84,7 +82,7 @@ func (w *watcher) read(e ast.Expr, value string, from int) string {
 	if _, table := typ.Underlying().(*types.Map); table {
 		return value // read for its entry, which is recorded
 	}
-	fields, way, root := w.fields(path)
+	fields, way := w.fields(path)
 	way += load // the pointer to an atomic is a value of its own
 	// A number or a text the check does not know cannot be compared with
 	// another. There is none among booleans and pointers.
@@ -94,26 +92,19 @@ func (w *watcher) read(e ast.Expr, value string, from int) string {
 		w.log = append(w.log[:from], -1)
 		return value
 	}
-	key := w.t.names[info.Uses[root]] + way
-	for _, l := range w.loops {
-		key += " " + l.objects
-	}
 	at := ""
 	if found != nil && numberField(info, e) != nil {
 		at = spot(*found)
 	}
-	if at != "" {
-		key += " in an object"
-	}
-	n, ok := w.known[key]
+	n, ok := w.known[e]
 	if !ok {
 		// A pointer to the field alone may be written through.
-		alias = alias || found != nil && found.base != ""
+		alias = alias || slices.ContainsFunc(fields, func(f any) bool { return w.t.model.inCell(f.(*types.Var)) })
 		c := oneway.Condition{Pos: w.t.model.position(e.Pos()), Text: types.ExprString(e)}
 		n = w.rule.Watch(c, fields, way, oneway.Value{
 			Pointer: isPointer(typ), Hidden: isString(typ), Alias: alias || strings.Contains(way, "["),
 		}, at != "")
-		w.known[key] = n
+		w.known[e] = n
 	}
 	w.log = append(w.log[:from], n)
 	name := w.t.fresh("read")
@@ -122,15 +113,14 @@ func (w *watcher) read(e ast.Expr, value string, from int) string {
 
 // fields gives the fields a value is read from, outermost first, or nil where
 // it is not read from fields alone, and the way to it: the fields by their
-// declaration, and the keys of map entries as written. root is the variable
-// it starts at.
-func (w *watcher) fields(path ast.Expr) (fields []any, way string, root *ast.Ident) {
+// declaration, and the keys of map entries as written.
+func (w *watcher) fields(path ast.Expr) (fields []any, way string) {
 	for {
 		switch x := ast.Unparen(path).(type) {
 		case *ast.SelectorExpr:
 			sel := w.t.info.Selections[x]
 			if sel == nil || sel.Kind() != types.FieldVal {
-				return nil, "", nil
+				return nil, ""
 			}
 			v := sel.Obj().(*types.Var).Origin()
 			fields = append(fields, v)
@@ -145,21 +135,11 @@ func (w *watcher) fields(path ast.Expr) (fields []any, way string, root *ast.Ide
 				continue
 			}
 			slices.Reverse(fields)
-			return fields, way, x
+			return fields, way
 		default:
-			return nil, "", nil
+			return nil, ""
 		}
 	}
-}
-
-// enter notes a loop around what is read until the function it returns runs.
-func (t *translator) enter(loop rangeInfo) func() {
-	if t.marks == nil {
-		return func() {}
-	}
-	w := t.marks.watcher
-	w.loops = append(w.loops, loop)
-	return func() { w.loops = w.loops[:len(w.loops)-1] }
 }
 
 // isPointer reports a pointer. A rule with a type error has no types, and is
@@ -184,39 +164,47 @@ func (w *watcher) resolve(e ast.Expr) ast.Expr {
 	}
 }
 
-// flag reports a boolean of the program, directly or by a variable of the rule.
-// A variable that holds a comparison is none.
-func (w *watcher) flag(e ast.Expr) bool {
-	switch w.resolve(e).(type) {
-	case *ast.SelectorExpr, *ast.IndexExpr, *ast.CallExpr:
-		return true
-	}
-	return false
+// picks reports a condition that only picks the object of a loop, as
+// p == h.right or a != b.
+func (w *watcher) picks(e ast.Expr) bool {
+	picks := true
+	operands(e, func(x ast.Expr) {
+		c, ok := ast.Unparen(x).(*ast.BinaryExpr)
+		picks = picks && ok && (w.varies(c.X) && isPointer(w.t.info.TypeOf(c.Y)) || w.varies(c.Y) && isPointer(w.t.info.TypeOf(c.X)))
+	})
+	return picks
 }
 
-// room gives how far a comparison is from making the rule fail, or false for
-// one that is no comparison of two integers by their order.
-func (w *watcher) room(e ast.Expr, failsWhereTrue bool) (oneway.Room, bool) {
-	x, ok := e.(*ast.BinaryExpr)
+// varies reports the variable of a loop.
+func (w *watcher) varies(e ast.Expr) bool {
+	id, ok := w.resolve(e).(*ast.Ident)
+	if !ok || !isPointer(w.t.info.TypeOf(id)) {
+		return false
+	}
+	_, ok = w.t.info.Uses[id].(*types.Var)
+	return ok
+}
+
+// room gives how far a comparison of two integers is from its other answer, or
+// false for any other condition.
+func (w *watcher) room(e ast.Expr) (oneway.Room, bool) {
+	x, ok := w.resolve(e).(*ast.BinaryExpr)
 	if !ok || !isInteger(w.t.info.TypeOf(x.X)) {
 		return oneway.Room{}, false
 	}
-	low, high, least := x.X, x.Y, 0
 	switch x.Op {
+	case token.EQL, token.NEQ:
+		return oneway.Room{Equal: true}, true
 	case token.LSS:
-		least = 1
+		return oneway.Room{Low: w.side(x.X), High: w.side(x.Y), Least: 1}, true
 	case token.LEQ:
+		return oneway.Room{Low: w.side(x.X), High: w.side(x.Y)}, true
 	case token.GTR:
-		low, high, least = x.Y, x.X, 1
+		return oneway.Room{Low: w.side(x.Y), High: w.side(x.X), Least: 1}, true
 	case token.GEQ:
-		low, high = x.Y, x.X
-	default:
-		return oneway.Room{}, false
+		return oneway.Room{Low: w.side(x.Y), High: w.side(x.X)}, true
 	}
-	if failsWhereTrue {
-		low, high, least = high, low, 1-least
-	}
-	return oneway.Room{Low: w.side(low), High: w.side(high), Least: least}, true
+	return oneway.Room{}, false
 }
 
 func (w *watcher) side(e ast.Expr) oneway.Side {

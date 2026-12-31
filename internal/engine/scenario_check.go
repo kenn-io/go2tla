@@ -6,13 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
 
 	"go.kenn.io/go2tla/internal/extract"
+	"go.kenn.io/go2tla/internal/oneway"
 	"go.kenn.io/go2tla/internal/reach"
 	"go.kenn.io/go2tla/internal/steptext"
 	"go.kenn.io/go2tla/internal/tla"
@@ -29,9 +32,44 @@ func contractName(module string) error {
 	return nil
 }
 
-// checkScenario reads a scenario, writes its modules beside a copy of the
+// checkScenario checks a scenario. A defect in the log must cost the log and not
+// the check, so where one may have stopped it, it runs again without the log.
+func checkScenario(ctx context.Context, r reader, contract string, opts []Option) error {
+	var o Options
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if o.OneWay == nil {
+		return searchScenario(ctx, r, contract, opts)
+	}
+	defect, err := func() (defect string, err error) {
+		defer func() {
+			if v := recover(); v != nil {
+				defect = fmt.Sprint(v)
+			}
+		}()
+		return "", searchScenario(ctx, r, contract, opts)
+	}()
+	failure, stopped := errors.AsType[*checkerFailure](err)
+	if defect == "" && (!stopped || ctx.Err() != nil) {
+		return err
+	}
+	again := searchScenario(ctx, r, contract, append(slices.Clip(opts), OneWay(nil)))
+	if stopped {
+		if _, same := errors.AsType[*checkerFailure](again); same {
+			// The rule or the code did it, and the first model tells no more.
+			os.RemoveAll(failure.dir)
+			return again
+		}
+		defect = failure.Error()
+	}
+	*o.OneWay = oneway.Report{Defect: defect}
+	return again
+}
+
+// searchScenario reads a scenario, writes its modules beside a copy of the
 // contract, runs the checker and says what it found.
-func checkScenario(ctx context.Context, r reader, contract string, opts []Option) (err error) {
+func searchScenario(ctx context.Context, r reader, contract string, opts []Option) (err error) {
 	ctx, check := startCheck(ctx, contract)
 	defer func() { check.close(err) }()
 	if err := check.configure(opts); err != nil {

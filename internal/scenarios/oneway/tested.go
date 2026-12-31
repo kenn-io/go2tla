@@ -16,6 +16,7 @@ type shop struct {
 	byN          map[int]int
 	level        *atomic.Int64
 	flag         *bool
+	hits         *int
 	size         span
 }
 
@@ -104,6 +105,38 @@ func (s *shop) waits(d time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.wait += d
+}
+
+// hit writes the hits by the pointer to them that the shop keeps.
+func (s *shop) hit(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n > 5 {
+		*s.hits = n
+	}
+}
+
+// stockTake counts the stock in several steps, and strict says that it does.
+func (s *shop) stockTake() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.strict = true
+	s.sold += 3
+	s.mu.Unlock()
+	s.mu.Lock()
+	s.sold -= 3
+	s.strict = false
+}
+
+func (s *shop) stockTakeLetsGo() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.strict = true
+	s.sold += 3
+	s.strict = false
+	s.mu.Unlock()
+	s.mu.Lock()
+	s.sold -= 3
 }
 
 // lease is a number one holds.

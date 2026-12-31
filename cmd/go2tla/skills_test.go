@@ -143,25 +143,29 @@ func TestSkillExamplesRun(t *testing.T) {
 	wantOutput(t, out, "no order of the callers reaches BobRefused")
 }
 
-// The log that step 6 of the write skill quotes is one the example gives once
-// its Setup forgets the item, so that nobody is served.
+// The logs that step 6 of the write skill quotes are those the example gives
+// once its Setup forgets the item, and once Ann is no caller.
 func quotesTheOneWayLog(t *testing.T, dir string, sh func(command string, env ...string) (string, error)) {
 	t.Helper()
-	const stocked = "shelf: &shelf{left: 1}"
 	example := filepath.Join("shop", "shelf_go2tla_test.go")
 	competing := read(t, filepath.Join(dir, example))
-	empty := strings.Replace(competing, stocked, "shelf: &shelf{}", 1)
-	if empty == competing {
-		t.Fatalf("the example's Setup has changed:\n%s", competing)
-	}
-	write(t, dir, example, empty)
-	logged, err := sh("go test -count=1 -v -run Reserve ./shop")
-	if err == nil {
-		t.Fatal("the control of the example passes where there is nothing to sell twice")
-	}
 	quoted := blocks(t, writeSkill, "text")
-	for line := range strings.Lines(quoted[len(quoted)-1]) {
-		wantOutput(t, logged, strings.TrimSpace(line))
+	for i, change := range [][2]string{
+		{"shelf: &shelf{left: 1}", "shelf: &shelf{}"},
+		{"\t\t\t\"Ann\": func(s *sale) { s.ann = s.shelf.reserve() },\n", ""},
+	} {
+		changed := strings.Replace(competing, change[0], change[1], 1)
+		if changed == competing {
+			t.Fatalf("the example has no %q:\n%s", change[0], competing)
+		}
+		write(t, dir, example, changed)
+		logged, err := sh("go test -count=1 -v -run Reserve ./shop")
+		if err == nil {
+			t.Fatalf("the example passes with %q in place of %q", change[1], change[0])
+		}
+		for line := range strings.Lines(quoted[len(quoted)-2+i]) {
+			wantOutput(t, logged, strings.TrimSpace(line))
+		}
 	}
 	write(t, dir, example, competing)
 	if out, err := sh("go test -count=1 -v -run Reserve ./shop"); err != nil || strings.Contains(out, "go2tla: the rules hold") {

@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"strings"
 
 	"golang.org/x/tools/go/cfg"
 
@@ -131,9 +130,9 @@ func operands(cond ast.Expr, f func(ast.Expr)) {
 }
 
 // codeReader gathers what a stretch of code spans, with the functions of the
-// package it calls by name, and what it writes. A call through an interface or
-// a function value is not followed. The result orders and shortens a list for
-// a reader, so a call it does not see costs a line, not a wrong statement.
+// package it calls by name. A call through an interface or a function value is
+// not followed. The result shortens a list for a reader, so a call it does not
+// see costs a line, not a wrong statement.
 type codeReader struct {
 	l     *lowerer
 	calls map[*ast.BlockStmt]bool
@@ -153,32 +152,8 @@ func (c *codeReader) add(n ast.Node, callee bool) {
 	c.code.Spans = append(c.code.Spans, oneway.Span{File: from.Filename, Start: from.Offset, End: to.Offset, Callee: callee})
 	info := c.l.home.Info
 	ast.Inspect(n, func(n ast.Node) bool {
-		switch x := n.(type) {
-		case *ast.AssignStmt:
-			if x.Tok != token.DEFINE {
-				for _, to := range x.Lhs {
-					c.write(to)
-				}
-			}
-		case *ast.IncDecStmt:
-			c.write(x.X)
-		case *ast.SendStmt:
-			c.write(x.Chan)
-		case *ast.CallExpr:
-			switch f := typeCallee(info, x).(type) {
-			case *types.Builtin:
-				switch f.Name() {
-				case "delete", "clear", "copy", "close":
-					c.write(x.Args[0])
-				}
-			case *types.Func:
-				if f.Pkg() != nil && f.Pkg().Path() == "sync/atomic" && !strings.HasPrefix(f.Name(), "Load") {
-					if sel, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr); ok && f.Signature().Recv() != nil {
-						c.write(sel.X)
-					} else if len(x.Args) > 0 {
-						c.write(x.Args[0])
-					}
-				}
+		if call, ok := n.(*ast.CallExpr); ok {
+			if f, ok := typeCallee(info, call).(*types.Func); ok {
 				c.callee(declBody(c.l.home.decls[f.Origin()]))
 			}
 		}
@@ -189,39 +164,6 @@ func (c *codeReader) add(n ast.Node, callee bool) {
 func typeCallee(info *types.Info, call *ast.CallExpr) types.Object {
 	obj, _ := callTarget(info, call.Fun)
 	return obj
-}
-
-// write notes a store into a field a rule reads, alone or with its struct.
-func (c *codeReader) write(to ast.Expr) {
-	switch x := ast.Unparen(to).(type) {
-	case *ast.UnaryExpr:
-		c.write(x.X)
-	case *ast.IndexExpr:
-		c.write(x.X)
-	case *ast.StarExpr:
-		c.code.ForRule = c.code.ForRule || c.holdsRuleField(c.l.home.Info.TypeOf(x))
-	case *ast.SelectorExpr:
-		if sel := c.l.home.Info.Selections[x]; sel != nil && sel.Kind() == types.FieldVal {
-			v := sel.Obj().(*types.Var)
-			c.code.ForRule = c.code.ForRule || c.l.ruleFields[v.Origin()] || c.holdsRuleField(v.Type())
-		}
-	}
-}
-
-func (c *codeReader) holdsRuleField(t types.Type) bool {
-	if t == nil {
-		return false
-	}
-	st, ok := t.Underlying().(*types.Struct)
-	if !ok {
-		return false
-	}
-	for f := range st.Fields() {
-		if c.l.ruleFields[f.Origin()] || c.holdsRuleField(f.Type()) {
-			return true
-		}
-	}
-	return false
 }
 
 // fieldsRead gives the fields the rules name.

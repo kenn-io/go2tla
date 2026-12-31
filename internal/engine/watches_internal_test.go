@@ -244,6 +244,57 @@ func written(t *testing.T, source string) (*checked, func(name string) ast.Node)
 	}
 }
 
+type panicsOnce struct {
+	reader
+	did *bool
+}
+
+func (p panicsOnce) read(ctx context.Context) (*scenario, error) {
+	if !*p.did {
+		*p.did = true
+		panic("out of marks")
+	}
+	return p.reader.read(ctx)
+}
+
+// A defect in the log costs the log. The check has the result it has without.
+func TestADefectInTheLogCostsTheLogOnly(t *testing.T) {
+	counts := func(rule func(*tally) bool) Scenario[*tally] {
+		return Scenario[*tally]{
+			Setup:  func() *tally { return &tally{limit: 2} },
+			Actors: map[string]func(*tally){"Ann": (*tally).run},
+			Rules:  map[string]func(*tally) bool{"Rule": rule},
+		}
+	}
+	defect := func(r reader, passes bool, want string) {
+		t.Helper()
+		var seen oneway.Report
+		if err := checkScenario(t.Context(), r, "", []Option{OneWay(&seen)}); (err == nil) != passes {
+			t.Errorf("want a pass: %v, got %v", passes, err)
+		}
+		if !strings.Contains(seen.Defect, want) || !strings.Contains(seen.Text(""), "has a defect, so this check ran without it") {
+			t.Errorf("want the defect %q, got %+v", want, seen)
+		}
+	}
+	defect(panicsOnce{counts(inLimit), new(bool)}, true, "out of marks")
+	defect(panicsOnce{counts(func(c *tally) bool { return c.total == 0 }), new(bool)}, false, "out of marks")
+
+	if runtime.GOOS == "windows" {
+		t.Skip("the wrapper around the checker is a shell script")
+	}
+	found, err := everystate.Find(t.Context(), os.Stderr)
+	Report(t, err)
+	// This one adds a name that is not there to the module, where it has marks.
+	broken := filepath.Join(t.TempDir(), "everystate")
+	WriteTestFile(t, broken, `#!/bin/sh
+for last; do :; done
+sed -i.bak 's/^GoOneWay == /&noSuchName \/\\ /' "$last"
+exec '`+found.Path+`' "$@"
+`, 0o700)
+	t.Setenv("EVERYSTATE_BIN", broken)
+	defect(counts(inLimit), true, "noSuchName")
+}
+
 // The numbers of the marks must not run into those of the values, in a check
 // with far more conditions than any we know.
 func TestAsManyMarksAsAnyCheckHas(t *testing.T) {
@@ -300,7 +351,7 @@ func TestTheLogReadsNothingTheRuleDoesNot(t *testing.T) {
 		}}
 		if rule != "asks" {
 			// From empty no state is like this, which the check says after a pass.
-			s.reached = []extract.GoRule{{Name: "Made", Func: at("made")}}
+			s.reached = []extract.GoRule{{Name: "Made", Func: at("made"), State: true}}
 		}
 		return said(checkScenario(t.Context(), s, "", opts))
 	}
@@ -318,6 +369,9 @@ func TestTheLogReadsNothingTheRuleDoesNot(t *testing.T) {
 				without, with := verdict(setup, name), verdict(setup, name, OneWay(&seen))
 				if without != with {
 					t.Errorf("from %s, the log changes the result of%s\nwithout: %s\nwith:    %s", setup, texts[i], without, with)
+				}
+				if seen.Defect != "" {
+					t.Errorf("from %s, the log stopped the check of%s\n%s", setup, texts[i], seen.Defect)
 				}
 				kind, _, _ := strings.Cut(without, " ")
 				mu.Lock()

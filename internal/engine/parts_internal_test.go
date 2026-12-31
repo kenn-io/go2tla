@@ -3,10 +3,13 @@ package engine
 import (
 	"flag"
 	"fmt"
+	"go/ast"
+	"go/token"
 	"math/rand/v2"
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -53,20 +56,25 @@ func start() *world { return &world{cap: 2, a: 0, b: 1, name: "GoOneWayValue", p
 type partsState map[string]int
 
 func partsStart() partsState {
-	return partsState{"w.a": 0, "w.b": 1, "w.cap": 2, "w.f": 0, "w.g": 0, "w.p.n": 0, "w.p.on": 0, "w.q.n": 1, "w.q.on": 0}
+	return partsState{"w.a": 0, "w.b": 1, "w.cap": 2, "w.f": 0, "w.g": 0, "w.p.n": 0, "w.p.on": 0, "w.q.n": 1, "w.q.on": 0, "w.ghosts": 0, "ghost.n": 1, "ghost.on": 0}
 }
 
-// change is one statement: it adds to a number or sets a flag. A guarded one
+// change is one statement: it adds to a number, sets or clears a flag, or makes
+// an object. A guarded one
 // adds only while the number is below the cap, and sets the flag only once
 // w.a is past 5, which no state may see.
 type change struct {
 	field   string
 	by      int // 0 sets a flag
 	guarded bool
+	clears  bool
 }
 
 func (c change) String() string {
-	text := c.field + " = true"
+	text := c.field + " = " + strconv.FormatBool(!c.clears)
+	if c.field == "w.ghosts" {
+		text = "w.ghosts = &ghost{n: 1}"
+	}
 	switch c.by {
 	case 1:
 		text = c.field + "++"
@@ -88,6 +96,10 @@ func (c change) run(s partsState) {
 	switch {
 	case c.guarded && c.by == 0 && s["w.a"] <= 5:
 	case c.guarded && c.by != 0 && s[c.field] >= s["w.cap"]:
+	case c.field == "w.ghosts":
+		s[c.field]++
+	case c.clears:
+		s[c.field] = 0
 	case c.by == 0:
 		s[c.field] = 1
 	default:
@@ -184,16 +196,18 @@ func (a *ask) declared() string {
 	return a.x.declared() + a.y.declared()
 }
 
-// watching notes what a rule reads and comes to in the states it is run in,
-// and the condition that made it fail.
+// watching notes what a rule reads at each place in the states it is run in,
+// which places it comes to, and those that made it fail.
 type watching struct {
-	reads map[string]map[int]bool
-	came  map[string]bool
-	last  string
-	fails map[string]bool
+	reads map[*ask]map[string]map[int]bool
+	came  map[*ask]bool
+	fails map[*ask]bool
+	last  *ask
+	// objects holds the most objects each loop had, for a loop it came to.
+	objects map[*clause]int
 }
 
-func (w *watching) value(s partsState, side, object string) int {
+func (w *watching) value(at *ask, s partsState, side, object string) int {
 	if n, ok := map[string]int{"0": 0, "1": 1, "2": 2}[side]; ok {
 		return n
 	}
@@ -205,10 +219,13 @@ func (w *watching) value(s partsState, side, object string) int {
 	if !ok {
 		panic("no field " + field)
 	}
-	if w.reads[side] == nil {
-		w.reads[side] = map[int]bool{}
+	if w.reads[at] == nil {
+		w.reads[at] = map[string]map[int]bool{}
 	}
-	w.reads[side][v] = true
+	if w.reads[at][side] == nil {
+		w.reads[at][side] = map[int]bool{}
+	}
+	w.reads[at][side][v] = true
 	return v
 }
 
@@ -221,23 +238,15 @@ func (a *ask) is(s partsState, w *watching, object string) bool {
 	case "!":
 		return !a.x.is(s, w, object)
 	}
-	w.came[a.text], w.last = true, a.text
+	w.came[a], w.last = true, a
 	if a.op == "name" {
 		return true
 	}
-	x := w.value(s, a.x.text, object)
+	x := w.value(a, s, a.x.text, object)
 	if a.op == "flag" {
-		if a.from != "" {
-			// The log may call the flag by the variable. It may not for a
-			// comparison, which is no value of the program.
-			if w.reads[a.text] == nil {
-				w.reads[a.text] = map[int]bool{}
-			}
-			w.reads[a.text][x] = true
-		}
 		return x == 1
 	}
-	y := w.value(s, a.y.text, object)
+	y := w.value(a, s, a.y.text, object)
 	return map[string]bool{"<": x < y, "<=": x <= y, ">": x > y, ">=": x >= y, "==": x == y, "!=": x != y}[a.op]
 }
 
@@ -288,13 +297,17 @@ func (r partsRule) source(i int) string {
 }
 
 func (r partsRule) holds(s partsState, w *watching) bool {
-	for _, c := range r.clauses {
+	for i := range r.clauses {
+		c := &r.clauses[i]
 		objects := []string{""}
 		switch c.over {
 		case "item":
 			objects = []string{"w.p", "w.q"}
 		case "ghost":
-			objects = nil
+			objects = slices.Repeat([]string{"ghost"}, s["w.ghosts"])
+		}
+		if c.over != "" {
+			w.objects[c] = max(w.objects[c], len(objects))
 		}
 		for _, o := range objects {
 			if c.around != nil && !c.around.is(s, w, o) {
@@ -313,7 +326,7 @@ func (r partsRule) holds(s partsState, w *watching) bool {
 
 // run evaluates the rule in every state and notes each condition it fails at.
 func (r partsRule) run(states []partsState) (*watching, bool) {
-	w := &watching{reads: map[string]map[int]bool{}, came: map[string]bool{}, fails: map[string]bool{}}
+	w := &watching{reads: map[*ask]map[string]map[int]bool{}, came: map[*ask]bool{}, fails: map[*ask]bool{}, objects: map[*clause]int{}}
 	holds := true
 	for _, s := range states {
 		if !r.holds(s, w) {
@@ -326,9 +339,7 @@ func (r partsRule) run(states []partsState) (*watching, bool) {
 
 type partsWriter struct {
 	*rand.Rand
-	// asked keeps a rule from having one condition twice, since a line of the
-	// log names one by its text.
-	asked map[string]bool
+	vars int
 }
 
 func (r *partsWriter) pick(of ...string) string { return of[r.IntN(len(of))] }
@@ -349,6 +360,13 @@ func (r *partsWriter) program() callers {
 					step = append(step, change{field: field, by: 1 + r.IntN(2)})
 				case 5:
 					step = append(step, change{field: r.pick("w.f", "w.p.on"), guarded: r.IntN(2) == 0})
+				case 6:
+					switch r.IntN(4) {
+					case 0:
+						step = append(step, change{field: "w.ghosts"})
+					case 1, 2:
+						step = append(step, change{field: r.pick("w.f", "w.p.on"), clears: true})
+					}
 				}
 			}
 			p[c] = append(p[c], step)
@@ -366,33 +384,29 @@ func (r *partsWriter) ask(depth int, over string) *ask {
 		}
 		return a
 	}
-	for {
-		numbers, flags := []string{"w.a", "w.b", "w.p.n"}, []string{"w.f", "w.g", "w.p.on"}
-		if over != "" {
-			numbers, flags = []string{"x.n"}, []string{"x.on"}
-		}
-		a := &ask{op: "flag", x: &ask{text: r.pick(flags...)}}
-		a.text = a.x.text
-		switch kind := r.IntN(10); {
-		case kind < 3:
-		case kind == 3 && over == "":
-			a = &ask{op: "name", text: `w.name != ""`}
-		default:
-			a = &ask{op: r.pick("<", "<=", "<=", ">", ">=", "==", "!="), x: &ask{text: r.pick(numbers...)}, y: &ask{text: r.pick("0", "1", "2", "w.cap", "w.cap", "w.b")}}
-			a.text = a.x.text + " " + a.op + " " + a.y.text
-		}
-		if !r.asked[a.text] {
-			r.asked[a.text] = true
-			if over == "" && r.IntN(5) == 0 {
-				a.from, a.text = a.text, fmt.Sprintf("v%d", len(r.asked))
-			}
-			return a
-		}
+	numbers, flags := []string{"w.a", "w.b", "w.p.n"}, []string{"w.f", "w.g", "w.p.on"}
+	if over != "" {
+		numbers, flags = []string{"x.n"}, []string{"x.on"}
 	}
+	a := &ask{op: "flag", x: &ask{text: r.pick(flags...)}}
+	a.text = a.x.text
+	switch kind := r.IntN(10); {
+	case kind < 3:
+	case kind == 3 && over == "":
+		a = &ask{op: "name", text: `w.name != ""`}
+	default:
+		a = &ask{op: r.pick("<", "<=", "<=", ">", ">=", "==", "!="), x: &ask{text: r.pick(numbers...)}, y: &ask{text: r.pick("0", "1", "2", "w.cap", "w.cap", "w.b")}}
+		a.text = a.x.text + " " + a.op + " " + a.y.text
+	}
+	if over == "" && r.IntN(5) == 0 {
+		r.vars++
+		a.from, a.text = a.text, fmt.Sprintf("v%d", r.vars)
+	}
+	return a
 }
 
 func (r *partsWriter) rule() partsRule {
-	r.asked = map[string]bool{}
+	r.vars = 0
 	var rule partsRule
 	for range r.IntN(3) {
 		c := clause{gives: r.IntN(2) == 0, over: r.pick("", "", "item", "ghost")}
@@ -414,7 +428,8 @@ var (
 	partsSeed  = flag.Uint64("parts.seed", 1, "the seed to write them from")
 
 	partsValue = regexp.MustCompile(`([\w.]+)  is (-?\d+|true|false)`)
-	partsNever = regexp.MustCompile(`([\w.]+)  is never (true|false)`)
+	partsAt    = regexp.MustCompile(`^R  \S+?\.go:(\d+:\d+)  (.*)$`)
+	partsNever = regexp.MustCompile(`\((\d+:\d+)\)`)
 	partsPlace = regexp.MustCompile(`\S+\.go:\d+:\d+`)
 )
 
@@ -480,100 +495,224 @@ func TestANamedPartWasNotPutToTheTest(t *testing.T) {
 			if len(seen.Rules) == 0 {
 				note("silent")
 			}
-			for _, line := range seen.Rules {
-				if why := partsJudge(line, programs[i], rules[i], ran, note); why != "" {
-					t.Errorf("%s\n%s\n%s", why, line, text)
+			judge := partsJudge{callers: programs[i], rule: rules[i], ran: ran, states: programs[i].states(), note: note}
+			judge.locate(src.fset, at(fmt.Sprintf("rule%d", i)))
+			for _, u := range seen.Rules {
+				for _, place := range u.Places {
+					if why := judge.wrong(u.Cause, place); why != "" {
+						t.Errorf("%s\n%s\n%s\n%s", why, u.Cause, place, text)
+					}
 				}
 			}
 		})
 	}
 	group.Wait()
 	t.Log(found)
-	for _, kind := range []string{"broken", "silent", "counts", "nobody", "flag", "empty", "read", "never came to"} {
+	for _, kind := range []string{"broken", "silent", "counts", "nobody", "empty", "read", "never came to"} {
 		if found[kind] == 0 {
 			t.Errorf("no rule was %q, so the test says nothing of those: %v", kind, found)
 		}
 	}
 }
 
-// partsJudge gives what is wrong with a line, or "".
-func partsJudge(line string, p callers, r partsRule, ran *watching, note func(string)) string {
-	cause, named, ok := strings.Cut(line, ":  R")
-	if !ok {
-		return "no rule in the line"
+// partsJudge holds each line to a program and its rule.
+type partsJudge struct {
+	callers callers
+	rule    partsRule
+	ran     *watching
+	states  []partsState
+	note    func(string)
+	// places holds the conditions at a place of the source. One of several
+	// operands starts where its first does.
+	places map[string][][]*ask
+	loops  map[string]*clause
+}
+
+// locate finds the places of the conditions, which the source has in the order
+// of the rule.
+func (j *partsJudge) locate(fset *token.FileSet, rule ast.Node) {
+	var asks []*ask
+	var leaves func(a *ask)
+	leaves = func(a *ask) {
+		switch {
+		case a == nil:
+		case a.op == "&&" || a.op == "||" || a.op == "!":
+			leaves(a.x)
+			leaves(a.y)
+		default:
+			asks = append(asks, a)
+		}
+	}
+	var over []*clause
+	for i := range j.rule.clauses {
+		c := &j.rule.clauses[i]
+		if c.over != "" {
+			over = append(over, c)
+		}
+		leaves(c.around)
+		leaves(c.cond)
+		leaves(c.other)
+	}
+	leaves(j.rule.end)
+	at := func(n ast.Node) string {
+		p := fset.Position(n.Pos())
+		return fmt.Sprintf("%d:%d", p.Line, p.Column)
+	}
+	j.places, j.loops = map[string][][]*ask{}, map[string]*clause{}
+	var place func(e ast.Expr) []*ask
+	place = func(e ast.Expr) []*ask {
+		var under []*ask
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			return place(x.X)
+		case *ast.UnaryExpr:
+			return place(x.X)
+		case *ast.BinaryExpr:
+			if x.Op == token.LAND || x.Op == token.LOR {
+				under = slices.Concat(place(x.X), place(x.Y))
+			}
+		}
+		if under == nil {
+			under, asks = asks[:1:1], asks[1:]
+		}
+		j.places[at(e)] = append(j.places[at(e)], under)
+		return under
+	}
+	ast.Inspect(rule, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.IfStmt:
+			place(x.Cond)
+		case *ast.ReturnStmt:
+			if id, ok := x.Results[0].(*ast.Ident); !ok || id.Name != "true" && id.Name != "false" {
+				place(x.Results[0])
+			}
+		case *ast.RangeStmt:
+			j.loops[at(x.X)], over = over[0], over[1:]
+		}
+		return true
+	})
+	if len(asks) != 0 || len(over) != 0 {
+		panic("the source of the rule has other conditions")
+	}
+}
+
+// wrong gives what is wrong with a line, or "".
+func (j *partsJudge) wrong(cause, line string) string {
+	m := partsAt.FindStringSubmatch(line)
+	if m == nil {
+		return "no place in the line"
+	}
+	var missing []*ask
+	if after, ok := strings.CutPrefix(m[2], "never came to  "); ok {
+		j.note("never came to")
+		for _, p := range partsNever.FindAllStringSubmatch(after, -1) {
+			at := j.places[p[1]]
+			if len(at) == 0 {
+				return "no condition at " + p[1]
+			}
+			missing = append(missing, at[0][0])
+		}
+		if len(missing) == 0 {
+			return "no condition that the rule never came to"
+		}
+	}
+	for _, a := range missing {
+		if j.ran.came[a] {
+			return "the rule came to " + a.text
+		}
+	}
+	if strings.Contains(cause, "is empty") {
+		j.note("empty")
+		loop := j.loops[m[1]]
+		if most, came := j.ran.objects[loop]; loop == nil || !came || most > 0 {
+			return "the loop is not empty"
+		}
+		for _, s := range j.states {
+			if loop.over != "ghost" || s["w.ghosts"] > 0 {
+				return "there is an object in some state"
+			}
+		}
+		return ""
 	}
 	values := map[string]int{}
-	for _, m := range partsValue.FindAllStringSubmatch(cause, -1) {
-		v, ok := map[string]int{"true": 1, "false": 0}[m[2]]
+	for _, v := range partsValue.FindAllStringSubmatch(cause, -1) {
+		n, ok := map[string]int{"true": 1, "false": 0}[v[2]]
 		if !ok {
-			fmt.Sscan(m[2], &v)
+			fmt.Sscan(v[2], &n)
 		}
-		values[m[1]] = v
-		if read := ran.reads[m[1]]; len(read) != 1 || !read[v] {
-			return fmt.Sprintf("the rule read %v for %s", read, m[1])
+		values[v[1]] = n
+	}
+	var why string
+	for _, asks := range j.places[m[1]] {
+		if why = j.atPlace(cause, values, asks, missing); why == "" {
+			break
+		}
+	}
+	if len(j.places[m[1]]) == 0 {
+		return "no condition at " + m[1]
+	}
+	if why == "" && len(missing) == 0 {
+		j.note("read")
+	}
+	return why
+}
+
+// atPlace judges a line for the operands at its place.
+func (j *partsJudge) atPlace(cause string, values map[string]int, asks, missing []*ask) string {
+	counts := strings.Contains(cause, "though the code writes")
+	for field, is := range values {
+		read := map[int]bool{}
+		for _, a := range asks {
+			for v := range j.ran.reads[a][field] {
+				read[v] = true
+			}
+		}
+		if len(read) != 1 || !read[is] {
+			return fmt.Sprintf("the rule read %v for %s", read, field)
 		}
 		writes, adds := false, false
-		for _, steps := range p {
+		for _, steps := range j.callers {
 			for _, c := range slices.Concat(steps...) {
-				same := c.field == m[1] || strings.HasPrefix(m[1], "x.") && c.field[3:] == m[1][1:]
+				same := c.field == field || strings.HasPrefix(field, "x.") && c.field[3:] == field[1:]
 				writes, adds = writes || same, adds || same && c.by != 0
 			}
 		}
-		if strings.Contains(cause, "no caller sets") && writes {
-			return "a caller sets " + m[1]
+		if !counts && writes {
+			return "a caller sets " + field
 		}
-		if strings.Contains(cause, "though the code writes") && (!adds || !partsPlace.MatchString(cause)) {
-			return "no caller writes " + m[1]
+		if counts && (!adds || !partsPlace.MatchString(cause)) {
+			return "no caller writes " + field
 		}
-	}
-	if m := partsNever.FindStringSubmatch(cause); m != nil {
-		note("flag")
-		if read := ran.reads[m[1]]; len(read) != 1 || read[1] == (m[2] == "true") {
-			return fmt.Sprintf("the rule read %v for %s", read, m[1])
-		}
-	}
-	switch {
-	case strings.Contains(cause, "always empty"):
-		note("empty")
-	case strings.Contains(cause, "no caller sets"):
-		note("nobody")
-	case strings.Contains(cause, "though the code writes"):
-		note("counts")
-	}
-	came, never, _ := strings.Cut(named, " never came to  ")
-	var parts []string
-	if came = strings.TrimSpace(came); came != "" {
-		note("read")
-		parts = strings.Split(strings.Trim(came, "()"), ", ")
-		for _, part := range parts {
-			if !ran.came[part] {
-				return "the rule never came to " + part
+		// No condition in front hides a state with another value.
+		for _, s := range j.states {
+			if v, ok := s[field]; ok && v != is {
+				return fmt.Sprintf("%s is %d in some state", field, v)
 			}
 		}
 	}
-	if never != "" {
-		note("never came to")
-		for _, part := range strings.Split(never, ", ") {
-			if ran.came[part] {
-				return "the rule came to " + part
-			}
-		}
+	if !counts {
+		j.note("nobody")
+		return ""
 	}
-	for _, v := range p.variants() {
-		broken, holds := r.run(v.states())
-		if holds {
-			continue
-		}
+	j.note("counts")
+	// A count that is not 0 brings the rule past n == 0, which the line says. By
+	// an order it has to take more than one step.
+	ordered := !slices.ContainsFunc(asks, func(a *ask) bool { return a.op == "==" || a.op == "!=" })
+	for _, v := range j.callers.variants() {
+		broken, _ := j.rule.run(v.states())
 		near := true
 		for field, was := range values {
-			for now := range broken.reads[field] {
-				near = near && was-1 <= now && now <= was+1
+			for _, a := range asks {
+				for now := range broken.reads[a][field] {
+					near = near && was-1 <= now && now <= was+1
+				}
 			}
 		}
-		for _, part := range parts {
-			if near && broken.fails[part] {
-				return fmt.Sprintf("one statement more or less makes the rule fail at %s:\n%s", part, v.source(0))
-			}
+		if near && len(missing) == 0 && broken.fails[asks[0]] {
+			return fmt.Sprintf("one statement more or less makes the rule fail at %s:\n%s", asks[0].text, v.source(0))
+		}
+		if near && ordered && slices.ContainsFunc(missing, func(a *ask) bool { return broken.came[a] }) {
+			return "one statement more or less brings the rule to what it never came to:\n" + v.source(0)
 		}
 	}
 	return ""
