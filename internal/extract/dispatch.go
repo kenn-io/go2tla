@@ -64,8 +64,10 @@ type receiverSet struct {
 	timeBoxes map[string]types.Type
 	// facts is what the scenario runs and makes up, demands what it compares that
 	// with, and tried the calls whose results take a value from it (see samples.go).
-	facts    flowFacts
-	demands  map[madeUp]demand
+	facts   flowFacts
+	demands map[madeUp]demand
+	// compared holds the comparisons made-up values come to (see unsettled.go).
+	compared map[ast.Node]comparedAt
 	tried    map[string]bool
 	guessing bool
 }

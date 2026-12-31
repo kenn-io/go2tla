@@ -114,6 +114,8 @@ type Program struct {
 	gaps, unknowns, wides bool
 	// makers names the calls that made values up, as in receiverSet.
 	makers map[string]bool
+	// made is the receiverSet, for what the rules compare (see unsettled.go).
+	made *receiverSet
 	// tried is receiverSet's, for a message.
 	tried map[string]bool
 	// madeMaps is receiverSet's, for the rules.
@@ -342,6 +344,7 @@ func Compile(ctx context.Context, pkg Package, s Scenario) (*Program, error) {
 	}
 	l.p.gaps, l.p.unknowns, l.p.wides = receivers.gaps, receivers.unknowns || receivers.wides, receivers.wides
 	l.p.makers, l.p.madeMaps, l.p.tried = receivers.makers, receivers.madeMaps, receivers.tried
+	l.p.made = receivers
 	l.p.settleClock()
 	l.judgeKeepers()
 	l.judgeRuns()

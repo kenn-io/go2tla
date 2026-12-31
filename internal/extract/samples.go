@@ -29,9 +29,10 @@ import (
 // policy's own.
 func (l *lowerer) moreValues(made madeUp, t types.Type, own []string) []string {
 	k, _ := l.kindOf(t)
-	if l.receivers == nil || k != integer && k != text {
+	if l.receivers == nil || l.receivers.facts.own == nil || k != integer && k != text {
 		return nil
 	}
+	l.receivers.facts.own[made] = ownValues{t, own}
 	var more []string
 	for _, v := range l.receivers.demands[made].values(t, own) {
 		more = append(more, v.literal())

@@ -1283,7 +1283,7 @@ func (l *lowerer) fillFields(call *ast.CallExpr, argument int, fields [][]string
 		other, _ := nonzero(values, zero)
 		zeroes, others = append(zeroes, zero), append(others, other)
 		made := madeUp{idOf(call), writtenAt(argument), last}
-		l.makesUp(made, t)
+		l.makesUp(made, l.supplierName(call), t)
 		each := []string{other, zero}
 		more := l.moreValues(made, t, each)
 		if l.receivers != nil {

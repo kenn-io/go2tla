@@ -138,6 +138,11 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		if at := wideNumber.FindString(v.message); v.status == "error" && at != "" {
 			return unfinished(reader + " reads " + at + extract.WideRead + ".")
 		}
+		// A rule compares a value the check made up with one that no value it
+		// tries settles.
+		if _, why, ok := strings.Cut(v.message, extract.Unsettled); v.status == "error" && ok {
+			return unfinished("in a rule, " + strings.TrimRight(strings.TrimSpace(why), `"`))
+		}
 		// A rule missed in a map of a type a library gave.
 		if v.status == "error" && strings.Contains(v.message, extract.UnknownEntry) {
 			return unfinished("a rule reads a time or a duration under a key a map does not hold, and a call of another package gives such a map, whose other keys the check does not know: read it in the code as v, ok := m[k], and keep the answer for the rule, or give the call a stub.")

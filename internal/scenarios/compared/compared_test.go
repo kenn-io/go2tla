@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"go.kenn.io/go2tla"
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
@@ -121,4 +122,62 @@ func TestTooManyValuesNameTheCall(t *testing.T) {
 	scenariotest.UnfinishedBecause(t, check, "can be in more than 1,000 different states", "it tries the ones the code compares these calls' results with: strconv.Atoi. Give one of them a stub")
 	check.Stubs = map[string]any{"number": func(string) int { return 10 }}
 	check.ExpectViolation(t, "NoHit")
+}
+
+// Where no value the check tries settles a comparison, it ends there and names
+// the call to stub. It does not pass.
+func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
+	for name, row := range map[string]struct {
+		run func(*box)
+		in  string
+		why string
+	}{
+		"a product":          {(*box).scaled, "3", "goes one way for every value the check tries there, -10, 0, 10, made from what a call outside the package gives (strconv.Atoi)"},
+		"a length":           {(*box).long, "a text of more than forty characters, in all", "len(strings.TrimSpace(b.in)) > 40 at compared.go"},
+		"a text put in one":  {(*box).joined, "line", `"on-" + strings.TrimSpace(b.in) == "on-line" at compared.go`},
+		"a formatted text":   {(*box).formatted, "on", "compares what the code computes from"},
+		"a printed value":    {(*box).printed, "on", "compares what the code computes from what a call outside the package gives (the text fmt prints for"},
+		"a number as text":   {(*box).digits, "3", "compares what the code computes from"},
+		"a byte of a text":   {(*box).first, "X", "s[0] == 'X' at compared.go"},
+		"a product in place": {(*box).multiplied, "3", "n == 30 at compared.go"},
+		"two made-up values": {(*box).apart, "4", "> number(b.other) + 25 at compared.go"},
+		"a shift":            {(*box).shiftedLeft, "13", "number(b.in) << 1 > 25 at compared.go"},
+		"past int64":         {(*box).largest, "9223372036854775808", "n > math.MaxInt64 at compared.go"},
+		"past 32 bits":       {(*box).wide, "1099511627777", "n > 1 << 40 at compared.go"},
+		"a computed number":  {(*box).counted, "14", "number(b.in) > b.limit at compared.go"},
+		"a sum with one":     {(*box).summed, "8", "compares what the code computes from what a call outside the package gives (strconv.Atoi)"},
+		"a case of a switch": {(*box).chosen, "7", "case 700 at compared.go"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := fresh()
+			b.in = row.in
+			if row.run(b); !b.hit {
+				t.Fatalf("Go does not take the branch with %q", row.in)
+			}
+			scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, row.run, "NoHit", noHit), row.why, "add a stub for that call")
+		})
+	}
+	check := scenariotest.One(fresh, (*box).scaled, "NoHit", noHit)
+	check.Stubs = map[string]any{"strconv.Atoi": func(string) (int, error) { return 3, nil }}
+	check.ExpectViolation(t, "NoHit")
+}
+
+// A comparison the tried values settle does not end the check, and nor does one
+// that has one answer in Go, or one of a value no call made up.
+func TestACheckGoesOnWhereTheValuesSettleIt(t *testing.T) {
+	for name, run := range map[string]func(*box){"a remainder": (*box).even, "an empty text": (*box).blank, "two made-up values": (*box).paired, "a loop": (*box).turned} {
+		t.Run(name, func(t *testing.T) {
+			scenariotest.Breaks(t, fresh, run, "NoHit", noHit)
+			scenariotest.Breaks(t, fresh, run, "Hit", func(b *box) bool { return !go2tla.Done("a") || b.hit })
+		})
+	}
+	scenariotest.Verify(t, fresh, (*box).signless, "NoHit", noHit)
+	scenariotest.Breaks(t, fresh, (*box).unmade, "NoHit", noHit)
+}
+
+// A rule ends the check in the same way.
+func TestARuleNoValueSettlesEndsTheCheck(t *testing.T) {
+	run := func(b *box) { b.n = number(b.in) * 10 }
+	under := func(b *box) bool { return b.n < 25 }
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Under", under), "in a rule, b.n < 25 at compared_test.go")
 }

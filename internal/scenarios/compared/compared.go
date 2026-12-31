@@ -8,7 +8,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"os"
 	"slices"
@@ -22,6 +24,8 @@ import (
 type box struct {
 	mu     sync.Mutex
 	in     string
+	other  string
+	none   uint64
 	limit  int
 	n      int
 	known  map[string]bool
@@ -314,4 +318,95 @@ func (b *box) kept() {
 		n = 10
 	}
 	b.setHit(n < 10)
+}
+
+// scaled compares a product, which no value the check tries brings past 25.
+func (b *box) scaled() { b.setHit(number(b.in)*10 > 25) }
+
+func (b *box) long() { b.setHit(len(strings.TrimSpace(b.in)) > 40) }
+
+func (b *box) joined() { b.setHit("on-"+strings.TrimSpace(b.in) == "on-line") }
+
+func (b *box) formatted() { b.setHit(fmt.Sprintf("%s!", strings.TrimSpace(b.in)) == "on!") }
+
+// printed compares a text that holds what fmt prints for an array.
+func (b *box) printed() {
+	b.setHit(fmt.Sprintf("<%v>", [1]string{b.in}) == "<[on]>")
+}
+
+func (b *box) digits() { b.setHit(fmt.Sprintf("%d", number(b.in)) == "3") }
+
+func (b *box) first() {
+	s := strings.TrimSpace(b.in)
+	b.setHit(len(s) > 0 && s[0] == 'X')
+}
+
+func (b *box) multiplied() {
+	n := number(b.in)
+	n *= 10
+	b.setHit(n == 30)
+}
+
+func (b *box) apart() { b.setHit(number(b.in)*10 > number(b.other)+25) }
+
+func (b *box) shiftedLeft() { b.setHit(number(b.in)<<1 > 25) }
+
+func (b *box) largest() {
+	n, _ := strconv.ParseUint(b.in, 10, 64)
+	b.setHit(n > math.MaxInt64)
+}
+
+func (b *box) wide() { n, _ := strconv.ParseInt(b.in, 10, 64); b.setHit(n > 1<<40) }
+
+// counted compares with a number the code computes.
+func (b *box) counted() {
+	for range 3 {
+		b.limit += 2
+	}
+	b.setHit(number(b.in) > b.limit)
+}
+
+// summed compares a sum of two numbers of which one is computed.
+func (b *box) summed() {
+	for range 3 {
+		b.limit += 2
+	}
+	b.setHit(b.limit+number(b.in) > 20)
+}
+
+func (b *box) chosen() {
+	switch number(b.in) * 100 {
+	case 700:
+		b.setHit(true)
+	}
+}
+
+// even and blank compute with the value, and those the check tries settle the
+// comparison all the same.
+func (b *box) even() { b.setHit(number(b.in)%2 == 0) }
+
+func (b *box) blank() { b.setHit(len(strings.TrimSpace(b.in)) == 0) }
+
+// signless compares an unsigned number with one it is never below.
+func (b *box) signless() {
+	n, _ := strconv.ParseUint(b.in, 10, 64)
+	b.setHit(n < b.none)
+}
+
+// paired compares two made-up values, which go every way.
+func (b *box) paired() { b.setHit(number(b.in) > number(b.other)) }
+
+// turned loops as often as the number says, which the check does once.
+func (b *box) turned() {
+	n := number(b.in)
+	for i := 0; i < n; i++ {
+		b.setHit(true)
+	}
+}
+
+// unmade compares a field that a library result goes to in another object only.
+func (b *box) unmade() {
+	other := &box{n: number(b.in)}
+	b.limit++
+	b.setHit(other.n < 0 || b.n+100 > b.limit)
 }

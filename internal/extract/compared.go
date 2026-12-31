@@ -24,8 +24,10 @@ import (
 //
 // One variable stands for all of its values, and one field for that of every
 // object, whatever the order of the statements. So it finds more constants
-// than a value can meet, which costs states and hides nothing. One it does not
-// find leaves a branch out, as every constant did before.
+// than a value can meet, which costs states and hides nothing.
+//
+// It also finds the comparisons that those values do not settle, as n*10 > 25 or
+// n > used, and the check ends where the model comes to one (see unsettled.go).
 
 // callID names a call by its place. A call the lowerer writes itself, as that
 // of a function a library runs, is a new node each time the scenario is read.
@@ -53,10 +55,19 @@ type flowFacts struct {
 	// arguments one is written through.
 	made map[madeUp][]types.Type
 	into map[madeUp]ast.Expr
+	// own holds the values the policy itself gives a number or a text at each
+	// place, and names the function each call names.
+	own   map[madeUp]ownValues
+	names map[callID]string
+}
+
+type ownValues struct {
+	t      types.Type
+	values []string
 }
 
 func newFlowFacts(rules []GoRule) flowFacts {
-	facts := flowFacts{map[ast.Node]bool{}, map[callID][]ast.Node{}, map[madeUp][]types.Type{}, map[madeUp]ast.Expr{}}
+	facts := flowFacts{map[ast.Node]bool{}, map[callID][]ast.Node{}, map[madeUp][]types.Type{}, map[madeUp]ast.Expr{}, map[madeUp]ownValues{}, map[callID]string{}}
 	for _, rule := range rules {
 		facts.bodies[rule.Func] = true
 	}
@@ -78,12 +89,14 @@ func (l *lowerer) runsBody(call *ast.CallExpr, node ast.Node) {
 	}
 }
 
-// makesUp records that the policy makes up a value of type t at the place made.
-func (l *lowerer) makesUp(made madeUp, t types.Type) {
+// makesUp records that the policy makes up a value of type t at the place made,
+// for a call of the function name.
+func (l *lowerer) makesUp(made madeUp, name string, t types.Type) {
 	// A method no value of the scenario has does not run (see mayRunLibrary).
 	if l.receivers == nil || l.receivers.facts.made == nil || l.ownMethod {
 		return
 	}
+	l.receivers.facts.names[made.call] = name
 	all := l.receivers.facts.made
 	if !slices.ContainsFunc(all[made], func(have types.Type) bool { return types.Identical(have, t) }) {
 		all[made] = append(all[made], t)
@@ -93,10 +106,23 @@ func (l *lowerer) makesUp(made madeUp, t types.Type) {
 // makesUpIn records that the call writes what it makes up through its argument.
 func (l *lowerer) makesUpIn(call *ast.CallExpr, argument int, t types.Type) {
 	made := madeUp{call: idOf(call), at: writtenAt(argument)}
-	l.makesUp(made, t)
+	l.makesUp(made, l.supplierName(call), t)
 	if l.receivers != nil && l.receivers.facts.into != nil && !l.ownMethod {
 		l.receivers.facts.into[made] = call.Args[argument]
 	}
+}
+
+// printedAt is the place of a text fmt prints for arg, which the policy makes up.
+func printedAt(arg ast.Expr) madeUp { return madeUp{call: callID{arg.Pos(), arg.End()}} }
+
+// makesUpText records such a text.
+func (l *lowerer) makesUpText(arg ast.Expr, what string) {
+	if l.receivers == nil || l.receivers.facts.own == nil {
+		return
+	}
+	t := types.Typ[types.String]
+	l.makesUp(printedAt(arg), what, t)
+	l.receivers.facts.own[printedAt(arg)] = ownValues{t, l.anyValues(t)}
 }
 
 // demand is what the code compares one made-up value with.
@@ -118,16 +144,14 @@ func (l *lowerer) learnDemands() bool {
 	if len(l.receivers.facts.made) == 0 {
 		return false
 	}
-	demands := l.findDemands()
-	if maps.EqualFunc(demands, l.receivers.demands, demand.equal) {
-		return false
-	}
-	l.receivers.demands = demands
-	return true
+	demands, compared := l.findDemands()
+	news := !maps.EqualFunc(demands, l.receivers.demands, demand.equal) || !maps.EqualFunc(compared, l.receivers.compared, comparedAt.equal)
+	l.receivers.demands, l.receivers.compared = demands, compared
+	return news
 }
 
 // flowRef is one way a value gets somewhere. from is a *types.Var, a resultOf, a
-// madeUp or a flowConst. steps is what constants did to it on the way,
+// madeUp, a flowConst or unseen. steps is what constants did to it on the way,
 // and computed is set where something else changed it.
 type flowRef struct {
 	from     any
@@ -152,6 +176,9 @@ type flowConst struct {
 	text   string
 	isText bool
 }
+
+// unseen is a value the analysis knows nothing of, as one the code computes.
+type unseen struct{}
 
 // flowStep is one operation on a value and a constant, after the steps before.
 // lengthOf is len of a text. Two equal ways have one pointer (see step).
@@ -235,6 +262,12 @@ func (s *flowStep) apply(v flowConst) (flowConst, bool) {
 			op = token.QUO_ASSIGN // The quotient of integers.
 		}
 	case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT:
+	case token.SHL, token.SHR:
+		if y.number < 0 || y.number > 63 {
+			return v, false
+		}
+		n, exact := constant.Int64Val(constant.Shift(constant.MakeInt64(x.number), op, uint(y.number)))
+		return flowConst{number: n}, exact
 	default:
 		return v, false
 	}
@@ -242,19 +275,23 @@ func (s *flowStep) apply(v flowConst) (flowConst, bool) {
 	return flowConst{number: n}, exact
 }
 
-// added gives the constant k where the steps are one sum, x + k.
+// added gives the constant k where the steps are sums that come to x + k.
 func (s *flowStep) added() (int64, bool) {
-	switch {
-	case s == nil:
-		return 0, true
-	case s.before != nil || s.by.isText || s.by.number == math.MinInt64:
-		return 0, false
-	case s.op == token.ADD:
-		return s.by.number, true
-	case s.op == token.SUB && !s.left:
-		return -s.by.number, true
+	total := int64(0)
+	for ; s != nil; s = s.before {
+		by := s.by.number
+		switch {
+		case s.by.isText || by > math.MaxInt32 || by < math.MinInt32:
+			return 0, false
+		case s.op == token.ADD:
+			total += by
+		case s.op == token.SUB && !s.left:
+			total -= by
+		default:
+			return 0, false
+		}
 	}
-	return 0, false
+	return total, true
 }
 
 // then gives the way through r and next, which is nearer the origin.
@@ -279,15 +316,30 @@ type flow struct {
 	in       map[any][]flowRef
 	steps    map[flowStep]*flowStep
 	compared []flowComparison
+	// turns holds the comparisons in the condition of a for statement.
+	turns map[ast.Node]bool
 }
 
+// flowComparison compares x and y. node is the expression the model compares
+// them at, or nil where it does so in another way, as in a lookup.
 type flowComparison struct {
+	node ast.Node
 	op   token.Token
 	x, y []flowRef
 }
 
-func (l *lowerer) findDemands() map[madeUp]demand {
-	f := &flow{l: l, info: l.home.Info, facts: l.receivers.facts, in: map[any][]flowRef{}, steps: map[flowStep]*flowStep{}}
+// comparedAt is a comparison a made-up value comes to.
+type comparedAt struct {
+	op   token.Token
+	x, y flowOrigins
+}
+
+func (c comparedAt) equal(other comparedAt) bool {
+	return c.op == other.op && c.x.equal(other.x) && c.y.equal(other.y)
+}
+
+func (l *lowerer) findDemands() (map[madeUp]demand, map[ast.Node]comparedAt) {
+	f := &flow{l: l, info: l.home.Info, facts: l.receivers.facts, in: map[any][]flowRef{}, steps: map[flowStep]*flowStep{}, turns: map[ast.Node]bool{}}
 	for _, file := range l.home.Files {
 		for _, d := range file.Decls {
 			if d, ok := d.(*ast.GenDecl); ok {
@@ -315,13 +367,16 @@ func (l *lowerer) findDemands() map[madeUp]demand {
 	for made, e := range f.facts.into {
 		f.edge(f.root(e), []flowRef{{from: made}})
 	}
-	demands := map[madeUp]demand{}
+	demands, compared := map[madeUp]demand{}, map[ast.Node]comparedAt{}
 	for _, c := range f.compared {
 		x, y := f.origins(c.x), f.origins(c.y)
 		x.meets(c.op, y, demands)
 		y.meets(flipped(c.op), x, demands)
+		if c.node != nil && !f.turns[c.node] && len(x.made)+len(y.made) > 0 {
+			compared[c.node] = comparedAt{c.op, x, y}
+		}
 	}
-	return demands
+	return demands, compared
 }
 
 // madeField is a number or a text in a struct the policy fills. path leads to it
@@ -380,10 +435,12 @@ func flipped(op token.Token) token.Token {
 	return op
 }
 
-// flowOrigins is where the values on one side of a comparison come from.
+// flowOrigins is where the values on one side of a comparison come from. other
+// says that some come from elsewhere than a constant or a made-up value.
 type flowOrigins struct {
 	made   []flowMade
 	consts []flowConst
+	other  bool
 }
 
 // flowMade is a made-up value, and what the code did to it since.
@@ -391,6 +448,27 @@ type flowMade struct {
 	madeUp
 	steps    *flowStep
 	computed bool
+}
+
+// equal compares them as sets: they are found in no order.
+func (x flowOrigins) equal(y flowOrigins) bool {
+	same := func(a, b flowMade) bool {
+		return a.madeUp == b.madeUp && a.computed == b.computed && a.steps.equal(b.steps)
+	}
+	within := func(x, y flowOrigins) bool {
+		return !slices.ContainsFunc(x.consts, func(c flowConst) bool { return !slices.Contains(y.consts, c) }) &&
+			!slices.ContainsFunc(x.made, func(a flowMade) bool {
+				return !slices.ContainsFunc(y.made, func(b flowMade) bool { return same(a, b) })
+			})
+	}
+	return x.other == y.other && within(x, y) && within(y, x)
+}
+
+func (s *flowStep) equal(other *flowStep) bool {
+	if s == nil || other == nil {
+		return s == other
+	}
+	return s.op == other.op && s.by == other.by && s.left == other.left && s.before.equal(other.before)
 }
 
 func (x flowOrigins) meets(op token.Token, y flowOrigins, demands map[madeUp]demand) {
@@ -444,19 +522,35 @@ func (f *flow) origins(refs []flowRef) flowOrigins {
 		}
 		seen[r] = true
 		switch from := r.from.(type) {
+		case unseen:
+			out.other = true
+			continue
 		case flowConst:
-			// Where a key is asked for, this is an element.
-			if v, ok := r.steps.apply(from); ok && !r.key && !r.computed && !slices.Contains(out.consts, v) {
+			v, ok := r.steps.apply(from)
+			switch {
+			case r.key: // An element, where a key is asked for.
+			case r.computed || !ok:
+				out.other = true
+			case !slices.Contains(out.consts, v):
 				out.consts = append(out.consts, v)
 			}
 			continue
 		case madeUp:
+			if _, ok := f.facts.own[from]; !ok {
+				out.other = true // Not a number or a text, as an iterator.
+				continue
+			}
 			out.made = append(out.made, flowMade{from, r.steps, r.computed})
 			continue
 		case *types.Var:
 			// A field nothing gives a value holds zero.
 			if from.IsField() && !r.key {
 				queue = append(queue, f.then(r, flowRef{from: flowConst{isText: isString(from.Type())}}))
+			}
+		}
+		if len(f.in[r.from]) == 0 {
+			if v, ok := r.from.(*types.Var); !ok || !v.IsField() {
+				out.other = true // As a parameter a library gives a value.
 			}
 		}
 		for _, next := range f.in[r.from] {
@@ -499,6 +593,9 @@ func (f *flow) edge(to any, from []flowRef) {
 func (f *flow) assign(to any, e ast.Expr) { f.give(to, f.from(e), f.info.TypeOf(e)) }
 
 func (f *flow) give(to any, refs []flowRef, t types.Type) {
+	if len(refs) == 0 {
+		refs = []flowRef{{from: unseen{}}}
+	}
 	f.edge(to, refs)
 	if t == nil || to == nil {
 		return
@@ -568,7 +665,7 @@ func (f *flow) from(e ast.Expr) []flowRef {
 		}
 	case *ast.IndexExpr:
 		if isString(f.info.TypeOf(x.X)) {
-			return nil
+			return computed(f.from(x.X)) // A byte of it.
 		}
 		return f.from(x.X)
 	case *ast.SliceExpr:
@@ -634,7 +731,7 @@ func (f *flow) combine(op token.Token, x, y ast.Expr) []flowRef {
 	if by, ok := constantOf(x); ok {
 		return f.changed(f.from(y), flowStep{op: op, by: by, left: true})
 	}
-	return computed(slices.Concat(f.from(x), f.from(y)))
+	return append(computed(slices.Concat(f.from(x), f.from(y))), flowRef{from: unseen{}})
 }
 
 // elements gives what a slice, an array or a map literal holds.
@@ -730,6 +827,15 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 		return nil
 	}
 	switch packagePath(fn.Pkg()) {
+	case "fmt", "strconv":
+		// Sprintf and Itoa make a text of what they are given.
+		refs := append(computed(f.operands(call.Args)), flowRef{from: unseen{}})
+		for _, arg := range call.Args {
+			if _, made := f.facts.made[printedAt(arg)]; made {
+				refs = append(refs, flowRef{from: printedAt(arg), computed: true})
+			}
+		}
+		return refs
 	case "sync/atomic":
 		on, args := atomicOperands(call, fn)
 		if on == nil {
@@ -775,6 +881,15 @@ func (f *flow) read(root, node ast.Node) {
 				op = token.SUB
 			}
 			f.inPlace(f.root(x.X), op, constantFlow(constant.MakeInt64(1)))
+		case *ast.ForStmt:
+			if x.Cond != nil {
+				ast.Inspect(x.Cond, func(n ast.Node) bool {
+					if n != nil {
+						f.turns[n] = true
+					}
+					return true
+				})
+			}
 		case *ast.ValueSpec:
 			f.declaration(x)
 		case *ast.ReturnStmt:
@@ -792,13 +907,13 @@ func (f *flow) read(root, node ast.Node) {
 		case *ast.IndexExpr:
 			// m[k] compares k with the keys of m.
 			if isMap(f.info.TypeOf(x.X)) {
-				f.compare(token.EQL, f.from(x.Index), f.keysOf(x.X))
+				f.compare(nil, token.EQL, f.from(x.Index), f.keysOf(x.X))
 			}
 		case *ast.BinaryExpr:
 			switch x.Op {
 			case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
 				if f.ordered(x.X) && f.ordered(x.Y) {
-					f.compare(x.Op, f.from(x.X), f.from(x.Y))
+					f.compare(f.scalars(x, x.X, x.Y), x.Op, f.from(x.X), f.from(x.Y))
 				}
 			}
 		case *ast.SwitchStmt:
@@ -808,7 +923,7 @@ func (f *flow) read(root, node ast.Node) {
 			for _, clause := range x.Body.List {
 				for _, e := range clause.(*ast.CaseClause).List {
 					if f.ordered(x.Tag) && f.ordered(e) {
-						f.compare(token.EQL, f.from(x.Tag), f.from(e))
+						f.compare(f.scalars(e, x.Tag, e), token.EQL, f.from(x.Tag), f.from(e))
 					}
 				}
 			}
@@ -825,10 +940,23 @@ func isMap(t types.Type) bool {
 	return ok
 }
 
-func (f *flow) compare(op token.Token, x, y []flowRef) {
-	if len(x) > 0 && len(y) > 0 {
-		f.compared = append(f.compared, flowComparison{op, x, y})
+func (f *flow) compare(node ast.Node, op token.Token, x, y []flowRef) {
+	if len(x) == 0 {
+		x = []flowRef{{from: unseen{}}}
 	}
+	if len(y) == 0 {
+		y = []flowRef{{from: unseen{}}}
+	}
+	f.compared = append(f.compared, flowComparison{node, op, x, y})
+}
+
+// scalars gives node where x and y are numbers or texts, and nil where one is an
+// interface, which the model holds in another form.
+func (f *flow) scalars(node ast.Node, x, y ast.Expr) ast.Node {
+	if isInterface(f.info.TypeOf(x)) || isInterface(f.info.TypeOf(y)) {
+		return nil
+	}
+	return node
 }
 
 // ordered reports an expression whose values are numbers or texts, or may hold
@@ -870,11 +998,11 @@ func (f *flow) inPlace(to any, op token.Token, by []flowRef) {
 	self := []flowRef{{from: to}}
 	if len(by) == 1 && by[0].steps == nil {
 		if v, ok := by[0].from.(flowConst); ok {
-			f.edge(to, f.changed(self, flowStep{op: op, by: v}))
+			f.edge(to, append(f.changed(self, flowStep{op: op, by: v}), flowRef{from: unseen{}}))
 			return
 		}
 	}
-	f.edge(to, slices.Concat(computed(self), computed(by)))
+	f.edge(to, slices.Concat(computed(self), computed(by), []flowRef{{from: unseen{}}}))
 }
 
 // assignedOperator gives the operator of an assignment as +=.
@@ -1014,10 +1142,10 @@ func (f *flow) call(call *ast.CallExpr) {
 	case len(call.Args) != 2:
 	case (path == "cmp" || path == "strings") && (name == "Compare" || name == "Less"):
 		// Its result tells apart what is below, equal and above.
-		f.compare(token.LSS, f.from(call.Args[0]), f.from(call.Args[1]))
-		f.compare(token.GTR, f.from(call.Args[0]), f.from(call.Args[1]))
+		f.compare(nil, token.LSS, f.from(call.Args[0]), f.from(call.Args[1]))
+		f.compare(nil, token.GTR, f.from(call.Args[0]), f.from(call.Args[1]))
 	case path == "slices" && (name == "Contains" || name == "Index"):
-		f.compare(token.EQL, f.from(call.Args[1]), f.from(call.Args[0]))
+		f.compare(nil, token.EQL, f.from(call.Args[1]), f.from(call.Args[0]))
 	case path == "slices" || path == "maps":
 		// The function of ContainsFunc and its like gets the elements. The
 		// lowering runs it in a call it writes for the purpose (see runFor).
@@ -1087,7 +1215,7 @@ func (f *flow) atomic(call *ast.CallExpr, fn *types.Func) {
 		return
 	}
 	if len(args) == 2 {
-		f.compare(token.EQL, f.from(on), f.from(args[0]))
+		f.compare(nil, token.EQL, f.from(on), f.from(args[0]))
 	}
 	f.assign(f.root(on), last)
 }

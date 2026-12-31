@@ -774,7 +774,7 @@ With one item (`left: 1`), the same check passes, because Bob can come second.
 A `Scenario` can pass even when the same rule fails in Go. Check these assumptions before relying on the result.
 
 - **Writes.** The [outside-call policy](#writes-to-shared-memory) recognizes the common writers of the standard library. For any other call the check reads the library's source for [what it may write](#what-a-library-call-may-write), and refuses a call that may write memory your code reads.
-- **Results.** The check explores [a sample of results](#sampled-results). It tries the numbers and texts your code compares a result with. A branch that needs another one, as `n*10 > 25` does, can go untested.
+- **Results.** The check explores [a sample of results](#sampled-results). It tries the numbers and texts your code compares a result with. Where none of those settles a comparison, as with `n*10 > 25`, it [ends the check](#comparisons-no-value-settles).
 - **Branches.** A branch no order of the callers takes is not checked. Where the rules hold, `Verify` logs the [conditions that only went one way](#conditions-that-only-went-one-way).
 - **States never reached.** A check also passes when the callers never get to the interesting state, for example because `Setup` leaves enough for everyone, so the pass says nothing about that state. Name those states in `Reached`; see [States a check must reach](#states-a-check-must-reach).
 - **Stored callbacks.** A library can keep a callback in a [private field](#callbacks-and-channels-in-helpers) and run it later. The check can miss the writes it makes.
@@ -842,6 +842,27 @@ func (b *bulk) order(quantity string) {
 
 Each value is a result the check explores beside the others, so it costs states. Two callers that each store such a number took 265 states with -1, 0 and 1, and 1,493 with four thresholds more. A stub for the call gives the one value it returns.
 
+##### Comparisons no value settles
+
+The check does not solve for the value a comparison needs. Where every value it tries goes one way, and another result may go the other, the search ends with an `*Unfinished`:
+
+```go
+func (p *parcel) weigh() {
+	n, _ := strconv.Atoi(p.in)
+	p.heavy = n*10 > 25
+}
+```
+
+```text
+n * 10 > 25 at parcel.go:14:12 goes one way for every value the check tries there, -10, 0, 10, made from what a call outside the package gives (strconv.Atoi), and another may go the other way: add a stub for that call, or for the function it is in, to the scenario's Stubs, and return the value that matters. Nothing was proven.
+```
+
+This happens where your code computes with the result first, as `n*10 > 25`, `len(s) > 40` or `n%8 == 5`, where it compares it with a number it computes, as `n > used` after `used += 2`, and where only an integer past 32 bits would do, as `n > 1<<40`. A comparison the values settle goes on: `n%2 == 0` and `len(s) == 0` do. So does one of two made-up values, since each takes all of its own.
+
+Give the call a stub that returns the value that matters, or one stub for the function it is in. To check both sides of the comparison, run the scenario once with each.
+
+A field stands for that field of every object here. So a check may also end at a comparison of a field that got its value elsewhere, where that value is one of those the check tries. The message names the call that could have given it.
+
 **Fields a decoder leaves out**
 
 A struct a decoder fills has every field unset, or every field set that the check can make a value for. The check does not explore an input that sets some of them and leaves out others:
@@ -898,9 +919,16 @@ The following rules apply to comparisons and map keys.
 
 **Branches the sample misses**
 
-- A check that passes covers the values listed above, not every result the call could give in Go: a branch that needs another value is not taken. The check does not look for the value that `n*10 > 25`, `len(s) > 40` or `n%8 == 5` needs, nor for one in a comparison with a number the code computes, as `n > used` after `used += 2`, or with one only a TLA+ contract names.
-- An integer past 32 bits is not tried, so `n > 1<<40` stays false. Nor is one that only wraps around to the number asked for, as for `int8(n) < 0` of an unsigned `n`.
-- A number changed in place more than once, as by `n++` in a loop, is followed for one of those steps. After `n++; n++` no value the check tries may make `n < 1` true.
+- A check that passes covers the values listed above, not every result the call could give in Go: a branch that needs another value may not be taken. A [comparison no value settles](#comparisons-no-value-settles) ends the check, but not each kind of one:
+  - A comparison in a TLA+ contract. The check reads only Go code and Go rules for the constants.
+  - The condition of a `for` statement. A loop that turns `n` times, for a made-up `n`, turns at most as often as the largest value the check tries.
+  - A lookup in a map, `slices.Contains` and `cmp.Compare`, where the other side is not a constant.
+  - A value a library gives a function it runs, as a parameter of a callback. It takes one value of its own.
+  - Two fields of one struct, each at a value of its own, in a struct with more than 64 combinations.
+  - A comparison behind another one of the same value, as `n > 0 && n%2 == 0`. Each is taken by itself: -1, 0 and 1 settle both, and none makes both true.
+  - A comparison of an interface with a number or a text, beyond the constants it names.
+  - A number that a conversion wraps around, as for `int8(n) < 0` of an unsigned `n`.
+  - A number changed in place more than once, as by `n++` in a loop. The check follows one of those steps.
 - A field of a made-up struct that the check cannot make up is always its zero value, so code that ranges over its slice never sees an element.
 - A made-up slice never has more than one element, so code that needs two never runs.
 
