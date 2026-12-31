@@ -136,6 +136,30 @@ func TestTurnThatBlocksNamesTheActor(t *testing.T) {
 	}
 }
 
+// A caller comes back after its time ran out and the run was given up. Its
+// probe had found the session before that, and still records nothing.
+func TestALateCallerRecordsNothing(t *testing.T) {
+	quickly(t)
+	release := make(chan struct{})
+	plan := guarded()
+	s := &session{plan: plan, tracker: NewTracker(plan), settled: make(chan error)}
+	failure := s.run(Order{}, map[string]func(){"B": func() {}, "A": func() {
+		<-release
+		s.probe(goroutine(), Event{Op: "enter", Site: root})
+	}})
+	if failure == nil || failure.Kind != "blocked" || failure.Actor != "A" {
+		t.Fatalf("want A blocked, got %+v", failure)
+	}
+	close(release)
+	// A gives back its turn at its end, with no one there to take it.
+	<-s.settled
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tracker.actors["A"].started || len(s.tracker.Lines()) != 1 {
+		t.Errorf("want nothing of A recorded, got %v", s.tracker.Lines())
+	}
+}
+
 // A run needs no name to keep later runs from starting beside its actors.
 func TestNoLaterRunAfterABlockedOneWithNoName(t *testing.T) {
 	quickly(t)

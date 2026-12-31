@@ -70,11 +70,14 @@ type runner struct {
 // between turns, and on a goroutine that is not the running actor's, it
 // does nothing.
 func Probe(e Event) {
-	s := active.Load()
-	if s == nil {
-		return
+	if s := active.Load(); s != nil {
+		s.probe(goroutine(), e)
 	}
-	id := goroutine()
+}
+
+// probe records what the goroutine id did, if that is the running actor's.
+// Where the actor's turn ends there, probe returns once its next one comes.
+func (s *session) probe(id uint64, e Event) {
 	s.mu.Lock()
 	r := s.running
 	if r == nil || r.id != id {
@@ -156,6 +159,39 @@ func goroutine() uint64 {
 	return id
 }
 
+// perform runs the actor's call on this goroutine and finishes the actor,
+// also where runtime.Goexit cuts the call short. A panic goes on, and ends
+// the program as it would have.
+func (s *session) perform(r *runner) {
+	returned := false
+	defer func() {
+		how, above := Leaving()
+		switch {
+		case returned || how == "panic":
+		case how == "exit":
+			s.finish(r, &Failure{Kind: "exited", Actor: r.name, Message: "its goroutine was ended by runtime.Goexit before its call returned. " + exited})
+		default:
+			s.finish(r, &Failure{Kind: "lost", Actor: r.name, Message: lost(above)})
+		}
+	}()
+	r.call()
+	returned = true
+	s.finish(r, nil)
+}
+
+// finish gives back the last turn of an actor whose call is over. cut says
+// what ended it, or is nil where it returned.
+func (s *session) finish(r *runner, cut *Failure) {
+	s.mu.Lock()
+	var err error = cut
+	if cut == nil {
+		err = s.tracker.Returned(r.name)
+	}
+	r.done, s.running = true, nil
+	s.mu.Unlock()
+	s.settled <- err
+}
+
 // turn lets one actor run until it stops, returns or fails.
 func (s *session) turn(r *runner) *Failure {
 	s.mu.Lock()
@@ -169,29 +205,7 @@ func (s *session) turn(r *runner) *Failure {
 			s.mu.Lock()
 			r.id = goroutine()
 			s.mu.Unlock()
-			returned := false
-			defer func() {
-				// A panic goes on, and ends the program as it would have.
-				how, above := Leaving()
-				if returned || how == "panic" {
-					return
-				}
-				failure := &Failure{Kind: "exited", Actor: r.name, Message: "its goroutine was ended by runtime.Goexit before its call returned. " + exited}
-				if how != "exit" {
-					failure = &Failure{Kind: "lost", Actor: r.name, Message: lost(above)}
-				}
-				s.mu.Lock()
-				r.done, s.running = true, nil
-				s.mu.Unlock()
-				s.settled <- failure
-			}()
-			r.call()
-			returned = true
-			s.mu.Lock()
-			err := s.tracker.Returned(r.name)
-			r.done, s.running = true, nil
-			s.mu.Unlock()
-			s.settled <- err
+			s.perform(r)
 		}()
 	}
 	wait := time.NewTimer(Timeout)
@@ -245,6 +259,7 @@ func Runs(p *Plan, orders []Order, callers func() map[string]func()) []Recording
 	return recordings
 }
 
+// run gives each actor of the plan its call and plays the order.
 func (s *session) run(order Order, calls map[string]func()) *Failure {
 	runners := map[string]*runner{}
 	for _, a := range s.plan.Actors {
@@ -261,6 +276,13 @@ func (s *session) run(order Order, calls map[string]func()) *Failure {
 	}
 	active.Store(s)
 	defer active.Store(nil)
+	return s.play(order, runners)
+}
+
+// play gives out the turns of the order, then lets every actor run to its
+// end. It ends at the first turn that fails: no turn comes after one an
+// actor did not give back.
+func (s *session) play(order Order, runners map[string]*runner) *Failure {
 	for i, name := range order.Turns {
 		r := runners[name]
 		if r == nil {
