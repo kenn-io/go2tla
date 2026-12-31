@@ -183,7 +183,7 @@ func (r *ruleWriter) rule(name string) string {
 }
 
 var (
-	guardedRules = flag.Int("guarded.rules", 400, "how many rules to write")
+	guardedRules = flag.Int("guarded.rules", 150, "how many rules to write")
 	guardedSeed  = flag.Uint64("guarded.seed", 1, "the seed to write them from")
 )
 

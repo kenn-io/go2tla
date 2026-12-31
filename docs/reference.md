@@ -827,7 +827,7 @@ go2tla: the rules hold, but these were not put to the test in any state:
   p.paused  is never true:  PausedIsIdle (pool_test.go:12:43) never came to  p.running == 0
 ```
 
-First, unchanged values. The check follows every value a rule reads across states, naming the rule in two cases: code raises and lowers a count in one step so no state shows it (as `running` above with `p.running <= p.limit`), or nothing the rule reads changed and no caller sets it (as an unset flag). It stays silent when code could set a value and did not (a flag set when something fails never changes in a pass), or for a rule allowing at most 0, which checks the count is not seen.
+First, unchanged values. The log records values only where a rule reads them, adding no reads: checking nil first is safe, and unreached values stay unknown. A rule is named when it only saw a count's first-state value while code raises and lowers it in one step (as `running` with `p.running <= p.limit`), or when nothing the rule read changed and no caller sets it (as an unset flag). The log stays silent when code could set a value and did not (a flag set when something is wrong never changes in a pass), for a rule allowing at most 0 (checking the count is unseen), or for a count read only later, as after `go2tla.Done`.
 
 Second, a guard keeping the search from conditions where the rule can return false: an early `if g { return true }` that always returned, `!g || x` or `if g` with `g` never true, a forbidden `a && b` with `a` never true, or a `go2tla.All` loop with no object. That line names the first unreached condition.
 
