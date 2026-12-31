@@ -36,7 +36,11 @@ func TestReplaceLeavesStringsAlone(t *testing.T) {
 	if got, want := Replace(text, "A(s)", "B", 1), `B \o "A(s) \" A(s)" \o A(s)`; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
-	if got, want := WithoutStrings(text), `A(s) \o "" \o A(s)`; got != want {
+	if got, want := Code(text), `A(s) \o "" \o A(s)`; got != want {
 		t.Errorf("got %s, want %s", got, want)
+	}
+	// The caller a"b stands in a comment.
+	if got, want := Code("\\* a\"b\nA(s) == \"x\" \\* c\"\nB"), "\nA(s) == \"\" \nB"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

@@ -307,7 +307,7 @@ func layouts() map[string]layout {
 				const types = "\\* The type an interface holds, as Go"
 				data = broken(t, data, "GoValueOf(x) == x[2]\n", "")
 				data = strings.ReplaceAll(broken(t, data, types, "GoValueOf(x) == x.v\n"+types), "x[1]", "x.t")
-				flow = broken(t, flow, "GoTag(x) == x[1]\n", "GoTag(x) == x.t\n")
+				flow = broken(t, flow, "GoTag(x) == x[1]\n", "GoFirst(x) == x.v\nGoTag(x) == x.t\n")
 				for _, box := range [][2]string{{`""`, `""`}, {`"int"`, "7"}, {`"string"`, `"a"`}} {
 					flow = broken(t, flow, "<<"+box[0]+", "+box[1]+">>", "[t |-> "+box[0]+", v |-> "+box[1]+"]")
 				}

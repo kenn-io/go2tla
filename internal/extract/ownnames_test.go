@@ -94,3 +94,15 @@ func TestTagsOfTypesMadeOfOthers(t *testing.T) {
 		t.Errorf("[]int has the tag %s", of.tag)
 	}
 }
+
+// A struct type with a tag prints with quotes, which a contract escapes.
+func TestAPairWithAnEscapedName(t *testing.T) {
+	const printed = `struct { T box.T "json:\"t\"" }`
+	p := &Program{boxes: []*boxType{{typeTag: typeTag{ownName(printed, "type", "x"), printed}}}}
+	if got := p.WrittenPair("R == x # <<" + quote(printed) + ", 1>>"); got != printed {
+		t.Errorf("found %q", got)
+	}
+	if got := p.WrittenPair("R == GoTypeOf(x) = " + quote(printed)); got != "" {
+		t.Errorf("found %q", got)
+	}
+}

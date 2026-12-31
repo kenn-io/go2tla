@@ -52,23 +52,62 @@ func Replace(text, syntax, with string, n int) string {
 	return out.String() + text
 }
 
-// WithoutStrings empties each string of text, for a reader that only asks which
-// operators it uses.
-func WithoutStrings(text string) string {
+// Code empties each string of a module's text and leaves its comments out, for
+// a reader that only asks which operators it uses. A comment may hold a name
+// with a quote in it, which starts no string.
+func Code(text string) string {
 	var out strings.Builder
 	out.Grow(len(text))
-	for {
-		at := strings.IndexByte(text, '"')
-		if at < 0 {
-			return out.String() + text
+	for i := 0; i < len(text); i++ {
+		switch {
+		case text[i] == '"':
+			out.WriteString(`""`)
+			i = SkipString(text, i)
+		case strings.HasPrefix(text[i:], `\*`):
+			end := strings.IndexByte(text[i:], '\n')
+			if end < 0 {
+				return out.String()
+			}
+			i += end
+			out.WriteByte('\n')
+		default:
+			out.WriteByte(text[i])
 		}
-		out.WriteString(text[:at+1])
-		if at = SkipString(text, at); at >= len(text) {
-			return out.String()
-		}
-		text = text[at+1:]
-		out.WriteByte('"')
 	}
+	return out.String()
+}
+
+// WithoutComments leaves the comments of a module that somebody wrote out: from
+// \\* to the end of the line, and between (* and *), which nest.
+func WithoutComments(text string) string {
+	var out strings.Builder
+	depth := 0
+	for i := 0; i < len(text); i++ {
+		switch rest := text[i:]; {
+		case strings.HasPrefix(rest, "(*"):
+			depth++
+			i++
+		case depth > 0 && strings.HasPrefix(rest, "*)"):
+			depth--
+			i++
+			out.WriteByte(' ')
+		case depth > 0:
+		case strings.HasPrefix(rest, `\*`):
+			end := strings.IndexByte(rest, '\n')
+			if end < 0 {
+				return out.String()
+			}
+			i += end
+			out.WriteByte('\n')
+		case text[i] == '"':
+			end := min(SkipString(text, i), len(text)-1)
+			out.WriteString(text[i : end+1])
+			i = end
+		default:
+			out.WriteByte(text[i])
+		}
+	}
+	return out.String()
 }
 
 // TopLevel yields byte positions outside quoted strings and balanced

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"go.kenn.io/go2tla/internal/process"
+	"go.kenn.io/go2tla/internal/tla"
 )
 
 // The model holds names it makes for itself in places where names and texts of
@@ -238,22 +239,49 @@ func (p *Program) TypeName(tag string) string {
 	return tag
 }
 
-// tupleOfText finds a tuple of TLA+ that starts with a text.
-var tupleOfText = regexp.MustCompile(`<<\s*"([^"\\]*)"\s*,`)
-
-// WrittenPair gives the type of an interface value that the text of a contract
+// WrittenPair gives the type of an interface value that a module of a contract
 // writes as a pair with the name Go prints, as <<"*x.fault", id>>, or "". The
-// state holds a tag there, so the two would never be equal.
-func (p *Program) WrittenPair(contract string) string {
-	for _, m := range tupleOfText.FindAllStringSubmatch(contract, -1) {
-		for _, t := range p.allTags() {
-			if m[1] == t.printed {
-				return t.printed
+// state holds a tag there, so the two would never be equal, and a rule that
+// says they differ would hold for that reason. The name may be written there or
+// be what a definition of one of the modules is.
+func (p *Program) WrittenPair(modules ...string) string {
+	printed := map[string]bool{}
+	for _, b := range p.boxes {
+		if b.tag != b.printed {
+			printed[b.printed] = true
+		}
+	}
+	defined := map[string]string{}
+	var codes []string
+	for _, text := range modules {
+		code := tla.WithoutComments(text)
+		codes = append(codes, code)
+		for _, m := range textDefinition.FindAllStringSubmatch(code, -1) {
+			if name, ok := tla.Unquote(m[2]); ok {
+				defined[m[1]] = name
+			}
+		}
+	}
+	for _, code := range codes {
+		for _, m := range pairStart.FindAllStringSubmatch(code, -1) {
+			name, ok := tla.Unquote(m[1])
+			if !ok {
+				name = defined[m[1]]
+			}
+			if printed[name] {
+				return name
 			}
 		}
 	}
 	return ""
 }
+
+const tlaString = `"(?:[^"\\]|\\.)*"`
+
+var (
+	pairStart      = regexp.MustCompile(`<<\s*(` + tlaString + `|\w+)\s*,`)
+	textDefinition = regexp.MustCompile(`(?m)^\s*(\w+)\s*==\s*(` + tlaString + `)\s*$`)
+)
 
 // PrintedTypes writes the types in the text of a state as Go prints them.
 func (p *Program) PrintedTypes(text string) string {

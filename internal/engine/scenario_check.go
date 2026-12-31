@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -28,6 +29,37 @@ func contractName(module string) error {
 		return fmt.Errorf("contract module %q is reserved for the generated model", module)
 	}
 	return nil
+}
+
+// usedModules finds the modules a module extends or takes an instance of.
+var usedModules = regexp.MustCompile(`\b(?:EXTENDS|INSTANCE)\s+(\w+(?:\s*,\s*\w+)*)`)
+
+// contractModules reads a contract and the modules beside it that it uses,
+// itself or through another.
+func contractModules(contract string) ([]string, error) {
+	var texts []string
+	seen := map[string]bool{contract: true}
+	for todo := []string{contract}; len(todo) > 0; todo = todo[1:] {
+		data, err := os.ReadFile(todo[0])
+		if errors.Is(err, os.ErrNotExist) && todo[0] != contract {
+			// A module of the checker's, or GoData.
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		texts = append(texts, string(data))
+		for _, m := range usedModules.FindAllStringSubmatch(tla.WithoutComments(string(data)), -1) {
+			for name := range strings.SplitSeq(m[1], ",") {
+				path := filepath.Join(filepath.Dir(contract), strings.TrimSpace(name)+".tla")
+				if !seen[path] {
+					seen[path] = true
+					todo = append(todo, path)
+				}
+			}
+		}
+	}
+	return texts, nil
 }
 
 // checkScenario reads a scenario, writes its modules beside a copy of the
@@ -75,11 +107,11 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		if err := contractName(contractModule); err != nil {
 			return err
 		}
-		text, err := os.ReadFile(contract)
+		modules, err := contractModules(contract)
 		if err != nil {
 			return err
 		}
-		if of := p.WrittenPair(string(text)); of != "" {
+		if of := p.WrittenPair(modules...); of != "" {
 			return fmt.Errorf("%s writes an interface value as <<%q, ...>>, which no value equals: two types can print alike, so the state holds a tag of its own for each. Compare GoTypeOf(x) with %[2]q, and GoValueOf(x) with the value", contract, of)
 		}
 	}

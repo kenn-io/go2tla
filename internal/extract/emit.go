@@ -451,7 +451,7 @@ func (p *Program) Flow(contract, rules string) string {
 	}
 	bodyBuf.WriteString(startsBuf.String())
 	// Reset on a timer AfterFunc made starts the routine again.
-	if tla.Uses(bodyBuf.String(), "GoTimerRestart(") || tla.Uses(actionsBuf.String(), "GoTimerRestart(") {
+	if strings.Contains(tla.Code(bodyBuf.String()), "GoTimerRestart(") || strings.Contains(tla.Code(actionsBuf.String()), "GoTimerRestart(") {
 		bodyBuf.WriteString(p.timerRestart())
 	}
 	bodyBuf.WriteString(actionsBuf.String())
@@ -473,7 +473,7 @@ func (p *Program) Flow(contract, rules string) string {
 	// Prepend only the runtime helpers referenced by bodyBuf.
 	body := bodyBuf.String()
 	// A text of the program may look like any of them.
-	code, ruleCode := tla.WithoutStrings(body), tla.WithoutStrings(rules)
+	code, ruleCode := tla.Code(body), tla.Code(rules)
 	if strings.Contains(code, "GoDepth") || strings.Contains(code, "GoWidth") {
 		fmt.Fprintf(&b, "\\* A step runs at most GoDepth instructions on one path, and is in at most\n\\* GoWidth different states at once, counting the states it has ended in.\nGoDepth == %d\nGoWidth == %d\n", maxDepth, maxWidth)
 	}
