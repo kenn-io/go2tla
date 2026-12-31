@@ -819,14 +819,19 @@ A `Scenario` can pass even when the same rule fails in Go. Check these assumptio
 
 When `Verify` on `Scenario` or `SourceScenario` finishes and the rules hold, it logs this. On a `Reached` failure, it can show why a state was missed. It is information, never failing a test or changing a result. `Check` and `ExpectViolation` omit it. A broken rule, deadlock, panic or stopped check logs nothing, because the search did not see every order. `go test` shows a passing test's log only with `-v`. Run a new check once with `-v` and read it, even when your make target or CI omits `-v`.
 
-The first part covers `Rules`, naming a rule when a guard hid conditions that can return false, leaving them unchecked. Guards are an early `if g { return true }` that always returned, `!g || x` or `if g` with `g` never true, a forbidden `a && b` with `a` never true, or a `go2tla.All` loop with no objects made. The line gives the guard and first condition behind it. It stays silent where it cannot tell: `n == 0 || n == 1` lists allowed values (not named when `n` stays 0), and in `a && b`, when `a` held and `b` never did, the code may prevent that state. Silence does not prove a rule was tested; `Reached` does. For a rule starting `if p.running == 0 { return true }` when code raises and lowers `running` in one step:
+The first part covers `Rules`, naming rules that hold and were never put to the test. Each line gives one cause, then the rules it concerns:
 
 ```text
 go2tla: the rules hold, but these were not put to the test in any state:
-  WithinLimit  pool_test.go:10:5  p.running == 0  is never false, so the rule never came to  p.running <= p.limit
+  p.running  is 0 in every state, though the code changes it at  pool.go:14:2, pool.go:15:2:  AtMostOne, WithinLimit
+  p.paused  is never true:  PausedIsIdle (pool_test.go:12:43) never came to  p.running == 0
 ```
 
-For `!go2tla.Done("a") || x`, `x` is never false once `a` is done in a passing check. That is what a pass means, not a reason to name the rule. TLA+ contract rules and `Reached` functions are ignored.
+First, unchanged values. The check follows every value a rule reads across states, naming the rule in two cases: code raises and lowers a count in one step so no state shows it (as `running` above with `p.running <= p.limit`), or nothing the rule reads changed and no caller sets it (as an unset flag). It stays silent when code could set a value and did not (a flag set when something fails never changes in a pass), or for a rule allowing at most 0, which checks the count is not seen.
+
+Second, a guard keeping the search from conditions where the rule can return false: an early `if g { return true }` that always returned, `!g || x` or `if g` with `g` never true, a forbidden `a && b` with `a` never true, or a `go2tla.All` loop with no object. That line names the first unreached condition.
+
+It stays silent where it cannot tell: `n == 0 || n == 1` lists allowed values, and in `a && b` when `a` held and `b` never did, code may prevent that state. In `!go2tla.Done("a") || x`, `x` is never false in a pass: no reason to name the rule. Silence does not prove a rule was tested; `Reached` does. TLA+ contract rules and `Reached` functions are ignored.
 
 The second part covers callers' code:
 
@@ -835,7 +840,7 @@ go2tla: the rules hold, but these conditions only ever went one way:
   shelf.go:27:5  s.left == 0  is never true
 ```
 
-No order took the other way, so a pass says nothing about the code behind it. `is never evaluated` means no caller reached it, omitted when another listed condition explains it. Conditions hiding writes to a field a rule reads come first, then other writes to shared state, then the rest. At most ten lines appear, with a line counting any missing; set `GO2TLA_ONE_WAY=all` to show all.
+No order took the other way, so a pass says nothing about the code behind it. `is never evaluated` means no caller reached it, omitted when another listed condition explains it. First come conditions that decide whether a field a rule reads is set, both those around such a write and those that return before it; then those that decide about other writes to shared state; then the rest. The rules and the conditions show at most ten lines each, with a line counting any missing. `GO2TLA_ONE_WAY=all` shows every line, including a line for each condition otherwise only counted or left out.
 
 It checks `if` and `for` conditions, cases of a `switch` with or without a value, and each `&&` or `||` operand in them, not `select`, type switches, `range` or other boolean expressions. Conditions count across all callers.
 

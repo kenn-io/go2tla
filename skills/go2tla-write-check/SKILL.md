@@ -191,15 +191,15 @@ Then read what the check did not test. Where the rules hold, `Verify` logs it, a
 
 ```text
 go2tla: the rules hold, but these were not put to the test in any state:
-  SoldOnce  shelf_go2tla_test.go:16:42  s.ann  is never true, so the rule never came to  s.bob
+  s.ann  is never true:  SoldOnce (shelf_go2tla_test.go:16:42) never came to  s.bob
 go2tla: the rules hold, but these conditions only ever went one way:
   shelf.go:15:5  s.left == 0  is never false
 ```
 
-- **Not put to the test**: the condition the line names kept the search from the conditions at which the rule can fail, so the pass says nothing about them. Fix this before you trust the check. Either the scenario never gets there, so change `Setup` or the callers, or the code changes a value and restores it in one step, so the rule needs a value that is there between two steps. The log stays silent where it is in doubt, so no line does not mean that a rule was tested.
-- **Only one way**: the check says nothing about the code on the other side. The first lines matter most: they kept the search from code that sets what a rule reads. If a rule depends on that code, change `Setup`, the callers or a stub until both ways are taken.
+- **Not put to the test**: each line gives a cause and the rules it concerns. Either a condition kept the search from what the rule is about, as here, or what the rule reads is the same in every state. The pass then says nothing about the rule, so fix this before you trust the check. If the scenario never gets there, change `Setup` or the callers. If the code changes a count and restores it in one step, no state shows it: record the moment in a field of your own, as in step 4, or let the rule read a value that is there between two steps. The log stays silent where it is in doubt, so no line does not mean that a rule was tested.
+- **Only one way**: the check says nothing about the code on the other side. The first lines matter most: they decide whether code runs that sets what a rule reads. If a rule depends on that code, change `Setup`, the callers or a stub until both ways are taken.
 
-A list with more than ten lines is cut, and `GO2TLA_ONE_WAY=all` shows it whole. The list says which way a condition went, not that the callers met there, so it does not replace `Reached`. Where a state is missed, look here first for the reason.
+Each list is cut after ten lines, and some conditions are only counted. `GO2TLA_ONE_WAY=all` shows them all. The list says which way a condition went, not that the callers met there, so it does not replace `Reached`. Where a state is missed, look here first for the reason.
 
 ## 7. Add the control
 
