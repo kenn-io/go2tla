@@ -68,6 +68,7 @@ func TestABranchOnALibraryResultIsTaken(t *testing.T) {
 		"holding":   {(*box).holding, "101"},
 		"expressed": {(*box).expressed, "100"},
 		"copied":    {(*box).throughCopy, "6"},
+		"getter":    {(*box).throughGetter, "6"},
 		"allocated": {(*box).allocated, "6"},
 		"by type":   {(*box).byType, "101"},
 		"by stored": {(*box).byStoredType, "101"},

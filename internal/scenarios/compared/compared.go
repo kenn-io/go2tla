@@ -29,6 +29,7 @@ type box struct {
 	n      int
 	known  map[string]bool
 	names  []string
+	tally  map[string]int
 	accept func(int) bool
 	level  leveled
 	last   atomic.Int64
@@ -262,6 +263,15 @@ func (b *box) throughCopy() {
 	to := map[string]int{}
 	maps.Copy(to, map[string]int{"n": number(b.in)})
 	b.setHit(to["n"] > 5)
+}
+
+func (b *box) counts() map[string]int { return b.tally }
+
+// throughGetter copies it into a map a method gives.
+func (b *box) throughGetter() {
+	b.tally = map[string]int{}
+	maps.Copy(b.counts(), map[string]int{"n": number(b.in)})
+	b.setHit(b.tally["n"] > 5)
 }
 
 func (b *box) allocated() {
