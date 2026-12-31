@@ -260,13 +260,23 @@ func together(lines []string) []string {
 	return out
 }
 
-// byNumber orders lines as text, and by number where they differ in one.
+// byNumber orders lines as text, but a number in them by its value.
 func byNumber(a, b string) int {
-	x, y := numbered.FindStringSubmatch(a), numbered.FindStringSubmatch(b)
-	if x == nil || y == nil || x[1] != y[1] {
-		return strings.Compare(a, b)
+	digits := func(s string) string { return s[:len(s)-len(strings.TrimLeft(s, "0123456789"))] }
+	for a != "" && b != "" {
+		m, n := digits(a), digits(b)
+		if m != "" && n != "" {
+			x, y := strings.TrimLeft(m, "0"), strings.TrimLeft(n, "0")
+			if c := cmp.Or(len(x)-len(y), strings.Compare(x, y), len(m)-len(n)); c != 0 {
+				return c
+			}
+			a, b = a[len(m):], b[len(n):]
+			continue
+		}
+		if a[0] != b[0] {
+			return int(a[0]) - int(b[0])
+		}
+		a, b = a[1:], b[1:]
 	}
-	m, _ := strconv.Atoi(x[2])
-	n, _ := strconv.Atoi(y[2])
-	return cmp.Or(m-n, strings.Compare(a, b))
+	return len(a) - len(b)
 }

@@ -137,6 +137,8 @@ func (r *Reader) changes(header, by string, was, is state, gets func(actor, valu
 			s.add(name, nil, parse(old), parse(is.rest[name]))
 		}
 	}
+	// The checker has the objects of a state in the order of their text.
+	slices.SortFunc(s.parts[made], byNumber)
 	return together(slices.Concat(s.parts[:]...)), s.left
 }
 

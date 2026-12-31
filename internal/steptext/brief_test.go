@@ -2,9 +2,13 @@ package steptext
 
 import (
 	"fmt"
+	"go/types"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
+
+	"go.kenn.io/go2tla/internal/extract"
 )
 
 func TestALongLineBreaksBetweenItsLargestParts(t *testing.T) {
@@ -82,13 +86,35 @@ func TestAReceiverIsNoFunction(t *testing.T) {
 	}
 }
 
-// Objects that one place made alike have one line, and one that differs, or is
-// missing from the row, has its own.
+// Objects that one place made alike have one line, in whatever order the
+// checker has them, and one that differs, or is missing from the row, has its
+// own. The object of a field stands after the one it is a field of.
 func TestObjectsAlikeShareALine(t *testing.T) {
-	lines := []string{"new n#A.10 = 0", "new n#A.2 = 0", "new n#A.1 = 0", "new n#A.3 = 0", "new n#A.4 = 5", "new n#A.6 = 0", "new n#A.7 = 0"}
+	p := newProgram(t)
+	heap := []string{}
+	made := func(id, value string) {
+		number := id[strings.Index(id, "#")+1:]
+		p.objects[id] = extract.Object{Kind: extract.CellObject, Name: "n", Number: number, Type: types.Typ[types.Int]}
+		heap = append(heap, fmt.Sprintf("%q :> [v |-> %s]", id, value))
+	}
+	for _, i := range []int{1, 10, 11, 12, 2, 3, 4, 5, 6, 7, 8, 9} {
+		made(fmt.Sprintf("var@p.go:1#A.%d", i), "0")
+	}
+	made("var@p.go:1#A.14", "5")
+	made("var@p.go:1#A.15", "0")
+	state := map[string]string{"goHeap": "<<>>", "goLocals": "[A |-> <<>>]", "goPC": "[A |-> 0]", "goWake": "[A |-> <<>>]"}
+	after := maps.Clone(state)
+	after["goHeap"] = "(" + strings.Join(heap, " @@ ") + ")"
+	r := New(p, []map[string]string{state, after}, times)
+	if got, want := r.Changes(state, after), []string{"new n#A.1 to 12 = 0", "new n#A.14 = 5", "new n#A.15 = 0"}; !slices.Equal(got, want) {
+		t.Errorf("a step has %q, want %q", got, want)
+	}
+	if got, want := r.Final(), []string{"n#A.1 to 12 = 0", "n#A.14 = 5", "n#A.15 = 0"}; !slices.Equal(got, want) {
+		t.Errorf("the final state has %q, want %q", got, want)
+	}
+	lines := []string{"job#A.10 {}", "job#A.15.n = 0", "job#A.2 {}", "job#A.15 {}"}
 	slices.SortFunc(lines, byNumber)
-	want := []string{"new n#A.1 to 3 = 0", "new n#A.4 = 5", "new n#A.6 = 0", "new n#A.7 = 0", "new n#A.10 = 0"}
-	if got := together(lines); !slices.Equal(got, want) {
-		t.Errorf("got %q, want %q", got, want)
+	if want := []string{"job#A.2 {}", "job#A.10 {}", "job#A.15 {}", "job#A.15.n = 0"}; !slices.Equal(lines, want) {
+		t.Errorf("got %q, want %q", lines, want)
 	}
 }
