@@ -56,6 +56,17 @@ For a `Scenario`, read [what a passing check does not prove](docs/reference.md#w
 
 A check proves a rule about the model. `go2tla.Conform` tests the model itself: it runs the real functions, records what they did, and fails when the model does not allow that run. It checks the order of steps, branches, calls and blocking. It catches a change to state only if the recording shows it directly or a later step depends on it. [Checking a model against real runs](docs/reference.md#checking-a-model-against-real-runs) describes what it records and where it stops short.
 
+## go2tla checks its own code
+
+Two parts of `go2tla` have checks in `go test ./...` and CI, with no build tag. Each rule also runs on a weakened copy of the code, where it must fail, and each check shows that the callers really do overlap.
+
+- **Run recorder** ([`record_go2tla_test.go`](record_go2tla_test.go), [`internal/record/session_go2tla_test.go`](internal/record/session_go2tla_test.go), [`internal/record/session.go`](internal/record/session.go)). `Conform` runs callers one at a time, and a turn that takes longer than 30 seconds fails the run. With two callers, another goroutine's probe, and a timer that may fire at any point, only the active caller records. Nothing records after a run ends, and each ends with everything recorded or a failure. Without the timer, no turn waits forever. It leaves out how callers end (return, panic, `runtime.Goexit`) and the tracker; stubs replace them.
+- **Package cache** ([`bodies_go2tla_test.go`](bodies_go2tla_test.go), [`bodies.go`](bodies.go)). Parallel checks share this cache. With three callers in two directories and two wanting one library, each gets its file from its directory's build with the requested library. No build stays under another directory's name. It leaves out `go`, type checking, and the file system; stubs replace them.
+
+Start from [`bodies_go2tla_test.go`](bodies_go2tla_test.go) if you want an example to copy. The recorder's check is split over two files only because `go2tla` imports the package it checks.
+
+Ordinary tests stay beside them because a bug in `go2tla` could hide a bug in `go2tla`. A check also assumes there is no data race, so those tests run under the race detector too when that code changes.
+
 ## What goes in the Go test?
 
 Each actor executes the selected function once. Here the `//tla:process` comment identifies the function in `merge.go`. In existing code you set `Function` to its name. The `Calls` and `Conditions` maps connect expressions in that function to the operations and predicates in your contract. `Assigns` does the same for assignments, which is how code under a mutex usually changes shared state. [Go source](testdata/merge/merge.go) · [Contract](examples/forge/Queue.tla)

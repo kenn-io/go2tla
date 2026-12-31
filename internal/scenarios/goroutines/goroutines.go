@@ -503,3 +503,15 @@ func (b *box) report(ok bool) {
 	}
 	b.done <- true
 }
+
+// relay starts two goroutines that each add two and tell.
+func (b *box) relay() {
+	for range 2 {
+		go func() {
+			b.add()
+			b.ticks <- true
+			b.add()
+			b.ticks <- true
+		}()
+	}
+}

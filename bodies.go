@@ -60,38 +60,53 @@ type parsed struct {
 	errs  []error
 }
 
-// Keep the latest directory alive across calls, without retaining every
-// build a scan has visited.
-var checkedCache struct {
+// buildCache keeps the build of the latest directory alive across calls,
+// without retaining every build a scan has visited.
+type buildCache struct {
 	sync.Mutex
 	dir     string
 	current *checkedDirectory
 }
 
+// checkedDirectory holds one directory's build. Its lock is held while the
+// build is listed, so callers of one directory wait for one listing, and
+// callers of another do not.
 type checkedDirectory struct {
 	sync.Mutex
 	build *scenarioBuild
 }
 
+var checkedCache buildCache
+
 func parseIn(ctx context.Context, path string) (*checked, error) {
+	return checkedCache.parseIn(ctx, path)
+}
+
+func (c *buildCache) parseIn(ctx context.Context, path string) (*checked, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
 	dir := filepath.Dir(abs)
-	checkedCache.Lock()
-	if checkedCache.dir != dir {
-		checkedCache.dir, checkedCache.current = dir, &checkedDirectory{}
+	return c.in(dir).parseIn(ctx, dir, path)
+}
+
+func (c *buildCache) in(dir string) *checkedDirectory {
+	c.Lock()
+	defer c.Unlock()
+	if c.dir != dir {
+		c.dir, c.current = dir, &checkedDirectory{}
 	}
-	cache := checkedCache.current
-	checkedCache.Unlock()
+	return c.current
+}
+
+func (cache *checkedDirectory) parseIn(ctx context.Context, dir, path string) (*checked, error) {
 	cache.Lock()
 	defer cache.Unlock()
 	key := building().key
 	if b := cache.build; b != nil && b.key == key && b.test == strings.HasSuffix(path, "_test.go") && b.current() {
 		if view := b.view(path); view != nil {
-			_, hit := telemetry.StartChild(ctx, "go2tla.load", attribute.Bool("go2tla.cached", true))
-			hit.End()
+			tellKept(ctx)
 			return view, nil
 		}
 	}
@@ -112,6 +127,12 @@ func parseIn(ctx context.Context, path string) (*checked, error) {
 	return view, nil
 }
 
+// tellKept says in the trace that a check found its build in the cache.
+func tellKept(ctx context.Context) {
+	_, span := telemetry.StartChild(ctx, "go2tla.load", attribute.Bool("go2tla.cached", true))
+	span.End()
+}
+
 func (b *scenarioBuild) view(path string) *checked {
 	b.Lock()
 	defer b.Unlock()
@@ -123,23 +144,30 @@ func (b *scenarioBuild) view(path string) *checked {
 	return nil
 }
 
+// scenarioView gives the one view each entry file has of the latest check.
+// The caller holds b's lock.
+func (b *scenarioBuild) scenarioView(entry *ast.File) *checked {
+	view := b.views[entry]
+	if view == nil {
+		view = b.src.enteredBy(entry)
+		b.views[entry] = view
+	}
+	return view
+}
+
 // The assignment index numbers callback candidates in source order.
 // Preserve the entry file first, then directory order. The views share
 // the Go build but each order needs its own index.
-func (b *scenarioBuild) scenarioView(entry *ast.File) *checked {
-	if view := b.views[entry]; view != nil {
-		return view
-	}
-	view := *b.src
+func (src *checked) enteredBy(entry *ast.File) *checked {
+	view := *src
 	view.file = entry
 	view.facts = &extract.Facts{}
 	view.files = []*ast.File{entry}
-	for _, f := range b.src.files {
+	for _, f := range src.files {
 		if f != entry {
 			view.files = append(view.files, f)
 		}
 	}
-	b.views[entry] = &view
 	return &view
 }
 

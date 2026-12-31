@@ -214,3 +214,19 @@ func TestTwoGoStatementsOnOneLine(t *testing.T) {
 	scenariotest.Verify(t, fresh, run, "Two", two)
 	scenariotest.Breaks(t, fresh, run, "One", one1)
 }
+
+// Goroutines of one go statement share the actions of their code. A step of
+// a trace still says which of them took it, and where.
+func TestATraceNamesTheGoroutineOfEachStep(t *testing.T) {
+	v := go2tla.Scenario[*box]{
+		Setup:  fresh,
+		Actors: map[string]func(*box){"a": (*box).relay, "b": (*box).add},
+		Rules:  map[string]func(*box) bool{"Few": func(b *box) bool { return b.n < 4 }},
+	}.ExpectViolation(t, "", "Few")
+	for _, step := range v.Steps[1:] {
+		label, _, _ := strings.Cut(step, "  [")
+		if !strings.Contains(label, "  goroutines.go:") {
+			t.Errorf("a step names no place in the source: %s", label)
+		}
+	}
+}

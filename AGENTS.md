@@ -28,6 +28,7 @@
 - `experiments/` holds research code that is not part of the package. `experiments/ordering` is its own module, so `./...` leaves it out and CI vets it in its own step.
 - `conform.go` is `Conform`, which checks a model against real runs of its code. `marks.go` ties the model's steps to Go nodes, `internal/instrument` rewrites a copy of the source to call `probe/`, and `internal/record` runs the callers and writes the trace.
 - `internal/conformance/<name>/` holds fixtures that run: a package with a test of its own that calls `Conform`. `go test ./...` skips `testdata`, so they cannot live there. The tests under `internal/conformance/testdata/broken` fail on purpose, and the root tests run them by name. Do not give `Conform` hidden steps (`everystate conform -hidden`): the flag applies to the whole run, and let a model that had lost an assignment pass.
+- `record_go2tla_test.go` and `bodies_go2tla_test.go` check go2tla's own concurrent code: the turns of the recorder in `internal/record/session.go`, and the cache of loaded packages in `bodies.go`. A package that go2tla imports cannot import it, so the functions of the recorder's check are in `internal/record/session_go2tla_test.go`, and `namedScenario` reads them by name.
 - `docs/reference.md` is the API and the table of supported Go.
 
 ## Changing behavior
@@ -36,6 +37,7 @@
 - A construct that `process.Validate` starts or stops rejecting changes three places together: `Validate`, a `// want` line in `lint/testdata/src/unsupported/unsupported.go`, and the table in `docs/reference.md`.
 - The checker stops where it has to order values of two kinds, as a text and a number. A place of the model that may hold several kinds holds a tuple whose first element tells them apart (see the comment at the top of `internal/extract/boxes.go`). A new kind of value goes in `mixedKinds` of `labels_internal_test.go`, and a new place in `mixedPlaces` or `layouts`.
 - A change to what the generator emits for a sync call, a followed call, a deferred call, a condition or a loop keeps its mark in step. Its fixture under `internal/conformance` must still conform, and its control in `conform_internal_test.go` must still fail. A control there breaks the model by editing the text of the generated module, so the package ships no hook for it.
+- A change to the locks, channels or turns in `internal/record/session.go`, or to the locks of the cache in `bodies.go`, keeps its check and the control of each rule. Break the changed line on purpose and see the check fail. Keep the ordinary tests of the same code too, and run them with `-race`: a bug in go2tla could hide a bug in go2tla, and a check assumes there is no data race.
 - Check each statement you write in `README.md` and `docs/` against a run. Run the command or the snippet from a clean checkout and copy its output. A statement you did not run stays out.
 
 ## Broken windows

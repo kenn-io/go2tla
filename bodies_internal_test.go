@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -329,6 +330,37 @@ func TestScenarioLibraryBodies(t *testing.T) {
 	if again := mustParseIn(t, path); again != followed {
 		t.Error("the next scenario did not find the bodies already read")
 	}
+}
+
+// Callers of one cache load two directories at once, and ask for bodies.
+// TestGo2tlaBuildCache tries the orders of the locks. This runs the go
+// command and the type check, and is there for the race detector.
+func TestBuildCacheAtTheSameTime(t *testing.T) {
+	caller := "package caller\n\nimport (\n\t\"example.org/dep\"\n\t\"example.org/top\"\n)\n\nvar Direct = dep.New()\nvar Through = top.Make().A\n"
+	dirs := []string{writeModules(t, caller), writeModules(t, caller)}
+	var cache buildCache
+	var group sync.WaitGroup
+	for i := range 6 {
+		path := filepath.Join(dirs[i%2], "caller.go")
+		library := "example.org/" + []string{"dep", "top", "top"}[i%3]
+		group.Go(func() {
+			src, err := cache.parseIn(t.Context(), path)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			full := src.withBodies(t.Context(), library)
+			if name := full.fset.Position(full.file.Pos()).Filename; name != path || full.file != src.file {
+				t.Errorf("asked for %s and got %s", path, name)
+			}
+			for pkg, p := range full.graph {
+				if pkg.Path() == library && p.TypesInfo == nil {
+					t.Errorf("the view of %s lacks the bodies of %s", path, library)
+				}
+			}
+		})
+	}
+	group.Wait()
 }
 
 type stamped struct {
