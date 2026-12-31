@@ -124,12 +124,13 @@ type Violation struct {
 	Status, Name string
 	Steps        []string
 	State        map[string]string
+	Final        []string
 	Waiting      []string
 	Broke        string
 }
 ```
 
-`Check` returns it when Everystate reports `invariant`, `invariant-init`, `action-property`, `implied-init`, `liveness` or `deadlock`. `invariant-init` and `implied-init` mean the rule is already broken in the initial state. `Steps` has one line per step: the actor, the Go position, the call, assignment or condition, and the contract variables the step changed. The first entry is `Initial state`. `State` is the final state. A scenario can also report `panic` with no `Name`. If the state where it stopped breaks a rule, `Broke` names that rule. Read it with `errors.As`.
+`Check` returns it when Everystate reports `invariant`, `invariant-init`, `action-property`, `implied-init`, `liveness` or `deadlock`. `invariant-init` and `implied-init` mean the rule is already broken in the initial state. `Steps` has one string per step. The first is `Initial state`; each later one starts with the actor, the Go position, and the call, assignment or condition. In a `Model` check, the contract variables the step changed follow on the same line. In a scenario, [what the step changed](#what-a-step-changed) follows in the same string, one indented line per change, in Go terms. `State` holds the final state as the checker prints it, with the names a contract uses. Only a scenario fills `Final`, listing each object of the final state in Go terms; a `Model` check leaves it empty. A scenario can also report `panic` with no `Name`. If the state where it stopped breaks a rule, `Broke` names that rule. Read it with `errors.As`.
 
 A `deadlock` has no `Name`. It means the run reached a state where a caller has not returned and no caller can take a step. With `Model.Sync` it can also mean a caller did what stops a Go program, such as unlocking a mutex nobody holds; `State` then has Go's message under `fatal error`. `Waiting` then has one line for each step such a caller is waiting to take, as in `Request waits at slot.go:46:3  <-s.retired goes on`. [Waiting and deadlock](#waiting-and-deadlock) says what is and is not reported.
 
@@ -632,31 +633,65 @@ func (c *counter) addRelocked() {
 }
 ```
 
-With the rule `Counted == GoDone("First") /\ GoDone("Second") => goHeap[goRoot]["n"] = 2`, two callers of `addRelocked` give this counterexample. Each line also lists the variables the step changed, which are left out here.
+With the rule `Counted == GoDone("First") /\ GoDone("Second") => goHeap[goRoot]["n"] = 2`, two callers of `addRelocked` give this counterexample. The lines under a step say [what it changed](#what-a-step-changed).
 
 ```text
 go2tla: invariant Counted violated after 9 steps
    0  Initial state
    1  First  counter.go:23:1  starts; Second  counter.go:23:1  starts
+          First enters counter.addRelocked(c: counter)
+          Second enters counter.addRelocked(c: counter)
    2  First  counter.go:24:2  c.mu.Lock
+          counter.mu: unlocked -> locked by First
    3  First  counter.go:26:2  c.mu.Unlock
+          counter.mu: locked by First -> unlocked
    4  Second  counter.go:24:2  c.mu.Lock
+          counter.mu: unlocked -> locked by Second
    5  Second  counter.go:26:2  c.mu.Unlock
+          counter.mu: locked by Second -> unlocked
    6  First  counter.go:27:2  c.mu.Lock
+          counter.mu: unlocked -> locked by First
+          counter.n: 0 -> 1
    7  First  counter.go:29:2  c.mu.Unlock
+          counter.mu: locked by First -> unlocked
+          First returns
    8  Second  counter.go:27:2  c.mu.Lock
+          counter.mu: unlocked -> locked by Second
    9  Second  counter.go:29:2  c.mu.Unlock
-```
-
-Step 6 in full shows the write that the step holds:
-
-```text
-   6  First  counter.go:27:2  c.mu.Lock  [goHeap: ("counter@counter_test.go:11#1" :> [mu |-> "", n |-> 0]) -> ("counter@counter_test.go:11#1" :> [mu |-> "First", n |-> 1])]
+          counter.mu: locked by Second -> unlocked
+          Second returns
+final state:
+      counter {mu: unlocked, n: 1}
 ```
 
 A step is named by the synchronization point it starts at. Step 6 is the second `Lock` of `First` and the write after it. Step 8 writes 1 over 1, and an update is lost.
 
 Step 1 is where the callers start. Every caller runs its code up to its first synchronization point in that one step, one caller after another. No other caller can see that code run without a data race, so a state in which some callers have started and some have not would be one more state the checker stores that no caller could tell apart. A caller that can return before its first synchronization point is the exception: it starts in a step of its own, because `GoDone` shows when it returned, and it may return before another caller starts or after another has returned. A caller whose start stops the program in that step stops the callers after it from starting. When a caller stops the program in its start, the result names where, as [`TestAStopBeforeTheFirstLockSaysWhere`](../internal/scenarios/steps/starts_test.go) shows.
+
+#### What a step changed
+
+The indented lines under a step list what it changed, one line per change. Each entry in `Violation.Steps` is one string: the step line and the indented lines under it.
+
+| Line | Meaning |
+|---|---|
+| `account.balance: 100 -> 20` | A field of an object. An object takes its type name and keeps the same name in every step. When a run has several objects of one type, each gets a different name by adding a number (`candidate#a.1` for the first one caller `a` made at one place in the code) or the place that made it (`job@stepwords.go:62`). |
+| `ann's enough: false -> true` | A local variable of a caller. Where the caller's code has two variables of one name, the function follows, as in `a's next in candidate.campaign`. |
+| `new job {id: 7, next: nil}` | An object the step made. |
+| `desk.count["a"]: 1 -> 2`, `desk.byID[1] = job`, `desk.count["a"] deleted, was 2` | A map entry: changed, added, or deleted. |
+| `desk.ids[0]: 5 -> 9` | An element of a slice. |
+| `desk.ids: [5] -> [5, 6] ([]int#1 -> []int#A.1)` | A slice, with its old and new backing arrays. |
+| `desk.old: nil -> [6] of []int#A.1 from element 1` | A slice that names its backing array when the array existed before the step, another slice shares it, or the slice shows only part of it. A starting element past 0 follows. |
+| `desk.calls buffer: [] -> [3]` | A channel: its buffer, whether it is closed, and callers waiting to send or receive. |
+| `account.mu: unlocked -> locked by ann` | A mutex. A `sync.RWMutex` also shows the number of readers, as in `1 reading`. |
+| `a enters election.claim(e: election, read: 1, next: 1, id: "a")` | The caller entered this call. A parameter shows its value only when the check knows what the call passed. Otherwise its name stands alone, and a line below such as `A's n is 2` may give its value after the step. A variable that starts at zero appears only once it changes. |
+| `a returns` | The caller finished running. |
+| `a defers e.mu.Unlock() with e = election` | A `defer` statement ran, with the values the deferred call keeps. |
+| `A holds 2.result: 0 -> 1` | A value the model keeps for code that has not run yet, such as the result of a call inside an expression. |
+| `a woken with: <<>> -> <<1, 7, TRUE, FALSE>>` | A channel operation woke this caller. The four values are the `select` case, the value, whether the channel gave it, and whether the channel was closed. |
+
+When a value cannot be written in Go, or the model holds only part of it, the step shows it as the checker prints it. So a step never leaves out a change to an object or to a variable of a running call. Steps do not list variables of a call that has ended. A clock reading shows who took it and where, not whether it carries a monotonic reading.
+
+#### Synchronization points
 
 - `Lock` waits until the mutex is free. `Unlock` frees it, whoever holds it.
 - `TryLock` returns whether it took the mutex. It never takes one that is held. On a free mutex it has two results: it takes the mutex, or it returns false and leaves the mutex free. Go's memory model says `TryLock` "may be considered to be able to return false even when the mutex l is unlocked", so a rule that needs it to succeed fails, with the failed call as the last step of the counterexample. A check written with `Model` still takes a free mutex every time, which the [limits](#limits-of-the-tool) list.
@@ -1364,7 +1399,8 @@ func (l *limiter) allow() bool {
 The rule that one of two callers is admitted does not hold, because a minute may pass between them. The counterexample ends with the window `Second` started:
 
 ```text
-final state: goHeap=("limiter@limiter_test.go:12#1" :> [mu |-> "", started |-> <the clock reading of Second at limiter.go:19:9>, used |-> TRUE, first |-> TRUE, second |-> TRUE])
+final state:
+      limiter {mu: unlocked, started: <the clock reading of Second at limiter.go:18:9>, used: true, first: true, second: true}
 ```
 
 **A clock of your own.** To check what happens inside one minute, say what the clock reads. A stub for `time.Now` stands in for every reading, `time.Since` and `time.Until` included. With this one the rule holds:

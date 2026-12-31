@@ -206,10 +206,10 @@ Done when `ExpectViolation` passes with the real rule's name, and the trace has 
 ## 8. Run it
 
 ```sh
-go test -count=1 -v -run '^TestGo2tla' ./shop | sed -e 's/  \[go.*//' -e '/final state:/d'
+go test -count=1 -v -run '^TestGo2tla' ./shop
 ```
 
-`sed` cuts the memory dump that follows each step. If the check fails, skips or stops, use the go2tla-check-result skill.
+The indented lines under a step say what it changed. If the check fails, skips or stops, use the go2tla-check-result skill.
 
 Done when you have read the result of every test in its final form, the control included. A run that is still queued or in the background has no result, so wait for it before you report.
 

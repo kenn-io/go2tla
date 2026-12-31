@@ -14,6 +14,7 @@ import (
 
 	"go.kenn.io/go2tla/internal/extract"
 	"go.kenn.io/go2tla/internal/reach"
+	"go.kenn.io/go2tla/internal/steptext"
 	"go.kenn.io/go2tla/internal/tla"
 )
 
@@ -172,6 +173,11 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		// The caller whose step came last, or Setup for the initial state.
 		last := ""
 		var final map[string]string
+		states := make([]map[string]string, len(report.Trace))
+		for i, step := range report.Trace {
+			states[i] = step.State
+		}
+		steps := steptext.New(p, states, func(text string) string { return readableNumbers(readableTimes(p, text)) })
 		for _, step := range report.Trace {
 			label := cmp.Or(step.Action, "Initial state")
 			if actor, pc := p.Action(step.Action); actor != "" {
@@ -186,11 +192,10 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 			} else if step.Action == extract.StartStep {
 				last, label = started(p, step.State["goPC"])
 			}
+			v.Steps = append(v.Steps, steps.Step(label, final, step.State))
 			final = step.State
-			state := visible(p, final)
-			v.Steps = append(v.Steps, label+changes(v.State, state))
-			v.State = state
 		}
+		v.State, v.Final = visible(p, final), steps.Final(final)
 		// A step that could not go on stopped part way, so the state it left
 		// is not one the program reaches, whatever rule it happens to break.
 		if reason := unquoted(final["goStop"]); reason != "" {

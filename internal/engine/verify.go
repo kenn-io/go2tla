@@ -356,6 +356,7 @@ type Violation struct {
 	Status, Name string
 	Steps        []string
 	State        map[string]string
+	Final        []string
 	Waiting      []string
 	Broke        string
 }
@@ -380,6 +381,12 @@ func (v *Violation) Error() string {
 		fmt.Fprintf(&b, "\n      %s", waiting)
 	}
 	b.WriteString("\nfinal state:")
+	for _, object := range v.Final {
+		b.WriteString("\n      " + object)
+	}
+	if v.Final != nil {
+		return b.String()
+	}
 	for _, name := range slices.Sorted(maps.Keys(v.State)) {
 		if !bookkeeping(name) {
 			fmt.Fprintf(&b, " %s=%s", name, v.State[name])

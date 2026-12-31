@@ -480,7 +480,9 @@ func (l *lowerer) enter(name string, node ast.Node) *frame {
 
 // local makes a slot of the current frame that holds a value of type t.
 func (l *lowerer) local(name string, t types.Type) string {
-	return l.localWith(name, l.zero(t))
+	key := l.localWith(name, l.zero(t))
+	l.f.keys[len(l.f.keys)-1].typ = t
+	return key
 }
 
 // localWith makes a slot of the current frame with the zero value given.
