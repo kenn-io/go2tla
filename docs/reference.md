@@ -680,10 +680,10 @@ The indented lines under a step list what it changed, one line per change. Each 
 | `desk.count["a"]: 1 -> 2`, `desk.byID[1] = job`, `desk.count["a"] deleted, was 2` | A map entry: changed, added, or deleted. |
 | `desk.ids[0]: 5 -> 9` | An element of a slice. |
 | `desk.ids: [5] -> [5, 6] ([]int#1 -> []int#A.1)` | A slice, with its old and new backing arrays. |
-| `desk.old: nil -> [6] of []int#A.1 from element 1` | A slice into an existing backing array, with its starting element when past 0. |
+| `desk.old: nil -> [6] of []int#A.1 from element 1` | A slice that names its backing array when the array existed before the step, another slice shares it, or the slice shows only part of it. A starting element past 0 follows. |
 | `desk.calls buffer: [] -> [3]` | A channel: its buffer, whether it is closed, and callers waiting to send or receive. |
 | `account.mu: unlocked -> locked by ann` | A mutex. A `sync.RWMutex` also shows the number of readers, as in `1 reading`. |
-| `a enters election.claim(e: election, read: 1, next: 1, id: "a")` | The caller entered this call, with these arguments. A variable that starts at zero appears only once it changes. |
+| `a enters election.claim(e: election, read: 1, next: 1, id: "a")` | The caller entered this call with these arguments. `now` marks a parameter the function may have changed, showing its value after the step, as in `n: now 2`. A variable that starts at zero appears only once it changes. |
 | `a returns` | The caller finished running. |
 | `a defers e.mu.Unlock() with e = election` | A `defer` statement ran, with the values the deferred call keeps. |
 | `A holds 2.result: 0 -> 1` | A value the model keeps for code that has not run yet, such as the result of a call inside an expression. |
