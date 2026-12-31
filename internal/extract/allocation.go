@@ -108,7 +108,9 @@ type sitePool struct {
 	r *routine
 	// holds labels the Go type of what the objects hold, or is "" where the
 	// site's type says what that is.
-	holds    string
+	holds string
+	// of is the Go type holds labels, or nil.
+	of       types.Type
 	capacity *int
 	ids      []string
 }
@@ -127,7 +129,7 @@ type objectPool struct {
 
 func (l *lowerer) pool(pos token.Pos, kind string, holds types.Type) objectPool {
 	s := l.site(pos, kind)
-	made := &sitePool{site: s, r: l.r, capacity: new(int)}
+	made := &sitePool{site: s, r: l.r, of: holds, capacity: new(int)}
 	if holds != nil {
 		made.holds = l.typeLabel(holds)
 	}

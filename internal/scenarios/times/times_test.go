@@ -1837,7 +1837,7 @@ func TestACounterexampleShowsTimes(t *testing.T) {
 	}
 	failure := scenariotest.One(fresh, late, "Early", observed).ExpectViolation(t, "Early")
 	before, after := failure.Steps[len(failure.Steps)-1], failure.State["goHeap"]
-	if want := "at |-> 2001-09-09T01:46:40.000000005Z"; !strings.Contains(before, want) {
+	if want := "box.at: 2001-09-09T01:46:40.000000005Z -> "; !strings.Contains(before, want) {
 		t.Errorf("the last step does not show %q: %s", want, before)
 	}
 	if want := "<the clock reading of a at times_test.go:"; !strings.Contains(after, want) || !strings.Contains(after, " -1m30s>") {

@@ -18,27 +18,70 @@ Each rule has a control, a broken variant of `campaign` that must fail on that r
 go test -count=1 -v ./examples/leaderelection
 ```
 
-The control without the re-check fails like this. The test logs each step without the variables it changed:
+The control without the re-check fails like this:
 
 ```text
 === RUN   TestSplitBrainWithoutRecheck
-    election_test.go:96: invariant NoSplitBrain violated after 10 steps
+    election_test.go:94: go2tla: invariant NoSplitBrain violated after 9 steps
            0  Initial state
-           1  a  election_test.go:90:9  starts
+           1  a  election_test.go:88:9  starts; b  election_test.go:89:9  starts; c  election_test.go:90:9  starts
+                  new candidate#a.1 {id: "a", election: election, leading: false, term: 0}
+                  new candidate#b.1 {id: "b", election: election, leading: false, term: 0}
+                  new candidate#c.1 {id: "c", election: election, leading: false, term: 0}
+                  a enters function literal(e: election)
+                  a enters candidate.campaignWithoutRecheck(c: candidate#a.1)
+                  a's e in candidate.campaignWithoutRecheck: nil -> election
+                  a enters election.read(e: election)
+                  b enters function literal(e: election)
+                  b enters candidate.campaignWithoutRecheck(c: candidate#b.1)
+                  b's e in candidate.campaignWithoutRecheck: nil -> election
+                  b enters election.read(e: election)
+                  c enters function literal(e: election)
+                  c enters candidate.campaignWithoutRecheck(c: candidate#c.1)
+                  c's e in candidate.campaignWithoutRecheck: nil -> election
+                  c enters election.read(e: election)
            2  a  election.go:31:2  e.mu.Lock
+                  election.mu: unlocked -> locked by a
+                  a defers e.mu.Unlock() with e = election
            3  a  election.go:32:8  e.mu.Unlock
-           4  b  election_test.go:91:9  starts
-           5  b  election.go:31:2  e.mu.Lock
-           6  b  election.go:32:8  e.mu.Unlock
-           7  a  election_test.go:64:2  e.mu.Lock
-           8  a  election_test.go:65:8  e.mu.Unlock
-           9  b  election_test.go:64:2  e.mu.Lock
-          10  b  election_test.go:65:8  e.mu.Unlock
-        final goHeap: ("candidate@election.go:26#a.1" :> [election |-> "election@election_test.go:11#1", leading |-> TRUE, term |-> 1, id |-> "a"] @@ "candidate@election.go:26#b.1" :> [election |-> "election@election_test.go:11#1", leading |-> TRUE, term |-> 1, id |-> "b"] @@ "election@election_test.go:11#1" :> [term |-> 1, mu |-> "", leader |-> "b"])
---- PASS: TestSplitBrainWithoutRecheck (0.10s)
+                  election.mu: locked by a -> unlocked
+                  a's next in candidate.campaignWithoutRecheck: 0 -> 1
+                  a enters election.claimAnyway(e: election, next: 1, id: "a")
+           4  b  election.go:31:2  e.mu.Lock
+                  election.mu: unlocked -> locked by b
+                  b defers e.mu.Unlock() with e = election
+           5  b  election.go:32:8  e.mu.Unlock
+                  election.mu: locked by b -> unlocked
+                  b's next in candidate.campaignWithoutRecheck: 0 -> 1
+                  b enters election.claimAnyway(e: election, next: 1, id: "b")
+           6  a  election_test.go:62:2  e.mu.Lock
+                  election.mu: unlocked -> locked by a
+                  election.term: 0 -> 1
+                  election.leader: "" -> "a"
+                  a defers e.mu.Unlock() with e = election
+           7  a  election_test.go:63:8  e.mu.Unlock
+                  candidate#a.1.leading: false -> true
+                  candidate#a.1.term: 0 -> 1
+                  election.mu: locked by a -> unlocked
+                  a returns
+           8  b  election_test.go:62:2  e.mu.Lock
+                  election.mu: unlocked -> locked by b
+                  election.leader: "a" -> "b"
+                  b defers e.mu.Unlock() with e = election
+           9  b  election_test.go:63:8  e.mu.Unlock
+                  candidate#b.1.leading: false -> true
+                  candidate#b.1.term: 0 -> 1
+                  election.mu: locked by b -> unlocked
+                  b returns
+        final state:
+              candidate#a.1 {id: "a", election: election, leading: true, term: 1}
+              candidate#b.1 {id: "b", election: election, leading: true, term: 1}
+              candidate#c.1 {id: "c", election: election, leading: false, term: 0}
+              election {mu: unlocked, term: 1, leader: "b"}
+--- PASS: TestSplitBrainWithoutRecheck (0.01s)
 ```
 
-A deferred unlock is shown at its `defer` statement. `a` and `b` both read term 0 with no leader (steps 2 to 6). `a` claims term 1 (step 7), and `b` claims term 1 over it (step 9). Both end believing they lead term 1. With the re-check in `campaign`, `b` sees that the term moved to 1 and gives up.
+A deferred unlock is shown at its `defer` statement. `a` and `b` both read term 0 with no leader (steps 2 to 5). `a` claims term 1 (step 6), and `b` claims term 1 over it (step 8). Both end believing they lead term 1. With the re-check in `campaign`, `b` sees that the term moved to 1 and gives up.
 
 ## What it does not cover
 

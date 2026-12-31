@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 	"runtime"
+	"strings"
 
 	"go.kenn.io/go2tla/internal/process"
 )
@@ -193,6 +194,8 @@ func (l *lowerer) heap(pos token.Pos, key string, t types.Type, again bool) {
 		return
 	}
 	l.ownObject(pos, key, value, t)
+	_, name, _ := strings.Cut(key, ".")
+	l.site(pos, varSite).variable, _, _ = strings.Cut(name, "#")
 }
 
 // ownObject makes an object of its own that starts as value, and puts it in

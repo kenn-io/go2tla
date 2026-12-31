@@ -1,0 +1,150 @@
+package steptext
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+
+	"go.kenn.io/go2tla/internal/extract"
+	"go.kenn.io/go2tla/internal/tla"
+)
+
+// A map, a channel and the array of a slice have no name in Go. The text names
+// one by the field or the variable that holds it, as in c.items["a"].
+
+// reference is a place that holds a map, a channel or a slice. from and size
+// are the slice's part of the array.
+type reference struct {
+	path       string
+	from, size int
+	// local is set for a variable, which a field is named before.
+	local bool
+}
+
+// references lists the places in a state that hold an object, each with its path.
+func (r *Reader) references(in state) map[string][]reference {
+	found := map[string][]reference{}
+	var walk func(path string, local bool, n *node)
+	walk = func(path string, local bool, n *node) {
+		if f, ok := n.fields("a", "o", "n"); ok {
+			from, err1 := strconv.Atoi(f[1].text)
+			size, err2 := strconv.Atoi(f[2].text)
+			if id, ok := tla.Unquote(f[0].text); ok && err1 == nil && err2 == nil && r.names[id] != "" {
+				found[id] = append(found[id], reference{path, from, size, local})
+			}
+			return
+		}
+		if id, ok := tla.Unquote(n.text); ok {
+			if _, ok := r.names[id]; ok {
+				found[id] = append(found[id], reference{path: path, local: local})
+			}
+			return
+		}
+		for i, item := range n.items {
+			switch {
+			case n.kind == tuple:
+				walk(fmt.Sprintf("%s[%d]", path, i), local, item)
+			default:
+				if field, ok := tla.Unquote(n.keys[i]); ok {
+					walk(path+"."+field, local, item)
+				} else {
+					walk(path+"["+n.keys[i]+"]", local, item)
+				}
+			}
+		}
+	}
+	for i, key := range in.heap.keys {
+		id, ok := tla.Unquote(key)
+		if !ok || id == clock {
+			continue
+		}
+		n := in.heap.items[i]
+		switch r.object(id).Kind {
+		case extract.StructObject:
+			walk(r.names[id], false, n)
+		case extract.CellObject:
+			if v := cell(n); v != nil {
+				walk(r.names[id], false, v)
+			}
+		default:
+			// A path through a map or an array would need a name for it
+			// first. What it holds counts as held in a place of no name.
+			walk("", false, n)
+		}
+	}
+	for _, key := range in.pcs.keys {
+		actor, _ := tla.Unquote(key)
+		locals, ok := in.locals.at(actor)
+		if !ok {
+			continue
+		}
+		for _, slot := range r.calls(actor, in.pc(actor)) {
+			if v, ok := find(locals, slot); ok && slot.Var != "" && !slot.Shared {
+				walk(actor+"'s "+slot.Var, true, v)
+			}
+		}
+	}
+	return found
+}
+
+func (s *step) places(in state) map[string][]reference {
+	key := in.heap.text + in.locals.text
+	if found, ok := s.seen[key]; ok {
+		return found
+	}
+	if s.seen == nil {
+		s.seen = map[string]map[string][]reference{}
+	}
+	s.seen[key] = s.references(in)
+	return s.seen[key]
+}
+
+// choose picks the place an object is named by: one that has a path, a field
+// before a variable, and the first by name, so the choice does not change.
+func choose(places []reference) (reference, bool) {
+	places = slices.DeleteFunc(slices.Clone(places), func(p reference) bool { return p.path == "" || p.path[0] == '.' || p.path[0] == '[' })
+	if len(places) == 0 {
+		return reference{}, false
+	}
+	return slices.MinFunc(places, func(a, b reference) int {
+		if a.local != b.local {
+			if a.local {
+				return 1
+			}
+			return -1
+		}
+		if a.path < b.path {
+			return -1
+		}
+		return 1
+	}), true
+}
+
+// held names a map or a channel by the place that held it before the step and
+// holds it after. Where others hold it too, its own name stands beside.
+func (s *step) held(id string) string {
+	was, is := s.places(s.was)[id], s.places(s.is)[id]
+	both := slices.DeleteFunc(slices.Clone(is), func(p reference) bool { return !slices.Contains(was, p) })
+	p, ok := choose(both)
+	if !ok {
+		return s.names[id]
+	}
+	if len(is) > 1 {
+		return p.path + " (" + s.names[id] + ")"
+	}
+	return p.path
+}
+
+// holder names an element of an array by a slice that has it in a state.
+func (s *step) holder(array string, index int, in state) (string, bool) {
+	all := s.places(in)[array]
+	p, ok := choose(slices.DeleteFunc(slices.Clone(all), func(p reference) bool { return index < p.from || index >= p.from+p.size }))
+	if !ok {
+		return "", slices.ContainsFunc(all, func(p reference) bool { return index >= p.from && index < p.from+p.size })
+	}
+	path := fmt.Sprintf("%s[%d]", p.path, index-p.from)
+	if len(all) > 1 {
+		path += " (" + s.names[array] + ")"
+	}
+	return path, true
+}

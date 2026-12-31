@@ -1,0 +1,164 @@
+// Package stepwords holds a struct with a field of each kind, whose changes a
+// counterexample's steps have to say in Go's words.
+package stepwords
+
+import (
+	"errors"
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+var errClosed = errors.New("closed")
+
+type job struct {
+	id   int
+	next *job
+}
+
+type inner struct {
+	pair [2]int
+	name string
+}
+
+type desk struct {
+	mu    sync.Mutex
+	rw    sync.RWMutex
+	hits  atomic.Int64
+	open  atomic.Bool
+	ids   []int
+	old   []int
+	count map[string]int
+	byID  map[int]*job
+	calls chan int
+	first *job
+	in    inner
+	any   any
+	err   error
+	run   func()
+	at    time.Time
+	wait  time.Duration
+	big   int64
+	done  bool
+}
+
+func (d *desk) appends() {
+	d.mu.Lock()
+	d.ids = append(d.ids, 6)
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.old = d.ids[1:]
+	d.mu.Unlock()
+}
+
+func (d *desk) sets() {
+	d.mu.Lock()
+	d.ids[0] = 9
+	d.mu.Unlock()
+}
+
+func (d *desk) link() {
+	a := &job{id: 1}
+	b := &job{id: 2, next: a}
+	d.mu.Lock()
+	d.first = b
+	d.mu.Unlock()
+	d.mu.Lock()
+	a.next = b
+	d.first = nil
+	d.mu.Unlock()
+}
+
+func (d *desk) tally() {
+	d.mu.Lock()
+	d.count["a"]++
+	d.byID[1] = &job{id: 7}
+	d.mu.Unlock()
+	d.mu.Lock()
+	delete(d.count, "a")
+	d.mu.Unlock()
+}
+
+func (d *desk) send() {
+	d.calls <- 3
+	close(d.calls)
+}
+
+func (d *desk) receive() {
+	n, ok := <-d.calls
+	d.mu.Lock()
+	d.in.pair[0], d.done = n, ok
+	d.mu.Unlock()
+}
+
+func (d *desk) values() {
+	d.mu.Lock()
+	d.in.pair[1] = 4
+	d.any = d.in
+	d.err = errClosed
+	d.at = time.Unix(1000, 0)
+	d.wait = 90 * time.Second
+	d.big = 5_000_000_000
+	d.run = func() { d.done = true }
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.any = 3
+	d.err = fmt.Errorf("desk: %w", errClosed)
+	d.wait -= time.Minute
+	d.big++
+	d.mu.Unlock()
+}
+
+func (d *desk) atomics() {
+	d.hits.Add(2)
+	d.open.Store(true)
+}
+
+func (d *desk) reads() {
+	d.rw.RLock()
+	defer d.rw.RUnlock()
+	d.done = d.open.Load()
+}
+
+func (d *desk) writes() {
+	d.rw.Lock()
+	d.rw.Unlock()
+}
+
+func (d *desk) capture() {
+	n := 1
+	add := func() { n++ }
+	d.mu.Lock()
+	add()
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.done = n == 2
+	d.mu.Unlock()
+}
+
+// split reads the count, lets go of the lock inside the statement, and writes
+// back what it read.
+func (d *desk) split() {
+	d.in.pair[0] = d.in.pair[0] + d.locked()
+	d.mu.Lock()
+	d.done = true
+	d.mu.Unlock()
+}
+
+func (d *desk) locked() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return 1
+}
+
+const long = "a text that goes on for much longer than anyone would want to read in one line of a counterexample, and then ends with the part that matters: "
+
+func (d *desk) rename() {
+	d.mu.Lock()
+	d.in.name = long + "one"
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.in.name = long + "two"
+	d.mu.Unlock()
+}
