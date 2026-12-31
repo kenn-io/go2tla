@@ -302,7 +302,9 @@ func layouts() map[string]layout {
 		"an interface": {
 			mixedProgram("field", intAndText, mixedNames, false),
 			func(t *testing.T, data, flow string) (string, string) {
-				data = broken(t, data, "GoTypeOf(x) == x[1]\nGoValueOf(x) == x[2]\n", "GoValueOf(x) == x.v\nGoTypeOf(x) == x.t\n")
+				data = broken(t, data, "GoValueOf(x) == x[2]\n", "GoValueOf(x) == x.v\n")
+				data = strings.ReplaceAll(data, "x[1]", "x.t")
+				flow = broken(t, flow, "GoTag(x) == x[1]\n", "GoTag(x) == x.t\n")
 				for _, box := range [][2]string{{`""`, `""`}, {`"int"`, "7"}, {`"string"`, `"a"`}} {
 					flow = broken(t, flow, "<<"+box[0]+", "+box[1]+">>", "[t |-> "+box[0]+", v |-> "+box[1]+"]")
 				}

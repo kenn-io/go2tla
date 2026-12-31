@@ -19,8 +19,8 @@ import (
 // implementer is a type of the package that implements an interface.
 type implementer struct {
 	// name is the type as the model names what an interface holds.
-	name string
-	typ  types.Type
+	typeTag
+	typ types.Type
 	// pointer is set where the interface holds a pointer to the type.
 	pointer bool
 	method  *types.Func
@@ -32,7 +32,7 @@ type implementer struct {
 // A nil tag records a receiver considered before the scenario boxed it.
 // Keep the actual Go type across retries because distinct types can print alike.
 type receiverSet struct {
-	tags    map[string]types.Type
+	tags    map[typeTag]types.Type
 	methods map[interfaceMethod][]implementer
 	// makers names the calls whose results the outside call policy made up,
 	// where a number can come from one, and asked is set once the lowering
@@ -58,10 +58,10 @@ type receiverSet struct {
 	// entries hold a time or a duration, and missed those a lookup may miss in
 	// (see knownEntry).
 	madeMaps, missed []*types.Map
-	// timeBoxes holds, by name, the types in an interface that have a method
+	// timeBoxes holds, in the order of their tags, the types in an interface that have a method
 	// of a time or a duration, and guessing is set once a call of an
 	// interface may run a library's method.
-	timeBoxes map[string]types.Type
+	timeBoxes []timeBox
 	guessing  bool
 }
 
@@ -93,12 +93,12 @@ func (l *lowerer) implementers(iface *types.Interface, name string) []implemente
 			if !ok {
 				continue
 			}
-			spelling, ok := spelled(t)
+			of, ok := l.tagType(t)
 			if !ok {
 				continue
 			}
 			_, pointer := t.(*types.Pointer)
-			found = append(found, implementer{name: spelling, typ: t, pointer: pointer, method: method, decl: l.pkg.decls[method.Origin()], promoted: len(index) > 1})
+			found = append(found, implementer{typeTag: of, typ: t, pointer: pointer, method: method, decl: l.pkg.decls[method.Origin()], promoted: len(index) > 1})
 		}
 	}
 	if l.receivers.methods == nil {
@@ -113,12 +113,26 @@ func (l *lowerer) implementers(iface *types.Interface, name string) []implemente
 // so keep every branch there. For stored values, boxName records each
 // type the scenario puts in an interface, including in a later actor.
 func (l *lowerer) includeReceiver(receiver ast.Expr, im implementer) bool {
-	if boxed := l.receivers.tags[im.name]; boxed != nil {
+	if boxed := l.receivers.tags[im.typeTag]; boxed != nil {
 		return types.Identical(boxed, im.typ)
 	}
-	l.receivers.tags[im.name] = nil
+	l.receivers.tags[im.typeTag] = nil
 	_, returned := ast.Unparen(receiver).(*ast.CallExpr)
 	return returned
+}
+
+// alike gives the other types in an interface that print as one does. The
+// policy for calls outside the package would guess what their methods give, and
+// a reader of the code would take them for the package's.
+func (r *receiverSet) alike(of typeTag) []typeTag {
+	var others []typeTag
+	for other, t := range r.tags {
+		if t != nil && other != of && other.printed == of.printed {
+			others = append(others, other)
+		}
+	}
+	slices.SortFunc(others, func(a, b typeTag) int { return strings.Compare(a.tag, b.tag) })
+	return others
 }
 
 // dispatch lowers a method called on an interface.
@@ -178,24 +192,24 @@ func (l *lowerer) dispatch(call *ast.CallExpr, fn *types.Func, receiver ast.Expr
 		l.libraryErrorMethod(call, fn, iface, box, outs, end)
 	}
 	for _, t := range impls {
+		for _, alike := range l.receivers.alike(t.typeTag) {
+			l.halts(call.Pos(), boxedType(box)+" = "+quote(alike.tag), "the interface holds a different Go type also named "+t.printed+", whose "+fn.Name()+" method the check does not select,")
+		}
 		if !l.includeReceiver(receiver, t) {
-			if l.receivers.tags[t.name] != nil {
-				l.halts(call.Pos(), boxedType(box)+" = "+quote(t.name), "the interface holds a different Go type also named "+t.name+", so the check cannot select its "+fn.Name()+" method,")
-			}
 			continue
 		}
-		next := l.when(call.Pos(), boxedType(box)+" = "+quote(t.name))
+		next := l.when(call.Pos(), boxedType(box)+" = "+quote(t.tag))
 		why := ""
 		switch {
 		case t.decl == nil || t.decl.Body == nil:
-			why = "the interface holds a " + t.name + ", whose " + fn.Name() + " is outside the package the check reads,"
+			why = "the interface holds a " + t.printed + ", whose " + fn.Name() + " is outside the package the check reads,"
 		case t.promoted:
-			why = "the interface holds a " + t.name + ", whose " + fn.Name() + " comes from an embedded field, which a check does not follow through an interface yet,"
+			why = "the interface holds a " + t.printed + ", whose " + fn.Name() + " comes from an embedded field, which a check does not follow through an interface yet,"
 		case slices.Contains(l.active, t.method.Origin()):
 			// A method that forwards to an interface of its own type, as a
 			// wrapper does, reaches itself only where the interface holds
 			// that type again. That path ends the check; the others run.
-			why = "the interface holds a " + t.name + ", whose " + fn.Name() + " is already running, and a check does not read a method that reaches itself,"
+			why = "the interface holds a " + t.printed + ", whose " + fn.Name() + " is already running, and a check does not read a method that reaches itself,"
 		}
 		if why != "" {
 			l.halts(call.Pos(), "TRUE", why)
@@ -220,7 +234,7 @@ func (l *lowerer) dispatch(call *ast.CallExpr, fn *types.Func, receiver ast.Expr
 		l.saveTemp(fun, key)
 		delete(l.results, call)
 		if why := l.tryCall(call, func() { l.walk(call, t.method, t.decl, nil, nil) }); why != "" {
-			l.emit(call.Pos(), "GoHalt(s, "+quote("the interface holds a "+t.name+", whose "+fn.Name()+" the check cannot read ("+why+"), at "+l.position(call.Pos()).String())+")")
+			l.emit(call.Pos(), "GoHalt(s, "+quote("the interface holds a "+t.printed+", whose "+fn.Name()+" the check cannot read ("+why+"), at "+l.position(call.Pos()).String())+")")
 			l.mark(next)
 			continue
 		}

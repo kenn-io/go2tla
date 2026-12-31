@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -73,6 +74,13 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		}
 		if err := contractName(contractModule); err != nil {
 			return err
+		}
+		text, err := os.ReadFile(contract)
+		if err != nil {
+			return err
+		}
+		if of := p.WrittenPair(string(text)); of != "" {
+			return fmt.Errorf("%s writes an interface value as <<%q, ...>>, which no value equals: two types can print alike, so the state holds a tag of its own for each. Compare GoTypeOf(x) with %[2]q, and GoValueOf(x) with the value", contract, of)
 		}
 	}
 	defs, config, rules, err := scenarioRules(contract, goRules)

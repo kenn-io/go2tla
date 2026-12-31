@@ -6,7 +6,6 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -642,7 +641,7 @@ func (l *lowerer) parseDuration(call *ast.CallExpr, _ *types.Func, _ string) {
 		l.gap()
 		results := l.info.TypeOf(call).(*types.Tuple)
 		value, problem := l.local("result", results.At(0).Type()), l.local("result", results.At(1).Type())
-		l.emit(call.Pos(), tla.Choices(l.next(), "o", "{<<"+l.ownLengths("GoGapAny")+", "+nilBox+">>, <<"+spanZero+", "+l.madeUpBox(outsideError)+">>}",
+		l.emit(call.Pos(), tla.Choices(l.next(), "o", "{<<"+l.ownLengths("GoGapAny")+", "+nilBox+">>, <<"+spanZero+", "+l.madeUpBox(outsideErrorTag)+">>}",
 			append(l.settled(), write(value)+" = o[1]", write(problem)+" = o[2]")...))
 		l.setResults(call, value, problem)
 		return
@@ -650,7 +649,7 @@ func (l *lowerer) parseDuration(call *ast.CallExpr, _ *types.Func, _ string) {
 	failed := nilBox
 	if err != nil {
 		// Go gives zero and an error.
-		d, failed = spanZero, l.madeUpBox(outsideError)
+		d, failed = spanZero, l.madeUpBox(outsideErrorTag)
 	}
 	results := l.info.TypeOf(call).(*types.Tuple)
 	value, problem := l.local("result", results.At(0).Type()), l.local("result", results.At(1).Type())
@@ -676,8 +675,8 @@ func (l *lowerer) printedTime(arg ast.Expr, t types.Type) string {
 // slots outs, at end.
 func (l *lowerer) timeInInterface(call *ast.CallExpr, fn *types.Func, box string, outs []string, end int) {
 	l.receivers.guessing = true
-	for _, name := range slices.Sorted(maps.Keys(l.receivers.timeBoxes)) {
-		sel := methodSelection(l.receivers.timeBoxes[name], nil, fn.Name())
+	for _, of := range l.receivers.timeBoxes {
+		sel := methodSelection(of.typ, nil, fn.Name())
 		if sel == nil {
 			continue
 		}
@@ -686,7 +685,7 @@ func (l *lowerer) timeInInterface(call *ast.CallExpr, fn *types.Func, box string
 			continue
 		}
 		if !sel.Indirect() && !writesTime(method) && !strings.HasPrefix(method.Name(), "Append") && l.givesScalars(call, fn) {
-			next := l.when(call.Pos(), boxedType(box)+" = "+quote(name))
+			next := l.when(call.Pos(), boxedType(box)+" = "+quote(of.tag))
 			writes := make([]string, len(outs))
 			l.makeArgs(call, nil)
 			for i, key := range outs {
@@ -697,7 +696,7 @@ func (l *lowerer) timeInInterface(call *ast.CallExpr, fn *types.Func, box string
 			l.mark(next)
 			continue
 		}
-		l.halts(call.Pos(), boxedType(box)+" = "+quote(name), "the interface holds a "+name+", whose "+fn.Name()+" a check does not follow through an interface: call it on the value itself,")
+		l.halts(call.Pos(), boxedType(box)+" = "+quote(of.tag), "the interface holds a "+of.printed+", whose "+fn.Name()+" a check does not follow through an interface: call it on the value itself,")
 	}
 }
 
@@ -724,18 +723,22 @@ func (l *lowerer) dropsAll(call *ast.CallExpr, fn *types.Func) bool {
 // boxesTime records a type the scenario puts in an interface that has a
 // method whose result must not be sampled, and reads the scenario again where a call
 // of an interface may have run one.
-func (l *lowerer) boxesTime(name string, t types.Type) {
-	if l.receivers.timeBoxes[name] != nil {
+func (l *lowerer) boxesTime(of typeTag, t types.Type) {
+	if slices.ContainsFunc(l.receivers.timeBoxes, func(b timeBox) bool { return b.typeTag == of }) {
 		return
 	}
 	for sel := range types.NewMethodSet(t).Methods() {
 		if fn, ok := sel.Obj().(*types.Func); ok && answersTime(fn) {
-			if l.receivers.timeBoxes == nil {
-				l.receivers.timeBoxes = map[string]types.Type{}
-			}
-			l.receivers.timeBoxes[name] = t
+			l.receivers.timeBoxes = append(l.receivers.timeBoxes, timeBox{of, t})
+			slices.SortFunc(l.receivers.timeBoxes, func(a, b timeBox) int { return strings.Compare(a.tag, b.tag) })
 			l.retryDispatch = l.retryDispatch || l.receivers.guessing
 			return
 		}
 	}
+}
+
+// A timeBox is a type in an interface that has such a method.
+type timeBox struct {
+	typeTag
+	typ types.Type
 }

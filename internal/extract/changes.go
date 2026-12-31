@@ -152,7 +152,7 @@ func (l *lowerer) judgeChanges() {
 			sum, o := l.summaryOf(nil, fn, run.index)
 			name := run.name + "By" + strconv.Itoa(i+1)
 			ops = append(ops, l.changeOperator(name, run, sum, o))
-			cases.WriteString("IF r = " + quote(box.name) + " THEN " + name + "(h, x) ELSE ")
+			cases.WriteString("IF r = " + quote(box.tag) + " THEN " + name + "(h, x) ELSE ")
 		}
 		ops = append(ops, l.changeOperator(run.name+"Unknown", run, effects.Lost(run.method), run.operand))
 		l.p.runs = append(l.p.runs, append(ops, run.name+"(h, r, x) == "+cases.String()+run.name+"Unknown(h, x)")...)
@@ -181,7 +181,7 @@ func (l *lowerer) changeOperator(name string, run changeRun, s *effects.Summary,
 			continue
 		}
 		if why := l.boxChange(box, run, s, o); why != "" {
-			says = append(says, "GoTypeOf(x) = "+quote(box.name)+" -> "+quote("a value of type "+types.TypeString(box.typ, l.qualify)+", "+why+". "+run.remedy))
+			says = append(says, "GoTag(x) = "+quote(box.tag)+" -> "+quote("a value of type "+types.TypeString(box.typ, l.qualify)+", "+why+". "+run.remedy))
 		}
 	}
 	if !run.printed && (touchesHeld(s, o) || runsMethods(s, o)) {
@@ -195,13 +195,13 @@ func (l *lowerer) changeOperator(name string, run changeRun, s *effects.Summary,
 		return "LET bad == {i \\in DOMAIN " + seq + " : " + name + "(h, " + item + `) # ""} IN IF bad = {} THEN "" ELSE ` + quote(what) + " \\o " + name + "(h, " + strings.ReplaceAll(item, "[i]", "[CHOOSE i \\in bad : \\A j \\in bad : i <= j]") + ")"
 	}
 	for _, box := range l.p.boxes {
-		switch box.name {
-		case contextType:
-			says = append(says, "GoTypeOf(x) = "+quote(contextType)+" -> ("+inner("GoValueOf(x)", "GoValueOf(x)[i].value", "a context that carries ")+")")
-		case wrapSite:
-			says = append(says, "GoTypeOf(x) = "+quote(wrapSite)+" -> (LET w == "+name+`(h, h[GoValueOf(x)].w) IN IF w = "" THEN "" ELSE `+quote("an error that wraps ")+" \\o w)")
-		case joinSite:
-			says = append(says, "GoTypeOf(x) = "+quote(joinSite)+" -> ("+inner("h[GoValueOf(x)].es", "h[GoValueOf(x)].es[i]", "an error that wraps ")+")")
+		switch box.typeTag {
+		case contextTag:
+			says = append(says, "GoTag(x) = "+quote(contextTag.tag)+" -> ("+inner("GoValueOf(x)", "GoValueOf(x)[i].value", "a context that carries ")+")")
+		case wrapTag:
+			says = append(says, "GoTag(x) = "+quote(wrapTag.tag)+" -> (LET w == "+name+`(h, h[GoValueOf(x)].w) IN IF w = "" THEN "" ELSE `+quote("an error that wraps ")+" \\o w)")
+		case joinTag:
+			says = append(says, "GoTag(x) = "+quote(joinTag.tag)+" -> ("+inner("h[GoValueOf(x)].es", "h[GoValueOf(x)].es[i]", "an error that wraps ")+")")
 		}
 	}
 	return "RECURSIVE " + name + "(_, _)\n" + name + "(h, x) == CASE " + strings.Join(append(says, `OTHER -> ""`), " [] ")

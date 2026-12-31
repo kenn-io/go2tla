@@ -27,3 +27,16 @@ func TestATupleIsOneValueToTheReaders(t *testing.T) {
 		t.Errorf("the tuple closes at %d", got)
 	}
 }
+
+func TestReplaceLeavesStringsAlone(t *testing.T) {
+	const text = `A(s) \o "A(s) \" A(s)" \o A(s)`
+	if got, want := Replace(text, "A(s)", "B", -1), `B \o "A(s) \" A(s)" \o B`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if got, want := Replace(text, "A(s)", "B", 1), `B \o "A(s) \" A(s)" \o A(s)`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if got, want := WithoutStrings(text), `A(s) \o "" \o A(s)`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}

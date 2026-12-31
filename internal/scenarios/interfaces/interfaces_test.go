@@ -2,6 +2,7 @@ package interfaces
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"go.kenn.io/go2tla/internal/scenariotest"
@@ -39,13 +40,18 @@ func TestAContractReadsTheTypeAnInterfaceHolds(t *testing.T) {
 	}
 	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), rule(name)).Verify(t)
 	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), rule("*interfaces.other")).ExpectViolation(t, "Held")
-	// The whole value, as the reference writes it.
+	// The type and the value. A pair with the name Go prints would equal nothing,
+	// so the check refuses the contract.
 	whole := func(want string) string {
-		return scenariotest.Contract(t, "Whole", "EXTENDS GoData\nWhole == GoDone(\"A\") => goHeap[goRoot][\"err\"] = "+want+"\n", "INVARIANT Whole")
+		return scenariotest.Contract(t, "Whole", "EXTENDS GoData\nWhole == GoDone(\"A\") => LET e == goHeap[goRoot][\"err\"] IN "+want+"\n", "INVARIANT Whole")
 	}
-	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), whole(`<<"*interfaces.fault", "fault@interfaces.go:50#A.1">>`)).Verify(t)
-	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), whole(`<<"*interfaces.fault", "fault@interfaces.go:59#A.1">>`)).ExpectViolation(t, "Whole")
-	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).nilErrorControl), whole(`<<"", "">>`)).Verify(t)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), whole(`GoTypeOf(e) = "*interfaces.fault" /\ GoValueOf(e) = "fault@interfaces.go:50#A.1"`)).Verify(t)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), whole(`GoTypeOf(e) = "*interfaces.fault" /\ GoValueOf(e) = "fault@interfaces.go:59#A.1"`)).ExpectViolation(t, "Whole")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).nilErrorControl), whole(`e = <<"", "">>`)).Verify(t)
+	err := scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), whole(`e # <<"*interfaces.fault", "fault@interfaces.go:50#A.1">>`)).Check(t.Context())
+	if want := `Compare GoTypeOf(x) with "*interfaces.fault"`; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("want %q, got: %v", want, err)
+	}
 }
 
 // Comparing two interfaces that hold values Go cannot compare stops the

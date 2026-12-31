@@ -72,7 +72,7 @@ func (l *lowerer) implementer(pos token.Pos, box string, t types.Type, asks stri
 	// Unwrap gives back. Where the two answer differently, a nil there
 	// ends the check.
 	if errors := errorsImplementing(iface); errors.wrapped && !errors.plain {
-		l.halts(pos, boxedType(box)+" = "+quote(wrapSite)+" /\\ s.h["+boxedValue(box)+"].w = "+nilBox, asks+" whether an error fmt.Errorf made with no %w, or with a nil one, has the methods of "+name+", and the check does not tell the two apart,")
+		l.halts(pos, boxedType(box)+" = "+quote(wrapTag.tag)+" /\\ s.h["+boxedValue(box)+"].w = "+nilBox, asks+" whether an error fmt.Errorf made with no %w, or with a nil one, has the methods of "+name+", and the check does not tell the two apart,")
 	}
 	return "GoImpl" + n + "(" + boxedType(box) + ")"
 }
@@ -100,24 +100,24 @@ func (p *Program) implementations() string {
 			continue
 		}
 		known, yes := []string{quote("")}, []string{}
-		add := func(name string, implements bool) {
-			known = append(known, quote(name))
+		add := func(of typeTag, implements bool) {
+			known = append(known, quote(of.tag))
 			if implements {
-				yes = append(yes, quote(name))
+				yes = append(yes, quote(of.tag))
 			}
 		}
 		for _, box := range p.boxes {
 			if !box.library {
-				add(box.name, types.Implements(box.typ, iface))
+				add(box.typeTag, types.Implements(box.typ, iface))
 			}
 		}
 		errors := errorsImplementing(iface)
-		add(errorSite, errors.plain)
-		add(wrapSite, errors.wrapped)
-		add(joinSite, errors.joined)
+		add(errorTag, errors.plain)
+		add(wrapTag, errors.wrapped)
+		add(joinTag, errors.joined)
 		// Every error is an error.
 		if types.Implements(errorType, iface) {
-			add(outsideError, true)
+			add(outsideErrorTag, true)
 		}
 		b.WriteString("GoImpl" + n + "(t) == t \\in {" + strings.Join(yes, ", ") + "}\n")
 		b.WriteString("GoAsk" + n + "(t) == t \\notin {" + strings.Join(known, ", ") + "}\n")
@@ -134,14 +134,14 @@ func (l *lowerer) libraryErrorMethod(call *ast.CallExpr, fn *types.Func, iface *
 	}
 	pos := call.Pos()
 	l.approximate(call)
-	next := l.when(pos, boxedType(box)+" \\in {"+quote(errorSite)+", "+quote(wrapSite)+", "+quote(joinSite)+"}")
+	next := l.when(pos, boxedType(box)+" \\in {"+quote(errorTag.tag)+", "+quote(wrapTag.tag)+", "+quote(joinTag.tag)+"}")
 	switch {
 	case fn.Name() == "Error":
-		l.halts(pos, boxedType(box)+" # "+quote(errorSite)+" /\\ ~s.h["+boxedValue(box)+"].k", "the text of this error comes from an error whose Error the check does not run,")
+		l.halts(pos, boxedType(box)+" # "+quote(errorTag.tag)+" /\\ ~s.h["+boxedValue(box)+"].k", "the text of this error comes from an error whose Error the check does not run,")
 		l.update(pos, write(outs[0])+" = s.h["+boxedValue(box)+"][\"s\"]")
 		l.jump(pos, end)
 	case fn.Name() == "Unwrap" && errors.wrapped:
-		l.halts(pos, boxedType(box)+" # "+quote(wrapSite), "Unwrap is called on an error of the library that has none,")
+		l.halts(pos, boxedType(box)+" # "+quote(wrapTag.tag), "Unwrap is called on an error of the library that has none,")
 		l.update(pos, write(outs[0])+" = s.h["+boxedValue(box)+"].w")
 		l.jump(pos, end)
 	default:

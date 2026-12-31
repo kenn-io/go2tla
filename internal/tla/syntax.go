@@ -29,6 +29,48 @@ func Index(text, syntax string) int {
 	return -1
 }
 
+// Uses reports generated syntax anywhere outside the strings of text.
+func Uses(text, syntax string) bool { return Index(text, syntax) >= 0 }
+
+// Replace puts with in the place of generated syntax, the first n times or
+// everywhere where n is negative. A string keeps what it says: it may be a text
+// of the Go program that only looks like the syntax.
+func Replace(text, syntax, with string, n int) string {
+	var out strings.Builder
+	for ; n != 0; n-- {
+		at := Index(text, syntax)
+		if at < 0 {
+			break
+		}
+		out.WriteString(text[:at])
+		out.WriteString(with)
+		text = text[at+len(syntax):]
+	}
+	if out.Len() == 0 {
+		return text
+	}
+	return out.String() + text
+}
+
+// WithoutStrings empties each string of text, for a reader that only asks which
+// operators it uses.
+func WithoutStrings(text string) string {
+	var out strings.Builder
+	out.Grow(len(text))
+	for {
+		at := strings.IndexByte(text, '"')
+		if at < 0 {
+			return out.String() + text
+		}
+		out.WriteString(text[:at+1])
+		if at = SkipString(text, at); at >= len(text) {
+			return out.String()
+		}
+		text = text[at+1:]
+		out.WriteByte('"')
+	}
+}
+
 // TopLevel yields byte positions outside quoted strings and balanced
 // brackets, of which the << and >> of a tuple are a pair. An unmatched
 // closing bracket can end an EXCEPT clause.

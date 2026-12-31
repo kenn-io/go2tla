@@ -388,20 +388,15 @@ func Sentinel(id string) (string, bool) {
 	return name, ok && !strings.HasPrefix(name, "&")
 }
 
-// BoxedType gives the type an interface value names, or nil for a name that
-// two types share or that stands for no type of the code.
-func (p *Program) BoxedType(name string) types.Type {
-	var found types.Type
+// BoxedType gives the type a tag of an interface value stands for, or nil for
+// one that stands for no type of the code.
+func (p *Program) BoxedType(tag string) types.Type {
 	for _, b := range p.boxes {
-		if b.name != name || b.library {
-			continue
+		if b.tag == tag && !b.library {
+			return b.typ
 		}
-		if found != nil && !types.Identical(found, b.typ) {
-			return nil
-		}
-		found = b.typ
 	}
-	return found
+	return nil
 }
 
 // Caller reports a caller of the scenario, which a goroutine is not.

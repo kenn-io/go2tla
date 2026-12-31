@@ -246,7 +246,7 @@ func (l *lowerer) ownRows(pos token.Pos, held, text string, own []implementer) b
 	l.checkNil(pos, boxedType(read(held)))
 	names := []string{`""`}
 	for _, t := range own {
-		names = append(names, quote(t.name))
+		names = append(names, quote(t.tag))
 	}
 	l.halts(pos, boxedType(read(held))+" \\notin {"+strings.Join(names, ", ")+"}", text+outsideRows)
 	if len(own) == 0 {
@@ -377,7 +377,7 @@ func (l *lowerer) scanRow(call *ast.CallExpr, held, err string, methods *types.M
 			l.mark(skip)
 			return ""
 		}
-		l.boxKind(outsideError)
+		l.boxKind(outsideErrorTag)
 		l.madeError()
 		l.update(pos, write(err)+" = "+outsideErrorBox)
 		l.jump(pos, skip)
@@ -390,7 +390,7 @@ func (l *lowerer) scanRow(call *ast.CallExpr, held, err string, methods *types.M
 		if scan.byPos {
 			kind = columnSite + scan.fields[i]
 		}
-		name, ok := l.boxName(pos, pointer, "a pointer "+scan.name+" gives Scan")
+		of, ok := l.boxName(pos, pointer, "a pointer "+scan.name+" gives Scan")
 		if !ok {
 			l.mark(skip)
 			return ""
@@ -398,7 +398,7 @@ func (l *lowerer) scanRow(call *ast.CallExpr, held, err string, methods *types.M
 		cell := l.local("new", pointer)
 		l.objectAt(pos, cell, l.cellObject(column, l.zero(column)), kind, column)
 		cells = append(cells, l.cellPlace(read(cell), column).read())
-		boxes = append(boxes, boxValue(name, read(cell)))
+		boxes = append(boxes, boxValue(of, read(cell)))
 	}
 	n := strconv.Itoa(len(boxes))
 	dest := l.arrayKey(pos, types.NewSlice(types.Universe.Lookup("any").Type()), "<<"+strings.Join(boxes, ", ")+">>", n, n)

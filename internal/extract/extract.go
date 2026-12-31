@@ -333,7 +333,7 @@ func Compile(ctx context.Context, pkg Package, s Scenario) (*Program, error) {
 	// A later actor, loop iteration or stub may install a receiver for
 	// a call already lowered. Revisit a branch when we learn the Go
 	// type behind its tag. Each retry resolves at least one more tag.
-	receivers := &receiverSet{tags: make(map[string]types.Type), makers: make(map[string]bool), boxed: make(map[string]types.Type)}
+	receivers := &receiverSet{tags: make(map[typeTag]types.Type), makers: make(map[string]bool), boxed: make(map[string]types.Type)}
 	for _, rule := range s.Rules {
 		// A rule may compare any integer of the state with its constant.
 		receivers.wides = receivers.wides || namesLarge(pkg.Info, rule.Func)

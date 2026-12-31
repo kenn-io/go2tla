@@ -119,7 +119,7 @@ func (l *lowerer) callsOnce(call *ast.CallExpr, fn *types.Func) bool {
 	end := l.label()
 	if fails {
 		result = l.local("result", results.At(0).Type())
-		l.boxKind(outsideError)
+		l.boxKind(outsideErrorTag)
 		l.madeError()
 		settled := l.settled()
 		failed := "[s EXCEPT " + strings.Join(append(slices.Clone(settled), write(result)+" = "+outsideErrorBox, "!.pc = "+at(end)), ", ") + "]"

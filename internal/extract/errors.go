@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// The types of the errors the library makes, as an object's identity and
-// a value in an interface name them.
+// The types of the errors the library makes, as an object's identity names
+// them. A value in an interface has their tags (see ownnames.go).
 const (
 	errorSite = "*errors.errorString"
 	wrapSite  = "*fmt.wrapError"
@@ -18,19 +18,21 @@ const (
 // The interface tag and the heap record must agree whether an error
 // comes from a package variable or a call at run time.
 type errorObject struct {
-	kind, fields string
+	kind   string
+	tag    typeTag
+	fields string
 }
 
 func plainError(text string) errorObject {
-	return errorObject{errorSite, "[s |-> " + text + "]"}
+	return errorObject{errorSite, errorTag, "[s |-> " + text + "]"}
 }
 
 func wrappedError(text, inner, known string) errorObject {
-	return errorObject{wrapSite, "[s |-> " + text + ", w |-> " + inner + ", k |-> " + known + "]"}
+	return errorObject{wrapSite, wrapTag, "[s |-> " + text + ", w |-> " + inner + ", k |-> " + known + "]"}
 }
 
 func joinedError(text, errs, known string) errorObject {
-	return errorObject{joinSite, "[s |-> " + text + ", es |-> " + errs + ", k |-> " + known + "]"}
+	return errorObject{joinSite, joinTag, "[s |-> " + text + ", es |-> " + errs + ", k |-> " + known + "]"}
 }
 
 // makeError gives the call a fresh error. Where none holds, errors.Join
@@ -38,10 +40,10 @@ func joinedError(text, errs, known string) errorObject {
 func (l *lowerer) makeError(call *ast.CallExpr, e errorObject, none string) {
 	key := l.local("error", types.Universe.Lookup("error").Type())
 	l.makeObject(call.Pos(), key, allocation{
-		kind: e.kind, object: e.fields, result: boxValue(e.kind, "new"),
+		kind: e.kind, object: e.fields, result: boxValue(e.tag, "new"),
 		isNil: none, nilValue: nilBox,
 	})
-	l.boxKind(e.kind)
+	l.boxKind(e.tag)
 	l.setResults(call, key)
 }
 
@@ -69,8 +71,8 @@ func (l *lowerer) errorsFunction(call *ast.CallExpr, name string) bool {
 		}
 		e := l.value(call.Args[0], errType)
 		l.halts(call.Pos(), boxedType(e)+" \\in GoOwnUnwrap", "errors.Unwrap meets an error with an Unwrap method of its own, which the check does not run,")
-		l.boxKind(outsideError)
-		l.guessIf(call, errType, boxedType(e)+" = "+quote(outsideError), []string{nilBox, outsideErrorBox}, "(IF "+boxedType(e)+" = "+quote(wrapSite)+" THEN s.h["+boxedValue(e)+"].w ELSE "+nilBox+")")
+		l.boxKind(outsideErrorTag)
+		l.guessIf(call, errType, boxedType(e)+" = "+quote(outsideErrorTag.tag), []string{nilBox, outsideErrorBox}, "(IF "+boxedType(e)+" = "+quote(wrapTag.tag)+" THEN s.h["+boxedValue(e)+"].w ELSE "+nilBox+")")
 	case "As":
 		return l.errorsAs(call)
 	case "AsType":
@@ -116,7 +118,7 @@ func (l *lowerer) errorsAs(call *ast.CallExpr) bool {
 	if !ok {
 		return true
 	}
-	name, ok := spelled(target.typ)
+	of, ok := l.tagType(target.typ)
 	if !ok || types.IsInterface(target.typ) {
 		l.refuse(call.Pos(), "a scenario check reads errors.As into a variable of a named type, and this is a %s", types.TypeString(target.typ, l.qualify))
 		return true
@@ -124,7 +126,7 @@ func (l *lowerer) errorsAs(call *ast.CallExpr) bool {
 	e := l.value(call.Args[0], types.Universe.Lookup("error").Type())
 	found := l.local("found", types.Universe.Lookup("error").Type())
 	key := l.local("result", types.Typ[types.Bool])
-	if !l.findError(call, "errors.As", target.typ, name, e, found) {
+	if !l.findError(call, "errors.As", target.typ, of, e, found) {
 		return true
 	}
 	l.update(call.Pos(), append(target.storeIf(boxedType(read(found))+" # \"\"", boxedValue(read(found))), write(key)+" = ("+boxedType(read(found))+` # "")`, write(found)+" = "+nilBox)...)
@@ -142,7 +144,7 @@ func (l *lowerer) errorsAsType(call *ast.CallExpr) bool {
 		return false
 	}
 	t := l.resultType(call, 0)
-	name, ok := spelled(t)
+	of, ok := l.tagType(t)
 	if !ok || types.IsInterface(t) {
 		l.refuse(call.Pos(), "a scenario check reads errors.AsType of a named type that is not an interface, and this is a %s", types.TypeString(t, l.qualify))
 		return true
@@ -150,7 +152,7 @@ func (l *lowerer) errorsAsType(call *ast.CallExpr) bool {
 	errType := types.Universe.Lookup("error").Type()
 	e := l.value(call.Args[0], errType)
 	found := l.local("found", errType)
-	if !l.findError(call, "errors.AsType", t, name, e, found) {
+	if !l.findError(call, "errors.AsType", t, of, e, found) {
 		return true
 	}
 	value, has := l.local("result", t), l.local("result", types.Typ[types.Bool])
@@ -162,15 +164,15 @@ func (l *lowerer) errorsAsType(call *ast.CallExpr) bool {
 // findError puts the first match for errors.As or errors.AsType in found.
 // Both calls follow the same chain and use the same policy for an error
 // from another package.
-func (l *lowerer) findError(call *ast.CallExpr, op string, t types.Type, name, e, found string) bool {
-	walk := "GoAsWalk(s.h, " + e + ", " + quote(name) + ")"
+func (l *lowerer) findError(call *ast.CallExpr, op string, t types.Type, of typeTag, e, found string) bool {
+	walk := "GoAsWalk(s.h, " + e + ", " + quote(of.tag) + ")"
 	l.halts(call.Pos(), walk+`.r = "own"`, op+" meets an error with an As or Unwrap method of its own, which the check does not run,")
 	if l.ownType(t) {
 		l.halts(call.Pos(), walk+`.r = "outside"`, op+" meets an error a call outside the package returned, whose chain the check cannot follow,")
 		l.update(call.Pos(), write(found)+" = "+walk+".e")
 		return true
 	}
-	return l.outsideAs(call, t, name, walk, found)
+	return l.outsideAs(call, t, of, walk, found)
 }
 
 // ownType reports a type the package declares, or a pointer to one.
@@ -185,7 +187,7 @@ func (l *lowerer) ownType(t types.Type) bool {
 // outsideAs puts in found the error the walk finds, and where it meets an
 // error another package returned, nil or a made-up T. A T the policy
 // cannot make up is refused. It reports false where it refused.
-func (l *lowerer) outsideAs(call *ast.CallExpr, t types.Type, name, walk, found string) bool {
+func (l *lowerer) outsideAs(call *ast.CallExpr, t types.Type, of typeTag, walk, found string) bool {
 	clauses := l.settled()
 	next := l.next()
 	state := func(extra ...string) string {
@@ -198,12 +200,12 @@ func (l *lowerer) outsideAs(call *ast.CallExpr, t types.Type, name, walk, found 
 		full, _ := l.filled(named)
 		pool := l.pool(call.Pos(), l.objectName(named), named)
 		l.check(walk+`.r = "outside" /\ `+pool.full, pool.halt)
-		choices = append(choices, "(LET new == "+pool.next+" IN "+state(pool.put(full, "@"), write(found)+" = "+boxValue(name, "new"))+")")
+		choices = append(choices, "(LET new == "+pool.next+" IN "+state(pool.put(full, "@"), write(found)+" = "+boxValue(of, "new"))+")")
 	} else if values := l.anyValues(t); values != nil {
 		zero := l.zero(t)
 		for _, v := range values {
 			if v != zero {
-				choices = append(choices, state(write(found)+" = "+boxValue(name, v)))
+				choices = append(choices, state(write(found)+" = "+boxValue(of, v)))
 			}
 		}
 	} else {
@@ -230,13 +232,13 @@ func (l *lowerer) join(call *ast.CallExpr) bool {
 			return false
 		}
 		s := l.read(call.Args[0])
-		errs = "SelectSeq(" + elementsOf(s) + ", LAMBDA x : GoTypeOf(x) # \"\")"
+		errs = "SelectSeq(" + elementsOf(s) + ", LAMBDA x : GoTag(x) # \"\")"
 	} else {
 		var each []string
 		for _, arg := range call.Args {
 			each = append(each, l.value(arg, errType))
 		}
-		errs = "SelectSeq(<<" + strings.Join(each, ", ") + ">>, LAMBDA x : GoTypeOf(x) # \"\")"
+		errs = "SelectSeq(<<" + strings.Join(each, ", ") + ">>, LAMBDA x : GoTag(x) # \"\")"
 	}
 	kept := l.temporary("joined", "<<>>")
 	l.update(call.Pos(), write(kept)+" = "+errs)
@@ -272,7 +274,7 @@ func (l *lowerer) errorf(call *ast.CallExpr) bool {
 		// Several %w: Go's error wraps each one that is not nil, as a join
 		// does, and has the format's text. It is never nil.
 		kept := l.temporary("joined", "<<>>")
-		l.update(call.Pos(), write(kept)+" = SelectSeq(<<"+strings.Join(wrapped, ", ")+`>>, LAMBDA x : GoTypeOf(x) # "")`)
+		l.update(call.Pos(), write(kept)+" = SelectSeq(<<"+strings.Join(wrapped, ", ")+`>>, LAMBDA x : GoTag(x) # "")`)
 		l.makeError(call, joinedError(text, read(kept), knownText), "")
 		l.update(call.Pos(), write(kept)+" = <<>>")
 	}

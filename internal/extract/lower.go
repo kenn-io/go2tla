@@ -24,6 +24,8 @@ func newLowerer(pkg Package, p *Program) *lowerer {
 
 // lowerer turns the functions of a scenario into routines.
 type lowerer struct {
+	// typeTags holds the identity of the type each tag stands for.
+	typeTags map[string]string
 	// contract is set where the scenario has no rules in Go: a TLA+ contract
 	// reads the model.
 	contract bool
@@ -1061,7 +1063,7 @@ func (l *lowerer) asserted(x *ast.TypeAssertExpr, want []types.Type) ([]string, 
 	if types.IsInterface(t) {
 		return l.assertedInterface(x.Pos(), l.expr(x.X), t, want), true
 	}
-	name, ok := spelled(t)
+	of, ok := l.tagType(t)
 	if !ok || !l.held(x.Pos(), t, types.ExprString(x)) {
 		l.refuse(x.Pos(), "%s asserts a %s, which a scenario check does not read", types.ExprString(x), types.TypeString(t, l.qualify))
 		return nil, false
@@ -1069,10 +1071,10 @@ func (l *lowerer) asserted(x *ast.TypeAssertExpr, want []types.Type) ([]string, 
 	box := l.expr(x.X)
 	// What a call outside the package returned holds a type the check does
 	// not know: it may be the one asked for.
-	for _, made := range []string{outsideError, outsideValue} {
-		l.halts(x.Pos(), boxedType(box)+" = "+quote(made), "this type assertion asks what a call outside the package returned, whose type the check does not know: give the call a stub,")
+	for _, made := range []typeTag{outsideErrorTag, outsideValueTag} {
+		l.halts(x.Pos(), boxedType(box)+" = "+quote(made.tag), "this type assertion asks what a call outside the package returned, whose type the check does not know: give the call a stub,")
 	}
-	holds := "(" + boxedType(box) + " = " + quote(name) + ")"
+	holds := "(" + boxedType(box) + " = " + quote(of.tag) + ")"
 	value := "(IF " + holds + " THEN " + boxedValue(box) + " ELSE " + l.zero(t) + ")"
 	return []string{l.box(x.Pos(), value, t, want[0]), l.box(x.Pos(), holds, types.Typ[types.Bool], want[1])}, true
 }

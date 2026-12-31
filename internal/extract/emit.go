@@ -202,7 +202,7 @@ func (p *Program) Data() string {
 	fmt.Fprintf(&b, "VARIABLES %s\ngoData == <<%[1]s>>\n", strings.Join(variables[:], ", "))
 	b.WriteString("\\* True once the caller has returned.\nGoDone(actor) == goPC[actor] = 0\n")
 	b.WriteString("\\* False for a time.Duration that depends on how much time passed between two\n\\* readings of the machine's clock. Its first three numbers are not its length.\nGoDurationKnown(d) == 4 \\notin DOMAIN d\n")
-	b.WriteString(boxParts)
+	b.WriteString(p.typeOf())
 	if len(p.fieldCells) > 0 {
 		b.WriteString(fieldCellOperators)
 	}
@@ -281,6 +281,7 @@ func (p *Program) Flow(contract, rules string) string {
 		allDone[i] = "goPC[" + actors[i] + "] = 0"
 	}
 	fmt.Fprintf(&b, "GoActors == {%s}\n", strings.Join(actors, ", "))
+	b.WriteString(boxTag)
 
 	// Build pools, routines, and actions into bodyBuf so we can omit any
 	// top-level runtime helper definitions that the model never references.
@@ -358,7 +359,7 @@ func (p *Program) Flow(contract, rules string) string {
 		}
 		// A timer's Reset starts goroutines through GoTimerRestart.
 		spawns := slices.ContainsFunc(r.instrs, func(in *instr) bool {
-			return strings.Contains(in.body, "!.n") || strings.Contains(in.body, "GoTimerRestart(")
+			return tla.Uses(in.body, "!.n") || tla.Uses(in.body, "GoTimerRestart(")
 		})
 		stateOp, commitOp := stepOperatorNames(spawns)
 		runners := r.runners()
@@ -450,7 +451,7 @@ func (p *Program) Flow(contract, rules string) string {
 	}
 	bodyBuf.WriteString(startsBuf.String())
 	// Reset on a timer AfterFunc made starts the routine again.
-	if strings.Contains(bodyBuf.String(), "GoTimerRestart(") || strings.Contains(actionsBuf.String(), "GoTimerRestart(") {
+	if tla.Uses(bodyBuf.String(), "GoTimerRestart(") || tla.Uses(actionsBuf.String(), "GoTimerRestart(") {
 		bodyBuf.WriteString(p.timerRestart())
 	}
 	bodyBuf.WriteString(actionsBuf.String())
@@ -471,24 +472,26 @@ func (p *Program) Flow(contract, rules string) string {
 
 	// Prepend only the runtime helpers referenced by bodyBuf.
 	body := bodyBuf.String()
-	if strings.Contains(body, "GoDepth") || strings.Contains(body, "GoWidth") {
+	// A text of the program may look like any of them.
+	code, ruleCode := tla.WithoutStrings(body), tla.WithoutStrings(rules)
+	if strings.Contains(code, "GoDepth") || strings.Contains(code, "GoWidth") {
 		fmt.Fprintf(&b, "\\* A step runs at most GoDepth instructions on one path, and is in at most\n\\* GoWidth different states at once, counting the states it has ended in.\nGoDepth == %d\nGoWidth == %d\n", maxDepth, maxWidth)
 	}
-	if strings.Contains(body, "GoRanges") {
+	if strings.Contains(code, "GoRanges") {
 		var marks []string
 		for i := range p.ranges {
 			marks = append(marks, fmt.Sprint(i+1))
 		}
 		fmt.Fprintf(&b, "\\* The marks of the loops that range over a map.\nGoRanges == {%s}\n", strings.Join(marks, ", "))
 	}
-	needIs := strings.Contains(body, "GoIs(")
-	needValue := strings.Contains(body, "GoContextValue(")
-	needComparison := needIs || needValue || strings.Contains(body, "GoBoxCompare(")
-	if needComparison || strings.Contains(body, "GoUncomparable") {
+	needIs := strings.Contains(code, "GoIs(")
+	needValue := strings.Contains(code, "GoContextValue(")
+	needComparison := needIs || needValue || strings.Contains(code, "GoBoxCompare(")
+	if needComparison || strings.Contains(code, "GoUncomparable") {
 		var names []string
 		for _, box := range p.boxes {
 			if !types.Comparable(box.typ) {
-				names = append(names, quote(box.name))
+				names = append(names, quote(box.tag))
 			}
 		}
 		fmt.Fprintf(&b, "\\* The types in an interface Go cannot compare.\nGoUncomparable == {%s}\n", strings.Join(names, ", "))
@@ -504,47 +507,47 @@ func (p *Program) Flow(contract, rules string) string {
 	if len(p.asserted) > 0 {
 		b.WriteString(p.implementations())
 	}
-	if usesText(body) || usesText(rules) {
+	if usesText(code) || usesText(ruleCode) {
 		made := ""
-		if strings.Contains(body, "GoSpanText(") {
+		if strings.Contains(code, "GoSpanText(") {
 			// The text of a duration may hold a character no part of the
 			// program does.
 			made = "µ"
 		}
 		b.WriteString(textDefinitions(body, rules, made))
 	}
-	if strings.Contains(body, "GoPanic(") {
+	if strings.Contains(code, "GoPanic(") {
 		b.WriteString("GoPanic(s, message) == {[s EXCEPT !.f = message]}\n")
 	}
-	if strings.Contains(body, "GoDrop(") {
+	if strings.Contains(code, "GoDrop(") {
 		b.WriteString("\\* A record without the fields that live in cells of their own.\nGoDrop(r, fields) == [f \\in DOMAIN r \\ fields |-> r[f]]\n")
 	}
-	if strings.Contains(body, lengthReason) {
+	if strings.Contains(code, lengthReason) {
 		b.WriteString(lengthReason + " == " + quote(p.unknownLength()) + "\n")
 	}
 	// A rule may compare with an integer past 32 bits where the code has none.
-	wides := p.wides || strings.Contains(rules, "GoIntSame(") || strings.Contains(rules, "GoIntLess(") || strings.Contains(rules, "GoIntHeld(")
+	wides := p.wides || strings.Contains(ruleCode, "GoIntSame(") || strings.Contains(ruleCode, "GoIntLess(") || strings.Contains(ruleCode, "GoIntHeld(")
 	if p.wides {
 		b.WriteString("\\* The states a step may end in, each behind its text.\nGoKeyed(states) == {<<ToString(t), t>> : t \\in states}\n")
 	}
 	if wides {
 		b.WriteString(Wides)
 	}
-	if strings.Contains(body, "GoTimeCounted(") {
+	if strings.Contains(code, "GoTimeCounted(") {
 		b.WriteString(WideTimes)
 	}
-	if wides || strings.Contains(body, readReason) {
+	if wides || strings.Contains(code, readReason) {
 		b.WriteString(readReason + " == " + quote(p.UnknownRead()) + "\n")
 	}
-	if strings.Contains(body, "GoHalt(") {
+	if strings.Contains(code, "GoHalt(") {
 		b.WriteString("GoHalt(s, reason) == {[s EXCEPT !.x = reason]}\n")
 	}
-	if strings.Contains(body, "GoQuo(") || strings.Contains(body, "GoRem(") {
+	if strings.Contains(code, "GoQuo(") || strings.Contains(code, "GoRem(") {
 		b.WriteString(Division)
 	}
-	gaps := strings.Contains(body, "GoGap") || strings.Contains(rules, "GoGap") || strings.Contains(compared, "GoGap")
-	times := gaps || usesTimes(body)
-	if times || wides || usesSpans(body) || usesSpans(rules) {
+	gaps := strings.Contains(code, "GoGap") || strings.Contains(ruleCode, "GoGap") || strings.Contains(compared, "GoGap")
+	times := gaps || usesTimes(code)
+	if times || wides || usesSpans(code) || usesSpans(ruleCode) {
 		b.WriteString(Spans)
 	}
 	if times {
@@ -553,58 +556,58 @@ func (p *Program) Flow(contract, rules string) string {
 	if gaps {
 		b.WriteString(Gaps)
 	}
-	if unknowns := "GoUnknown("; wides || p.unknowns || strings.Contains(body, unknowns) || strings.Contains(compared, unknowns) || strings.Contains(rules, "GoKnownValue(") || strings.Contains(body, "GoHoldsUnknown(") {
+	if unknowns := "GoUnknown("; wides || p.unknowns || strings.Contains(code, unknowns) || strings.Contains(compared, unknowns) || strings.Contains(ruleCode, "GoKnownValue(") || strings.Contains(code, "GoHoldsUnknown(") {
 		b.WriteString(Unknowns)
 	}
 	if contract != "" && p.unknowns {
 		b.WriteString(knownState)
 	}
-	if wides || usesBits(body) {
+	if wides || usesBits(code) {
 		b.WriteString(Bits)
 	}
-	if slices.ContainsFunc([]string{"GoRuns", "GoChanges", recoveredTest, "GoKeeps", keptTest, givesTest}, func(name string) bool { return strings.Contains(body, name) }) {
+	if slices.ContainsFunc([]string{"GoRuns", "GoChanges", recoveredTest, "GoKeeps", keptTest, givesTest}, func(name string) bool { return strings.Contains(code, name) }) {
 		b.WriteString("\\* What a library may run of each type it is given in an interface that does\n\\* not only read.\n" + strings.Join(p.runs, "\n") + "\n")
 	}
-	needUnwait := strings.Contains(body, "GoUnwait(")
-	if strings.Contains(body, "GoTimers") {
+	needUnwait := strings.Contains(code, "GoUnwait(")
+	if strings.Contains(code, "GoTimers") {
 		fmt.Fprintf(&b, "\\* The timers time.AfterFunc made.\nGoTimers == {%s}\n", strings.Join(timers, ", "))
 	}
-	if needUnwait || strings.Contains(body, "GoChannels") {
+	if needUnwait || strings.Contains(code, "GoChannels") {
 		fmt.Fprintf(&b, "\\* The channels the callers may make.\nGoChannels == {%s}\n", strings.Join(channels, ", "))
-		if strings.Contains(body, "GoDoneChannels") {
+		if strings.Contains(code, "GoDoneChannels") {
 			fmt.Fprintf(&b, "\\* The channels Done methods gave, which the model may close at any step.\nGoDoneChannels == {%s}\n", strings.Join(done, ", "))
 		}
 	}
-	b.WriteString(fmtOperators(body))
-	needJoinText := strings.Contains(body, "GoJoinText(")
-	if needJoinText || strings.Contains(body, "GoErrText(") {
+	b.WriteString(fmtOperators(code))
+	needJoinText := strings.Contains(code, "GoJoinText(")
+	if needJoinText || strings.Contains(code, "GoErrText(") {
 		text := "h[GoValueOf(e)].s"
 		if p.unknowns {
 			// GoKnown is false of such an error, and only a use of its text
 			// ends the check.
 			text = "(IF GoUnknown(h[GoValueOf(e)].s) THEN \"<unknown>\" ELSE h[GoValueOf(e)].s)"
 		}
-		fmt.Fprintf(&b, "GoErrText(h, e) == IF GoTypeOf(e) = \"\" THEN \"<nil>\" ELSE IF GoTypeOf(e) \\in {%s, %s, %s} THEN %s ELSE \"<error>\"\n",
-			quote(errorSite), quote(wrapSite), quote(joinSite), text)
+		fmt.Fprintf(&b, "GoErrText(h, e) == IF GoTag(e) = \"\" THEN \"<nil>\" ELSE IF GoTag(e) \\in {%s, %s, %s} THEN %s ELSE \"<error>\"\n",
+			quote(errorTag.tag), quote(wrapTag.tag), quote(joinTag.tag), text)
 	}
-	if strings.Contains(body, "GoKnown(") {
-		made := "GoTypeOf(e) = " + quote(errorSite)
+	if strings.Contains(code, "GoKnown(") {
+		made := "GoTag(e) = " + quote(errorTag.tag)
 		if p.unknowns {
 			made = "(" + made + " /\\ ~GoUnknown(h[GoValueOf(e)].s))"
 		}
-		fmt.Fprintf(&b, "GoKnown(h, e) == GoTypeOf(e) = \"\" \\/ %s \\/ (GoTypeOf(e) \\in {%s, %s} /\\ h[GoValueOf(e)].k)\n",
-			made, quote(wrapSite), quote(joinSite))
+		fmt.Fprintf(&b, "GoKnown(h, e) == GoTag(e) = \"\" \\/ %s \\/ (GoTag(e) \\in {%s, %s} /\\ h[GoValueOf(e)].k)\n",
+			made, quote(wrapTag.tag), quote(joinTag.tag))
 	}
 	if needJoinText {
 		b.WriteString("RECURSIVE GoJoinText(_, _)\nGoJoinText(h, es) == IF es = <<>> THEN \"\" ELSE IF Len(es) = 1 THEN GoErrText(h, Head(es)) ELSE GoErrText(h, Head(es)) \\o \"\\n\" \\o GoJoinText(h, Tail(es))\n")
 	}
-	needAs := strings.Contains(body, "GoAsWalk(")
-	needOwnUnwrap := strings.Contains(body, "GoOwnUnwrap")
-	if strings.Contains(body, "GoShares") {
+	needAs := strings.Contains(code, "GoAsWalk(")
+	needOwnUnwrap := strings.Contains(code, "GoOwnUnwrap")
+	if strings.Contains(code, "GoShares") {
 		var shares []string
 		for _, box := range p.boxes {
 			if box.shares {
-				shares = append(shares, quote(box.name))
+				shares = append(shares, quote(box.tag))
 			}
 		}
 		fmt.Fprintf(&b, "\\* The types in an interface whose values reach what the scenario shares.\nGoShares == {%s}\n", strings.Join(shares, ", "))
@@ -623,15 +626,15 @@ func (p *Program) Flow(contract, rules string) string {
 			}
 			unwrap, is := result("Unwrap", 0), result("Is", 1)
 			if box.unwrap != "" && is == nil {
-				direct = append(direct, "\n    ELSE IF GoTypeOf(e) = "+quote(box.name)+" THEN GoIsWalk(h, GoValueOf(e)["+quote(box.unwrap)+"], t)")
+				direct = append(direct, "\n    ELSE IF GoTag(e) = "+quote(box.tag)+" THEN GoIsWalk(h, GoValueOf(e)["+quote(box.unwrap)+"], t)")
 			} else if is != nil || unwrap != nil {
-				ownIs = append(ownIs, quote(box.name))
+				ownIs = append(ownIs, quote(box.tag))
 			}
 			if result("As", 1) != nil || unwrap != nil {
-				ownAs = append(ownAs, quote(box.name))
+				ownAs = append(ownAs, quote(box.tag))
 			}
 			if unwrap != nil && isError(unwrap) {
-				ownUnwrap = append(ownUnwrap, quote(box.name))
+				ownUnwrap = append(ownUnwrap, quote(box.tag))
 			}
 		}
 		if needIs {
@@ -642,15 +645,15 @@ func (p *Program) Flow(contract, rules string) string {
 			fmt.Fprintf(&b, `GoOwnIs == {%[4]s}
 RECURSIVE GoIsWalk(_, _, _)
 RECURSIVE GoIsAll(_, _, _, _)
-GoIsWalk(h, e, t) == IF GoTypeOf(e) = "" THEN "no"
-  ELSE IF GoTypeOf(e) = %[3]s THEN (IF e = t THEN "yes" ELSE "outside")
-  ELSE LET c == IF GoTypeOf(t) \in GoUncomparable \/ GoTypeOf(t) = %[3]s THEN GoDifferent ELSE GoBoxCompare(e, t) IN
+GoIsWalk(h, e, t) == IF GoTag(e) = "" THEN "no"
+  ELSE IF GoTag(e) = %[3]s THEN (IF e = t THEN "yes" ELSE "outside")
+  ELSE LET c == IF GoTag(t) \in GoUncomparable \/ GoTag(t) = %[3]s THEN GoDifferent ELSE GoBoxCompare(e, t) IN
     IF c.blind THEN "blind"
     ELSE IF c.bad # "" THEN c.bad
     ELSE IF c.eq THEN "yes"
-    ELSE IF GoTypeOf(e) \in GoOwnIs /\ ~(GoTypeOf(e) = "syscall.Errno" /\ GoTypeOf(t) = "syscall.Errno") THEN "own"%[5]s
-    ELSE IF GoTypeOf(e) = %[1]s THEN GoIsWalk(h, h[GoValueOf(e)].w, t)
-    ELSE IF GoTypeOf(e) = %[2]s THEN GoIsAll(h, h[GoValueOf(e)].es, t, "no")
+    ELSE IF GoTag(e) \in GoOwnIs /\ ~(GoTag(e) = %[6]s /\ GoTag(t) = %[6]s) THEN "own"%[5]s
+    ELSE IF GoTag(e) = %[1]s THEN GoIsWalk(h, h[GoValueOf(e)].w, t)
+    ELSE IF GoTag(e) = %[2]s THEN GoIsAll(h, h[GoValueOf(e)].es, t, "no")
     ELSE "no"
 GoIsAll(h, es, t, r) == IF es = <<>> THEN r
   ELSE LET x == GoIsWalk(h, Head(es), t) IN
@@ -659,24 +662,24 @@ GoIsAll(h, es, t, r) == IF es = <<>> THEN r
     ELSE IF r = "outside" /\ x \notin {"yes", "own"} THEN "blind"
     ELSE x
 GoIs(h, e, t) ==
-  LET r == IF GoTypeOf(t) = "" THEN (IF GoTypeOf(e) = "" THEN "yes" ELSE "no") ELSE GoIsWalk(h, e, t) IN
+  LET r == IF GoTag(t) = "" THEN (IF GoTag(e) = "" THEN "yes" ELSE "no") ELSE GoIsWalk(h, e, t) IN
     [r |-> r, blind |-> r = "blind", bad |-> IF r \in {"yes", "no", "outside", "own", "blind"} THEN "" ELSE r]
-`, quote(wrapSite), quote(joinSite), quote(outsideError), strings.Join(ownIs, ", "), strings.Join(direct, ""))
+`, quote(wrapTag.tag), quote(joinTag.tag), quote(outsideErrorTag.tag), strings.Join(ownIs, ", "), strings.Join(direct, ""), quote(errnoTag.tag))
 		}
 		if needAs {
 			fmt.Fprintf(&b, `GoOwnAs == {%[4]s}
 RECURSIVE GoAsWalk(_, _, _)
 RECURSIVE GoAsAll(_, _, _)
-GoAsWalk(h, e, name) == IF GoTypeOf(e) = "" THEN [r |-> "no", e |-> %[5]s]
-  ELSE IF GoTypeOf(e) = name THEN [r |-> "yes", e |-> e]
-  ELSE IF GoTypeOf(e) \in GoOwnAs THEN [r |-> "own", e |-> %[5]s]
-  ELSE IF GoTypeOf(e) = %[3]s THEN [r |-> "outside", e |-> %[5]s]
-  ELSE IF GoTypeOf(e) = %[1]s THEN GoAsWalk(h, h[GoValueOf(e)].w, name)
-  ELSE IF GoTypeOf(e) = %[2]s THEN GoAsAll(h, h[GoValueOf(e)].es, name)
+GoAsWalk(h, e, name) == IF GoTag(e) = "" THEN [r |-> "no", e |-> %[5]s]
+  ELSE IF GoTag(e) = name THEN [r |-> "yes", e |-> e]
+  ELSE IF GoTag(e) \in GoOwnAs THEN [r |-> "own", e |-> %[5]s]
+  ELSE IF GoTag(e) = %[3]s THEN [r |-> "outside", e |-> %[5]s]
+  ELSE IF GoTag(e) = %[1]s THEN GoAsWalk(h, h[GoValueOf(e)].w, name)
+  ELSE IF GoTag(e) = %[2]s THEN GoAsAll(h, h[GoValueOf(e)].es, name)
   ELSE [r |-> "no", e |-> %[5]s]
 GoAsAll(h, es, name) == IF es = <<>> THEN [r |-> "no", e |-> %[5]s]
   ELSE LET x == GoAsWalk(h, Head(es), name) IN IF x.r # "no" THEN x ELSE GoAsAll(h, Tail(es), name)
-`, quote(wrapSite), quote(joinSite), quote(outsideError), strings.Join(ownAs, ", "), nilBox)
+`, quote(wrapTag.tag), quote(joinTag.tag), quote(outsideErrorTag.tag), strings.Join(ownAs, ", "), nilBox)
 		}
 		if needOwnUnwrap {
 			fmt.Fprintf(&b, "GoOwnUnwrap == {%s}\n", strings.Join(ownUnwrap, ", "))

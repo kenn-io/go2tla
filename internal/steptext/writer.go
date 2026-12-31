@@ -283,14 +283,14 @@ func (w *writer) boxed(n *node) (string, bool) {
 	if n.kind != tuple || len(n.items) != 2 {
 		return "", false
 	}
-	name, ok := tla.Unquote(n.items[0].text)
+	tag, ok := tla.Unquote(n.items[0].text)
 	if !ok {
 		return "", false
 	}
-	if name == "" {
+	if tag == "" {
 		return "nil", n.items[1].text == `""`
 	}
-	t := w.p.BoxedType(name)
+	t, name := w.p.BoxedType(tag), w.p.TypeName(tag)
 	if t == nil {
 		return w.library(name, n.items[1])
 	}
