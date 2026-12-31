@@ -204,12 +204,21 @@ func usesTimes(body string) bool {
 // characters of a text. Len counts one past 16 bits, as an emoji, twice, and
 // SubSeq stops the checker past the last character. At least half of what Len
 // counts after the first n characters are characters.
+//
+// SubSeq of a text takes time in proportion to the whole text, so a search
+// that cuts it at each character takes the square of its length: minutes, over
+// the states of a large program. GoPiece is the part of a text of n characters
+// that a match that starts at one of 64 of them can reach, and the searches
+// cut that part instead.
 const Unknowns = `RECURSIVE GoLengthFrom(_, _)
 GoLengthFrom(s, n) == LET rest == Len(s) - Len(SubSeq(s, 1, n)) IN IF rest = 0 THEN n ELSE GoLengthFrom(s, n + (rest + 1) \div 2)
 GoLength(s) == GoLengthFrom(s, 0)
 GoUnknown(v) == SubSeq(ToString(v), 1, 1) = "["
-GoHoldsUnknown(v) == LET s == ToString(v) n == GoLength(s) IN \E i \in 1..(n - 8) :
-  (SubSeq(s, i, i + 8) = "[unknown " /\ (i + 13 > n \/ SubSeq(s, i + 13, i + 13) # "<")) \/ SubSeq(s, i, i + 8) \in {"<unknown>", "\"mono\">>>", "\"wall\">>>", "\"made\">>>"}
+GoPiece(s, n, k) == SubSeq(s, 64 * k + 1, IF n < 64 * k + 77 THEN n ELSE 64 * k + 77)
+GoHoldsUnknown(v) == LET s == ToString(v) n == GoLength(s) IN \E k \in 0..((n - 9) \div 64) :
+  LET p == GoPiece(s, n, k) m == IF n < 64 * k + 77 THEN n - 64 * k ELSE 77 IN \E i \in 1..(IF m < 77 THEN m - 8 ELSE 64) :
+    LET t == SubSeq(p, i, i + 8) IN
+    (t = "[unknown " /\ (i + 13 > m \/ SubSeq(p, i + 13, i + 13) # "<")) \/ t \in {"<unknown>", "\"mono\">>>", "\"wall\">>>", "\"made\">>>"}
 GoKnownValue(v) == IF GoUnknown(v) THEN Assert(FALSE, v) ELSE v
 `
 
@@ -220,7 +229,9 @@ GoKnownValue(v) == IF GoUnknown(v) THEN Assert(FALSE, v) ELSE v
 const KnownState = "GoKnownState"
 
 const knownState = KnownState + ` == LET s == ToString(<<goHeap, goRoot, goLocals>>) n == GoLength(s) IN
-  \A i \in 1..(n - 12) : SubSeq(s, i, i + 11) # "[unknown |->" \/ Assert(FALSE, SubSeq(s, i, IF i + 400 < n THEN i + 400 ELSE n))
+  \A k \in 0..((n - 13) \div 64) : LET p == GoPiece(s, n, k) m == IF n < 64 * k + 77 THEN n - 64 * k ELSE 77 IN
+    \A i \in 1..(IF m < 77 THEN m - 12 ELSE 64) : SubSeq(p, i, i + 11) # "[unknown |->"
+      \/ LET at == 64 * k + i IN Assert(FALSE, SubSeq(s, at, IF at + 400 < n THEN at + 400 ELSE n))
 `
 
 // Unknowns reports a program in which a number or a text may be unknown.
