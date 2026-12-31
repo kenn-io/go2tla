@@ -40,18 +40,27 @@ var ErrNone = errors.New("go2tla has no Everystate checker to run")
 
 const instead = "or install Everystate " + Version + " yourself and set EVERYSTATE_BIN to its path"
 
-// found keeps the checker for the rest of the process, by what it depends on.
+// found keeps the checker, or that there is none, for the rest of the process,
+// by what it depends on.
 // The caller that has the turn may fetch one, and the others wait for what it
 // finds, so tests that run at the same time in one process fetch it once. A
 // mutex would hold a caller that is cancelled until that fetch ends.
-var found = search{turn: make(chan struct{}, 1), by: map[string]Checker{}}
+var found = search{turn: make(chan struct{}, 1), by: map[string]outcome{}}
 
 type search struct {
 	turn chan struct{}
-	by   map[string]Checker
+	by   map[string]outcome
 }
 
-// once gives the checker kept under key, or the one look gives, which it keeps.
+type outcome struct {
+	checker Checker
+	err     error
+}
+
+// once gives what is kept under key, or what look gives. It keeps a checker,
+// and ErrNone: a download that gets no answer takes minutes to fail, and tests
+// that each waited for their own would run into the time limit of go test. It
+// does not keep what a caller that was cancelled got.
 func (s *search) once(ctx context.Context, key string, look func() (Checker, error)) (Checker, error) {
 	select {
 	case s.turn <- struct{}{}:
@@ -59,12 +68,12 @@ func (s *search) once(ctx context.Context, key string, look func() (Checker, err
 		return Checker{}, ctx.Err()
 	}
 	defer func() { <-s.turn }()
-	if c, ok := s.by[key]; ok {
-		return c, nil
+	if kept, ok := s.by[key]; ok {
+		return kept.checker, kept.err
 	}
 	c, err := look()
-	if err == nil {
-		s.by[key] = c
+	if err == nil || errors.Is(err, ErrNone) && ctx.Err() == nil {
+		s.by[key] = outcome{c, err}
 	}
 	return c, err
 }

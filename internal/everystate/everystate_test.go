@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -327,7 +328,7 @@ func TestFindTakesTheCheckerInOrder(t *testing.T) {
 // Callers that overlap share one fetch. One that is cancelled does not wait for
 // a fetch that is stuck.
 func TestCallersShareOneFetchAndCanGiveUp(t *testing.T) {
-	s := search{turn: make(chan struct{}, 1), by: map[string]Checker{}}
+	s := search{turn: make(chan struct{}, 1), by: map[string]outcome{}}
 	want := Checker{Path: "checker", From: Cached}
 	stuck, looking := make(chan struct{}), make(chan struct{})
 	var fetched atomic.Int32
@@ -357,14 +358,37 @@ func TestCallersShareOneFetchAndCanGiveUp(t *testing.T) {
 	if n := fetched.Load(); n != 1 {
 		t.Errorf("fetched %d times", n)
 	}
-	// Control: a failure is not kept, so the next caller looks again.
-	failed := errors.New("no network")
-	for range 2 {
-		if _, err := s.once(t.Context(), "other", func() (Checker, error) { fetched.Add(1); return Checker{}, failed }); !errors.Is(err, failed) {
-			t.Errorf("want the failure, got %v", err)
+}
+
+// A failed download is not tried again by each test of the process. What a
+// cancelled caller got, and a damaged copy, say nothing about the next caller.
+func TestCallersShareThatThereIsNoChecker(t *testing.T) {
+	cancelled, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	for name, tc := range map[string]struct {
+		ctx  context.Context
+		err  error
+		want int
+	}{
+		"no checker":         {t.Context(), fmt.Errorf("%w: no network", ErrNone), 1},
+		"a cancelled caller": {cancelled, fmt.Errorf("%w: %w", ErrNone, context.Canceled), 2},
+		"a damaged copy":     {t.Context(), errors.New("wrong checksum"), 2},
+	} {
+		s, looked := search{turn: make(chan struct{}, 1), by: map[string]outcome{}}, 0
+		look := func() (Checker, error) {
+			looked++
+			if tc.ctx == cancelled {
+				cancel()
+			}
+			return Checker{}, tc.err
 		}
-	}
-	if n := fetched.Load(); n != 3 {
-		t.Errorf("looked %d times in all, want 3", n)
+		for _, ctx := range []context.Context{tc.ctx, t.Context()} {
+			if _, err := s.once(ctx, "key", look); !errors.Is(err, tc.err) {
+				t.Errorf("%s: want the failure, got %v", name, err)
+			}
+		}
+		if looked != tc.want {
+			t.Errorf("%s: looked %d times, want %d", name, looked, tc.want)
+		}
 	}
 }
