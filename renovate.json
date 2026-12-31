@@ -86,6 +86,16 @@
       "postUpdateOptions": ["gomodTidy"]
     },
     {
+      "description": [
+        "The scenario check copies how pgx reads rows, so a pgx release can need a change here and must not hold up the other modules.",
+        "If TestTheCallsMadeOnTheRowsAreGos fails on the branch, read what changed in pgx's rows.go. Change internal/extract/collectrows.go and the trace in that test to match."
+      ],
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["github.com/jackc/pgx/**"],
+      "groupName": "pgx",
+      "groupSlug": "pgx"
+    },
+    {
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions",
       "groupSlug": "github-actions"
