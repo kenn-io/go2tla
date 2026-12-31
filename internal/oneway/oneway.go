@@ -368,8 +368,15 @@ func (m *Marks) report(unset map[int]bool) Report {
 	slices.SortStableFunc(listed, func(a, b finding) int {
 		return cmp.Or(int(b.lost().Effect)-int(a.lost().Effect), cmp.Compare(btoi(b.evaluated), btoi(a.evaluated)))
 	})
+	shown := map[Condition]bool{}
 	for _, f := range listed {
 		r.Conditions = append(r.Conditions, f.String())
+		shown[f.Condition] = true
+	}
+	for _, f := range m.findings(unset) {
+		if f.Kind != Callee && !shown[f.Condition] {
+			r.Rest = append(r.Rest, f.String())
+		}
 	}
 	return r
 }
@@ -390,6 +397,9 @@ type Report struct {
 	// the search from code that sets what a rule reads, then from other writes
 	// of shared state.
 	Conditions []string
+	// Rest has a line, in source order, for each condition that is not in
+	// Conditions: the ones that are counted, and the ones another line explains.
+	Rest []string
 	// Errors, Nils and Cases count the conditions left out by their kind, and
 	// Behind those never evaluated because of one of them. Uncalled counts the
 	// conditions in functions no state chose for a call.
@@ -412,25 +422,31 @@ func (r Report) Text(more string) string {
 		rules = rules[:min(len(rules), Most)]
 		conditions = conditions[:min(len(conditions), Most-len(rules))]
 	}
+	left, hint := r.left(), " ("+more+")"
+	if more == "" {
+		left, hint = "", ""
+	}
 	section := func(heading string, shown, all []string, rest string) string {
 		lines := slices.Clone(shown)
 		if cut := len(all) - len(shown); cut > 0 {
 			lines = append(lines, fmt.Sprintf("and %d more: %s", cut, more))
 		}
 		if rest != "" {
-			lines = append(lines, "not listed: "+rest)
+			lines = append(lines, "not listed"+hint+": "+rest)
 		}
 		if len(lines) == 0 {
 			return ""
 		}
 		return "go2tla: the rules hold, but " + heading + ":\n  " + strings.Join(lines, "\n  ")
 	}
-	text := section("these were not put to the test in any state", rules, r.Rules, "")
-	code := section("these conditions only ever went one way", conditions, r.Conditions, r.left())
-	if text != "" && code != "" {
-		text += "\n"
+	sections := []string{
+		section("these were not put to the test in any state", rules, r.Rules, ""),
+		section("these conditions only ever went one way", conditions, r.Conditions, left),
 	}
-	return text + code
+	if more == "" {
+		sections = append(sections, section("these went one way too, and the short list leaves them out", r.Rest, r.Rest, ""))
+	}
+	return strings.Join(slices.DeleteFunc(sections, func(s string) bool { return s == "" }), "\n")
 }
 
 func (r Report) left() string {

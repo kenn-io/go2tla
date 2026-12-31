@@ -309,7 +309,7 @@ func visiting(run func(*lookups)) go2tla.Scenario[*lookups] {
 // state calls are counted.
 func TestFunctionsNoCallerComesTo(t *testing.T) {
 	got := text(t, visiting(func(l *lookups) { l.hit(1) }))
-	if want := oneWay + "  n > 5  is never true\n  not listed: 2 conditions in functions no caller came to\n"; got != want {
+	if want := oneWay + "  n > 5  is never true\n  not listed (GO2TLA_ONE_WAY=all lists every line): 2 conditions in functions no caller came to\n"; got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
 	// Control: a caller that comes to the other function.
@@ -329,7 +329,7 @@ func TestTheMostUsefulLineIsFirst(t *testing.T) {
   n > 6  is never true
   n > 2  is never true
   n > 1  is never true
-  not listed: 1 other comparison with nil
+  not listed (GO2TLA_ONE_WAY=all lists every line): 1 other comparison with nil
 `
 	if got != want {
 		t.Errorf("got\n%swant\n%s", got, want)

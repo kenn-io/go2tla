@@ -99,11 +99,11 @@ func TestWhatIsListed(t *testing.T) {
 		},
 		"an error that never comes": {
 			calling(func(s *sale) { s.checkout(5) }),
-			"  shelf.go:64:19  price > 50  is never true\n  shelf.go:50:5  price > 100  is never true\n  not listed: 2 comparisons of an error with nil that never saw an error, 1 condition in the code behind these\n",
+			"  shelf.go:64:19  price > 50  is never true\n  shelf.go:50:5  price > 100  is never true\n  not listed (GO2TLA_ONE_WAY=all lists every line): 2 comparisons of an error with nil that never saw an error, 1 condition in the code behind these\n",
 		},
 		"an error with a type of its own": {
 			calling(func(s *sale) { s.refund(5) }),
-			"  not listed: 1 comparison of an error with nil that never saw an error\n",
+			"  not listed (GO2TLA_ONE_WAY=all lists every line): 1 comparison of an error with nil that never saw an error\n",
 		},
 		"an error that always comes": {
 			calling(func(s *sale) { s.checkout(500) }),
@@ -111,7 +111,7 @@ func TestWhatIsListed(t *testing.T) {
 		},
 		"cases of a switch": {
 			calling(func(s *sale) { s.sort(large, small) }),
-			"  shelf.go:84:7  k == own  is never true\n  not listed: 2 constant cases of a switch\n",
+			"  shelf.go:84:7  k == own  is never true\n  not listed (GO2TLA_ONE_WAY=all lists every line): 2 constant cases of a switch\n",
 		},
 		"a constant condition": {
 			calling(func(s *sale) { s.unlimited() }), "",
@@ -184,5 +184,22 @@ func TestAMissingAnswerIsSaid(t *testing.T) {
 	got, failed := verify(t, reserving(one))
 	if failed || !strings.Contains(got, "missing or cannot be read") {
 		t.Errorf("failed: %v, got %s", failed, got)
+	}
+}
+
+// The short list counts the comparisons with an error that never came, and
+// what lies behind them. The full one has a line for each.
+func TestTheFullListLeavesNothingOut(t *testing.T) {
+	t.Setenv("GO2TLA_ONE_WAY", "all")
+	got, failed := verify(t, calling(func(s *sale) { s.checkout(5) }))
+	want := head + `  shelf.go:64:19  price > 50  is never true
+  shelf.go:50:5  price > 100  is never true
+go2tla: the rules hold, but these went one way too, and the short list leaves them out:
+  shelf.go:58:5  err != nil  is never true
+  shelf.go:59:6  errors.Is(err, errSoldOut)  is never evaluated
+  shelf.go:64:5  err == nil  is never false
+`
+	if failed || got != want {
+		t.Errorf("failed: %v, got\n%swant\n%s", failed, got, want)
 	}
 }

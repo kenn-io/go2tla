@@ -76,7 +76,7 @@ func TestErrorsAndConstantCasesAreCounted(t *testing.T) {
 	if want := []string{"shelf.go:4:5  err != nil  is never false", "shelf.go:5:5  err == nil  is never true"}; !slices.Equal(r.Conditions, want) {
 		t.Errorf("an error that always comes has to be listed, got %q", r.Conditions)
 	}
-	if text := r.Text(""); !strings.HasSuffix(text, "\n  not listed: 2 comparisons of an error with nil that never saw an error, 1 constant case of a switch") {
+	if text := r.Text("ask for all"); !strings.HasSuffix(text, "\n  not listed (ask for all): 2 comparisons of an error with nil that never saw an error, 1 constant case of a switch") {
 		t.Errorf("got %s", text)
 	}
 }
@@ -130,7 +130,7 @@ func TestTheListIsCut(t *testing.T) {
 		r.Conditions = append(r.Conditions, fmt.Sprintf("line %d", n))
 	}
 	short := r.Text("ask for all")
-	if !strings.Contains(short, "\n  line 7\n  and 4 more: ask for all\n  not listed: 1 comparison") || strings.Contains(short, "line 8") {
+	if !strings.Contains(short, "\n  line 7\n  and 4 more: ask for all\n  not listed (ask for all): 1 comparison") || strings.Contains(short, "line 8") {
 		t.Errorf("want two rules and eight conditions, got %s", short)
 	}
 	if long := r.Text(""); !strings.Contains(long, "line 11") || strings.Contains(long, "more") {
