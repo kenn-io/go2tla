@@ -672,11 +672,15 @@ Step 1 is where the callers start. Every caller runs its code up to its first sy
 
 #### What a step changed
 
-The indented lines under a step list what it changed, one line per change. Each entry in `Violation.Steps` is one string: the step line and the indented lines under it. `ExpectViolation` gives a violation that most tests never print, so its `Steps` only compare the states around each step. They leave out the Go line of each change, reads of `false`, `0` and `""`, and calls that a step entered again. Where a call may be a new one of the same function, they say what its variables hold now, as `a's n is 2`, and not what changed. `Error`, and so `t.Log(v)`, has the checker find the rest the first time it is called, and gives the whole text. `Steps` stays as it is. A test that looks for a line or a read in the steps reads the text of `Error`, or calls `Check`. Changes other callers can see come first, then locks, new objects, and the caller's own variables.
+The indented lines under a step list its changes, one per line. Changes visible to other callers come first, followed by locks, new objects, and the caller's own variables. Each entry in `Violation.Steps` is one string containing the step line and the indented lines beneath it.
+
+Most tests that call `ExpectViolation` never print the violation, so its `Steps` only compare the states before and after each step. They leave out the Go line of each change, reads of `false`, `0`, and `""`, and calls that a step entered again. When a call may be a new call to the same function, they show what its variables hold now, such as `a's n is 2`, instead of what changed.
+
+The first time `Error` is called, including through `t.Log(v)`, it runs the checker to find the rest and returns the full text. `Steps` stays unchanged. A test that looks for a line or a read in the steps should read the text from `Error`, or call `Check`.
 
 Each change ends with the Go line that made it, as in `(account.go:24)`. It leaves out the position when the change was made at the step's own line, or when the change itself already names that line. When several lines set the parts of a struct or a new object that are shown, it names each line, as in `(account.go:24, 25)`. The value is what it was after the last of those lines.
 
-To find the line, the check has the checker run each step of the counterexample again, one instruction at a time. It follows every way from the state before the step to the state after it. Two ways through the code can end in the same state, as when both channels of a `select` are ready and both cases set a field to 5. Nothing then says which case ran, so the change ends with `(line not known)`. The run that finds lines has 5 seconds. If a step cannot be run again, its text is only what the two states show, as in `Steps` above. The end of the final state then says so, and why.
+To find the line, the check has the checker run each step of the counterexample again, one instruction at a time. It follows every way from the state before the step to the state after it. Two ways through the code can end in the same state, as when both channels of a `select` are ready and both cases set a field to 5. Nothing then says which case ran, so the change ends with `(line not known)`. The run that finds Go lines has 5 seconds to finish. If a step cannot be run again, its text includes only what the two states show, as in `Steps` above. When that happens, the end of the final state says so and gives the reason.
 
 For a file outside the package, such as a library file, the position includes the last directory and the file name. A change made by code in a test file, such as a fake, shows the line in the code under check that calls it, if there is one. A synchronization point in a test file, such as a lock in a fake, keeps its own position and adds that call: `(called from store.go:40:7)`.
 
@@ -691,17 +695,17 @@ For a file outside the package, such as a library file, the position includes th
 | `desk.ids[0]: 5 -> 9` | An element of a slice. |
 | `desk.ids: [5] -> [5, 6] ([]int#1 -> []int#A.1)` | A slice, with its old and new backing arrays. |
 | `desk.old: nil -> [6] of []int#A.1 from element 1` | A slice that names its backing array when the array existed before the step, another slice shares it, or the slice shows only part of it. A starting element past 0 follows. |
-| `A's ids: nil -> []int#A.1[0:2]` | A slice of the first two elements of that array. The step wrote to the array after this line, so the elements are not shown here: they would be later ones. Each of those writes has a line of its own. |
+| `A's ids: nil -> []int#A.1[0:2]` | A slice of the first two elements of that array. The elements are omitted here because the step wrote to the array after this line, so their values would be from later writes. Each of those writes has its own line. |
 | `desk.calls buffer: [] -> [3]` | A channel: its buffer, whether it is closed, and callers waiting to send or receive. |
 | `account.mu: unlocked -> locked by ann` | A mutex. A `sync.RWMutex` also shows the number of readers, as in `1 reading`. Its `Lock` is two steps: one marked `(waits for the readers)`, which keeps new readers out, and one marked `(has the lock)`. |
 | `a enters election.claim(e: election, read: 1, next: 1, id: "a")` | The caller entered this call. A parameter shows its value only when the check knows what the call passed. Otherwise its name stands alone, and a line below such as `A's n is 2` may give its value after the step. A variable that starts at zero appears once a step gives it a value. One in a block that runs again shows what it was the time before, as `A's i: 2 -> 0`. |
 | `a returns` | The caller finished running. |
 | `a returns from election.claim` | The step left this call and entered another call of the same function, as in the next turn of a loop. Its variables start again. |
 | `a defers e.mu.Unlock() with e = election` | A `defer` statement ran, with the values the deferred call keeps. |
-| `A is about to return 1 from desk.locked` | The value of a `return` whose deferred calls have not run yet. A long value that the step shows for a variable is not repeated: `A is about to return what A's r is from desk.report`. |
+| `A is about to return 1 from desk.locked` | The value of a `return` before its deferred calls run. If the step already shows a long value for a variable, it is not repeated: `A is about to return what A's r is from desk.report`. |
 | `A has the result of load(...), not used yet: 3` | The result of a call whose surrounding expression has not finished yet. |
-| `a's wait is over: it receives 7` | A channel operation of another caller let this one go on. For a sender it is `its send of 7 went through`, and for a channel that another caller closed `the channel it receives from was closed`. Where the caller waits in a `select` with several cases, `, case 2 of its select` follows. |
-| `a goes on from its wait` | That caller ran on. |
+| `a's wait is over: it receives 7` | Another caller's channel operation unblocked this caller. For a sender, it says `its send of 7 went through`; when another caller closed the channel, it says `the channel it receives from was closed`. If the caller was waiting in a `select` with multiple cases, `, case 2 of its select` follows. |
+| `a goes on from its wait` | That caller resumed running. |
 
 When a value cannot be written in Go, or the model holds only part of it, the step shows it as the checker prints it, in the form `{checker: ...}`. The step cuts a long value to 60 characters around the change, followed by its full length. `Violation.State` holds the full value.
 
