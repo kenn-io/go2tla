@@ -95,6 +95,8 @@ type Stop struct {
 	// shuts out other callers and starts to wait for the readers inside, and 2
 	// for the second, in which it gets the lock. Both have one position.
 	Part int
+	// Cases counts the cases of a select. A send or a receive has one.
+	Cases int
 	// Lock is where the lock is that the caller waits for here, or nil.
 	Lock *LockPlace
 	Pos  token.Position

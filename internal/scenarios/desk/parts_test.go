@@ -109,6 +109,25 @@ func TestEveryNewObjectNamesItsLine(t *testing.T) {
 	}
 }
 
+// A value that is about to be returned is called by a variable only where the
+// variable has that very value. A copy of a slice reads the same, and is another.
+func TestACopyIsNotCalledTheOriginal(t *testing.T) {
+	for name, test := range map[string]struct {
+		run  func(*Office)
+		same bool
+	}{"a copy": {(*Office).Copy, false}, "the slice itself": {(*Office).Same, true}} {
+		t.Run(name, func(t *testing.T) {
+			v := scenariotest.Printed(t, go2tla.Scenario[*Office]{
+				Setup: newOffice, Actors: map[string]func(*Office){"Ann": test.run},
+				Rules: map[string]func(*Office) bool{"Rule": func(*Office) bool { return !go2tla.Done("Ann") }},
+			}, "Rule")
+			if text := strings.Join(v.Steps, "\n"); strings.Contains(text, "about to return what Ann's src is") != test.same || !strings.Contains(text, "is about to return") {
+				t.Errorf("want the value named after the variable: %v\n%s", test.same, text)
+			}
+		})
+	}
+}
+
 // A long value that is about to be returned stands once in a step.
 func TestAReturnedValueIsNotRepeated(t *testing.T) {
 	v := scenariotest.Printed(t, go2tla.Scenario[*Office]{
@@ -131,10 +150,11 @@ func TestAWriteToASharedArrayShows(t *testing.T) {
 		rule   func(*Shelf) bool
 		shows  bool
 	}{
-		"held by another":        {map[string]func(*Shelf){"Ann": (*Shelf).Send, "Bob": (*Shelf).Drop}, func(s *Shelf) bool { return s.count != 3 }, true},
-		"a result not used yet":  {map[string]func(*Shelf){"Ann": (*Shelf).Hand, "Bob": (*Shelf).Drop}, func(s *Shelf) bool { return s.count != 3 }, true},
-		"on its way to a caller": {map[string]func(*Shelf){"Ann": (*Shelf).Get, "Bob": (*Shelf).Give}, func(s *Shelf) bool { return s.count != 3 }, true},
-		"held by one":            {map[string]func(*Shelf){"Bob": (*Shelf).Drop}, func(*Shelf) bool { return !go2tla.Done("Bob") }, false},
+		"held by another":         {map[string]func(*Shelf){"Ann": (*Shelf).Send, "Bob": (*Shelf).Drop}, func(s *Shelf) bool { return s.count != 3 }, true},
+		"held by a shorter slice": {map[string]func(*Shelf){"Ann": (*Shelf).Peek, "Bob": (*Shelf).Drop}, func(s *Shelf) bool { return s.count != 3 }, true},
+		"a result not used yet":   {map[string]func(*Shelf){"Ann": (*Shelf).Hand, "Bob": (*Shelf).Drop}, func(s *Shelf) bool { return s.count != 3 }, true},
+		"on its way to a caller":  {map[string]func(*Shelf){"Ann": (*Shelf).Get, "Bob": (*Shelf).Give}, func(s *Shelf) bool { return s.count != 3 }, true},
+		"held by one":             {map[string]func(*Shelf){"Bob": (*Shelf).Drop}, func(*Shelf) bool { return !go2tla.Done("Bob") }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			text := strings.Join(scenariotest.Printed(t, go2tla.Scenario[*Shelf]{

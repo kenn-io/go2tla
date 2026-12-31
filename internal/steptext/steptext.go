@@ -14,7 +14,6 @@ import (
 	"go/types"
 	"maps"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -530,6 +529,8 @@ type step struct {
 	written []element
 	// returned has the lines about a value that a caller is about to return.
 	returned []returned
+	// variables has those of the calls the callers are in.
+	variables []variable
 	// unsure is set while the lines are about a call that may be another one than
 	// before the step.
 	unsure bool
@@ -538,8 +539,16 @@ type step struct {
 }
 
 type returned struct {
-	line  int
-	value string
+	line        int
+	actor, text string
+	typ         types.Type
+	value       *node
+}
+
+type variable struct {
+	actor, name string
+	typ         types.Type
+	value       *node
 }
 
 // cellOf is one element of an array of the heap.
@@ -1045,7 +1054,7 @@ func (s *step) woken(actor string, n *node) string {
 	if text == "" {
 		return fmt.Sprintf("%s is woken with case %s: %s, given %v, open %v", actor, n.items[0].text, value, gave, open)
 	}
-	if stop, _ := s.p.StopAt(actor, s.was.pc(actor)); stop.Kind == "select" {
+	if stop, _ := s.p.StopAt(actor, s.was.pc(actor)); stop.Cases > 1 {
 		text += ", case " + n.items[0].text + " of its select"
 	}
 	return actor + "'s wait is over: " + text
@@ -1111,6 +1120,9 @@ func (s *step) locals() {
 			if !ok {
 				s.say("%s's locals: %s -> %s", actor, text(was), s.raw(is.text, 0))
 				break
+			}
+			if slot.Var != "" && !slot.Shared {
+				s.variables = append(s.variables, variable{actor, slot.Var, slot.Type, now})
 			}
 			old := s.earlier(slot, alive(slot), was)
 			given := s.variable(actor, slot, old)
@@ -1297,7 +1309,7 @@ func (s *step) keeps(actor string, slot extract.Slot, is *node) {
 	case slot.Returns:
 		value := s.after().value(is, slot.Type)
 		s.say("%s is about to return %s from %s", actor, value, slot.Func)
-		s.returned = append(s.returned, returned{len(s.parts[s.part]) - 1, value})
+		s.returned = append(s.returned, returned{len(s.parts[s.part]) - 1, actor, value, slot.Type, is})
 	default:
 		used, known := s.used(actor, slot)
 		switch {
@@ -1311,28 +1323,23 @@ func (s *step) keeps(actor string, slot extract.Slot, is *node) {
 	}
 }
 
-// placeNote is what where puts after a line.
-var placeNote = regexp.MustCompile(`  \((?:[^()]*:\d+(?:, [^()]*)?|line not known)\)$`)
-
-// shorten names the variable whose line shows a long value that is about to be
-// returned, in place of the value.
+// shorten names the variable that holds a long value which is about to be
+// returned, in place of the value, where a line of the step shows it for the
+// variable. The two have to be one value: a copy of a slice reads the same and has
+// an array of its own.
 func (s *step) shorten() {
 	for _, r := range s.returned {
-		if len(r.value) <= 40 {
+		if len(r.text) <= 40 {
 			continue
 		}
-		for i, line := range s.parts[own] {
-			body := placeNote.ReplaceAllString(line, "")
-			of, ok := strings.CutSuffix(body, " -> "+r.value)
-			if !ok {
-				of, ok = strings.CutSuffix(body, " is "+r.value)
-			} else {
-				of, _, _ = strings.Cut(of, ": ")
+		for _, v := range s.variables {
+			of := v.actor + "'s " + v.name
+			if v.actor != r.actor || !same(v.value, r.value) || v.typ == nil || r.typ == nil || !types.Identical(v.typ, r.typ) ||
+				!slices.ContainsFunc(s.parts[own], func(line string) bool { return strings.HasPrefix(line, of) && strings.Contains(line, r.text) }) {
+				continue
 			}
-			if ok && i != r.line {
-				s.parts[own][r.line] = strings.Replace(s.parts[own][r.line], r.value, "what "+of+" is", 1)
-				break
-			}
+			s.parts[own][r.line] = strings.Replace(s.parts[own][r.line], r.text, "what "+of+" is", 1)
+			break
 		}
 	}
 }

@@ -30,5 +30,13 @@ func (p *Pipe) Take() {
 	}
 }
 
+// TakeRight does so from the right alone.
+func (p *Pipe) TakeRight() {
+	select {
+	case v := <-p.right:
+		p.got = v
+	}
+}
+
 // Wait waits for a number from the right.
 func (p *Pipe) Wait() { p.got = <-p.right }

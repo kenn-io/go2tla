@@ -191,11 +191,12 @@ func (s *step) holder(array string, index int, in state) string {
 	return path
 }
 
-// holders counts the places that hold an element of an array after the step and
-// that some code may read.
+// holders counts the places that hold a slice of an array after the step, that
+// some code may read, and that can reach an element: a slice can be made longer
+// again, up to the end of its array.
 func (s *step) holders(cell cellOf) (n int) {
 	for _, p := range s.places(s.is)[cell.array] {
-		if !p.dead && cell.index >= p.from && cell.index < p.from+p.size {
+		if !p.dead && cell.index >= p.from {
 			n++
 		}
 	}

@@ -19,6 +19,7 @@ func TestAWaitEndsWithWhatTheCallerWaitedFor(t *testing.T) {
 		"a send that a select takes":          {(*Pipe).Send, (*Pipe).Take, newPipe, "Ann's wait is over: its send of 5 went through\n"},
 		"a send on a channel called selected": {(*Pipe).SendSelected, (*Pipe).Take, newPipe, "Ann's wait is over: its send of 5 went through\n"},
 		"a select that gets a number":         {(*Pipe).Take, (*Pipe).Send, newPipe, "Ann's wait is over: it receives 5, case 2 of its select\n"},
+		"a select with one case":              {(*Pipe).TakeRight, (*Pipe).Send, newPipe, "Ann's wait is over: it receives 5\n"},
 		"a select with a nil channel":         {(*Pipe).Take, (*Pipe).Send, halfPipe, "Ann's wait is over: it receives 5, case 2 of its select\n"},
 		"a receive":                           {(*Pipe).Wait, (*Pipe).Send, newPipe, "Ann's wait is over: it receives 5\n"},
 	} {

@@ -90,3 +90,23 @@ func (o *Office) report() report {
 	r := report{title: "the office  (at noon)", seats: o.seats, taken: 7, last: 12}
 	return r
 }
+
+// Copy returns a copy, from under the lock too.
+func (o *Office) Copy() { _ = o.copied() }
+
+func (o *Office) copied() []int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	src := []int{1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000}
+	return append([]int{}, src...)
+}
+
+// Same returns the list itself.
+func (o *Office) Same() { _ = o.itself() }
+
+func (o *Office) itself() []int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	src := []int{1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000}
+	return src
+}

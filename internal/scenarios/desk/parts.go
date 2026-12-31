@@ -166,3 +166,13 @@ func (s *Shelf) Give() {
 	s.line <- s.items
 	s.Drop()
 }
+
+// Peek keeps the first item alone, and later reads past it, in the same array.
+func (s *Shelf) Peek() {
+	s.mu.Lock()
+	view := s.items[:1]
+	s.mu.Unlock()
+	s.mu.Lock()
+	s.count = view[:3][1]
+	s.mu.Unlock()
+}
