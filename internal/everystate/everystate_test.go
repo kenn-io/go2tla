@@ -323,3 +323,48 @@ func TestFindTakesTheCheckerInOrder(t *testing.T) {
 		t.Errorf("want no other checker in place of the one chosen, got %v %v", got, err)
 	}
 }
+
+// Callers that overlap share one fetch. One that is cancelled does not wait for
+// a fetch that is stuck.
+func TestCallersShareOneFetchAndCanGiveUp(t *testing.T) {
+	s := search{turn: make(chan struct{}, 1), by: map[string]Checker{}}
+	want := Checker{Path: "checker", From: Cached}
+	stuck, looking := make(chan struct{}), make(chan struct{})
+	var fetched atomic.Int32
+	look := func() (Checker, error) {
+		if fetched.Add(1) == 1 {
+			close(looking)
+		}
+		<-stuck
+		return want, nil
+	}
+	var all sync.WaitGroup
+	for range 8 {
+		all.Go(func() {
+			if got, err := s.once(t.Context(), "key", look); err != nil || got != want {
+				t.Errorf("got %v %v", got, err)
+			}
+		})
+	}
+	<-looking
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.once(ctx, "key", look); !errors.Is(err, context.Canceled) {
+		t.Errorf("want the cancelled caller to give up, got %v", err)
+	}
+	close(stuck)
+	all.Wait()
+	if n := fetched.Load(); n != 1 {
+		t.Errorf("fetched %d times", n)
+	}
+	// Control: a failure is not kept, so the next caller looks again.
+	failed := errors.New("no network")
+	for range 2 {
+		if _, err := s.once(t.Context(), "other", func() (Checker, error) { fetched.Add(1); return Checker{}, failed }); !errors.Is(err, failed) {
+			t.Errorf("want the failure, got %v", err)
+		}
+	}
+	if n := fetched.Load(); n != 3 {
+		t.Errorf("looked %d times in all, want 3", n)
+	}
+}

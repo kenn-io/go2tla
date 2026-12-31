@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 )
 
 // Checker is an Everystate executable.
@@ -42,11 +41,32 @@ var ErrNone = errors.New("go2tla has no Everystate checker to run")
 const instead = "or install Everystate " + Version + " yourself and set EVERYSTATE_BIN to its path"
 
 // found keeps the checker for the rest of the process, by what it depends on.
-// The lock is held while one is fetched, so tests that run at the same time in
-// one process fetch it once.
-var found struct {
-	sync.Mutex
-	by map[string]Checker
+// The caller that has the turn may fetch one, and the others wait for what it
+// finds, so tests that run at the same time in one process fetch it once. A
+// mutex would hold a caller that is cancelled until that fetch ends.
+var found = search{turn: make(chan struct{}, 1), by: map[string]Checker{}}
+
+type search struct {
+	turn chan struct{}
+	by   map[string]Checker
+}
+
+// once gives the checker kept under key, or the one look gives, which it keeps.
+func (s *search) once(ctx context.Context, key string, look func() (Checker, error)) (Checker, error) {
+	select {
+	case s.turn <- struct{}{}:
+	case <-ctx.Done():
+		return Checker{}, ctx.Err()
+	}
+	defer func() { <-s.turn }()
+	if c, ok := s.by[key]; ok {
+		return c, nil
+	}
+	c, err := look()
+	if err == nil {
+		s.by[key] = c
+	}
+	return c, err
 }
 
 // Find gives the checker to run: the one EVERYSTATE_BIN names, or the one on
@@ -63,21 +83,9 @@ func Find(ctx context.Context, notes io.Writer) (Checker, error) {
 	}
 	onPath, _ := exec.LookPath("everystate")
 	dir, dirErr := os.UserCacheDir()
-	key := onPath + "\x00" + dir
-	found.Lock()
-	defer found.Unlock()
-	if c, ok := found.by[key]; ok {
-		return c, nil
-	}
-	c, err := find(ctx, notes, onPath, dir, dirErr)
-	if err != nil {
-		return Checker{}, err
-	}
-	if found.by == nil {
-		found.by = map[string]Checker{}
-	}
-	found.by[key] = c
-	return c, nil
+	return found.once(ctx, onPath+"\x00"+dir, func() (Checker, error) {
+		return find(ctx, notes, onPath, dir, dirErr)
+	})
 }
 
 func find(ctx context.Context, notes io.Writer, onPath, dir string, dirErr error) (Checker, error) {
