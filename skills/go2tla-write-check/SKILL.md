@@ -7,7 +7,7 @@ description: Write or change a go2tla model check, a Go test that tries every or
 
 A check names callers that run your real functions, and a rule. go2tla tries every order of their lock, atomic and channel operations and fails with the steps that break the rule.
 
-A pass means little by itself, because a scenario that never reaches the interesting state passes too. So a check is finished when it has **failed on purpose** twice: once to show that it reaches the state, once to show that the protection is what keeps the rule. A check that finds a bug still needs the opposite: [show that it can pass](#8-run-it).
+A pass means little by itself, because a scenario that never reaches the interesting state passes too. So a check is finished when it **names the states it must reach**, and when it has **failed on purpose** once, to show that the protection is what keeps the rule. A check that finds a bug still needs the opposite: [show that it can pass](#8-run-it).
 
 Write one where a rule spans more than one step of overlapping callers: check then act, a lease or version that can go stale, two locks, a close that races a send. A rule that lives inside one critical section, or in SQL or a remote service, needs an ordinary test.
 
@@ -86,7 +86,8 @@ type sale struct {
 	ann, bob bool
 }
 
-func soldOnce(s *sale) bool { return !(s.ann && s.bob) }
+func soldOnce(s *sale) bool   { return !(s.ann && s.bob) }
+func bobRefused(s *sale) bool { return go2tla.Done("Bob") && !s.bob }
 
 func TestGo2tlaReserve(t *testing.T) {
 	check := go2tla.Scenario[*sale]{
@@ -97,17 +98,12 @@ func TestGo2tlaReserve(t *testing.T) {
 			"Bob": func(s *sale) { s.bob = s.shelf.reserve() },
 		},
 		Rules: map[string]func(*sale) bool{"SoldOnce": soldOnce},
+		// Bob can come second and be refused.
+		Reached: map[string]func(*sale) bool{"BobRefused": bobRefused},
 	}
 	check.Verify(t)
 
-	// Reached: Bob can come second and be refused.
-	check.Rules = map[string]func(*sale) bool{
-		"BobAlwaysServed": func(s *sale) bool { return !go2tla.Done("Bob") || s.bob },
-	}
-	t.Log(check.ExpectViolation(t, "BobAlwaysServed"))
-
 	// Control: the same code, letting go of the lock between look and take.
-	check.Rules = map[string]func(*sale) bool{"SoldOnce": soldOnce}
 	check.Actors = map[string]func(*sale){
 		"Ann": func(s *sale) { s.ann = s.shelf.reserveRelocked() },
 		"Bob": func(s *sale) { s.bob = s.shelf.reserveRelocked() },
@@ -131,7 +127,7 @@ func (s *shelf) reserveRelocked() bool {
 
 - **Setup** starts one step from the limit: one item left, one slot free, a lease about to change hands. Two callers with room for three can never break a limit of three.
 - **Actors** call the real functions. A result, or a moment such as "the lease was still mine when I sent", goes into a field of your own struct on the next line. In the model no other caller runs between the function's final `Unlock` and that line.
-- **Rules** may use comparisons, fields, map entries, `&&`, `||`, `!`, `go2tla.Done` and `go2tla.All`. Arithmetic and an index into a slice are refused, so record the value in a field from the actor.
+- **Rules** and **Reached** may use comparisons, fields, map entries, `&&`, `||`, `!`, `go2tla.Done` and `go2tla.All`. Arithmetic and an index into a slice are refused, so record the value in a field from the actor.
 - The functions are read, never run. Write each literal on its own line. A literal may not use a variable of the function around it, so a helper that takes the function under test as a parameter is refused. Share a scenario as above: keep `check` and replace its `Actors` or `Rules`.
 
 Use `go2tla.Model`, with a hand-written TLA+ contract, only when a `Scenario` still refuses the function after you have tried stubs and a smaller function. `docs/adopting.md` walks through one.
@@ -185,7 +181,11 @@ Done when each result that a branch or the rule depends on has a stub that retur
 
 ## 6. Show that it is reached
 
-Claim the opposite of what you want to see, as a rule, and expect that rule to fail, as `BobAlwaysServed` does. Do it for each state the rule is about: the second caller refused, the recheck losing, the heavy branch taken. Done when each one fails.
+Name in `Reached` each state the rule is about: the second caller refused, the recheck losing, the heavy branch taken. The check fails and names every state that no order of the callers comes to. `Reached` works only beside `Rules`. With a `Contract`, claim the opposite of the state as a rule and expect that rule to fail.
+
+A state the scenario starts in is reached too, so name what a caller did: `go2tla.Done("Bob") && !s.bob`, not `!s.bob`. A condition is read in the states before it is met as well, so ask `s.lease != nil` before you read through `s.lease`.
+
+Done when the check passes with a name for each such state.
 
 ## 7. Add the control
 
@@ -205,7 +205,7 @@ go test -count=1 -v -run '^TestGo2tla' ./shop | sed -e 's/  \[go.*//' -e '/final
 
 Done when you have read the result of every test in its final form, the control included. A run that is still queued or in the background has no result, so wait for it before you report.
 
-If the real function breaks the rule, you have found a bug, and that test stays red until the code is fixed. Show in a second test that the scenario can pass: `Verify` it on a copy with the missing protection put back, and show that the copy still reaches the states of step 6. Once the code is fixed, drop that copy and keep the old form as the control.
+If the real function breaks the rule, you have found a bug, and that test stays red until the code is fixed. Show in a second test that the scenario can pass: `Verify` it on a copy with the missing protection put back, and keep the `Reached` of step 6 in it. Once the code is fixed, drop that copy and keep the old form as the control.
 
 In CI the ordinary `go test ./...` runs the check. The first check fetches the checker from github.com, so the job needs no step for it. With `CI` set a test without a checker fails, and elsewhere it skips and the package still says `ok`.
 

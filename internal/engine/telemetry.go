@@ -87,6 +87,8 @@ func (c *traced) end(err error) {
 		c.span.SetAttributes(attribute.String("go2tla.violated", v.Name))
 	} else if _, ok := errors.AsType[*Unfinished](err); ok {
 		outcome = "unfinished"
+	} else if _, ok := errors.AsType[*Unreached](err); ok {
+		outcome = "unreached"
 	} else if err != nil {
 		outcome = "error"
 		c.span.SetStatus(codes.Error, err.Error())

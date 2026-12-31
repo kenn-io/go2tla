@@ -105,7 +105,7 @@ func apart(path string, a, b reflect.Value) string {
 // twins holds each error of package engine, and one with every field set.
 func twins(t *testing.T) []error {
 	all := []error{
-		&engine.Violation{}, &engine.Unfinished{}, &engine.Mismatch{},
+		&engine.Violation{}, &engine.Unfinished{}, &engine.Unreached{}, &engine.Mismatch{},
 		&engine.SyncChoiceError{}, &engine.SyncPlaceError{}, &engine.SyncWriteError{},
 	}
 	for _, err := range all {
@@ -152,7 +152,7 @@ func matches[E error](err error) bool {
 // inside another error, and reads the same text.
 func TestErrorsMatchTheirPublicTypes(t *testing.T) {
 	found := []func(error) bool{
-		matches[*Violation], matches[*Unfinished], matches[*Mismatch],
+		matches[*Violation], matches[*Unfinished], matches[*Unreached], matches[*Mismatch],
 		matches[*SyncChoiceError], matches[*SyncPlaceError], matches[*SyncWriteError],
 	}
 	for i, inner := range twins(t) {

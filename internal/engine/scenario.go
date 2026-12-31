@@ -14,6 +14,7 @@ import (
 
 	"go.kenn.io/go2tla/internal/effects"
 	"go.kenn.io/go2tla/internal/extract"
+	"go.kenn.io/go2tla/internal/reach"
 )
 
 // Scenario is go2tla.Scenario, whose comments say what each field means.
@@ -21,6 +22,7 @@ type Scenario[T any] struct {
 	Setup               func() T
 	Actors              map[string]func(T)
 	Rules               map[string]func(T) bool
+	Reached             map[string]func(T) bool
 	Contract            string
 	FollowLibrarySource bool
 	Stubs               map[string]any
@@ -38,7 +40,7 @@ type scenario struct {
 	src                 *checked
 	setup               ast.Node
 	actors              []extract.Actor
-	rules               []extract.GoRule
+	rules, reached      []extract.GoRule
 	followLibrarySource bool
 	stubs               []extract.Stub
 }
@@ -52,6 +54,7 @@ func (s Scenario[T]) read(ctx context.Context) (*scenario, error) {
 		followLibrarySource: s.FollowLibrarySource,
 		actors:              make([]extract.Actor, len(s.Actors)),
 		rules:               make([]extract.GoRule, len(s.Rules)),
+		reached:             make([]extract.GoRule, len(s.Reached)),
 		stubs:               make([]extract.Stub, len(s.Stubs)),
 	}
 	// Keep each function with its destination while packageOf resolves
@@ -61,7 +64,7 @@ func (s Scenario[T]) read(ctx context.Context) (*scenario, error) {
 		fn   any
 		dest *ast.Node
 	}
-	all := make([]input, 0, 1+len(s.Actors)+len(s.Rules)+len(s.Stubs))
+	all := make([]input, 0, 1+len(s.Actors)+len(s.Rules)+len(s.Reached)+len(s.Stubs))
 	all = append(all, input{"Setup", s.Setup, &found.setup})
 	for i, name := range slices.Sorted(maps.Keys(s.Actors)) {
 		found.actors[i].Name = name
@@ -70,6 +73,13 @@ func (s Scenario[T]) read(ctx context.Context) (*scenario, error) {
 	for i, name := range slices.Sorted(maps.Keys(s.Rules)) {
 		found.rules[i].Name = name
 		all = append(all, input{fmt.Sprintf("rule %q", name), s.Rules[name], &found.rules[i].Func})
+	}
+	for i, name := range slices.Sorted(maps.Keys(s.Reached)) {
+		if _, ok := s.Rules[name]; ok {
+			return nil, fmt.Errorf("%q is in both Rules and Reached: give one of them another name", name)
+		}
+		found.reached[i].Name = name
+		all = append(all, input{fmt.Sprintf("reached %q", name), s.Reached[name], &found.reached[i].Func})
 	}
 	for i, name := range slices.Sorted(maps.Keys(s.Stubs)) {
 		found.stubs[i].Name = name
@@ -165,7 +175,7 @@ func (s *scenario) valid() error {
 func (s *scenario) compile(ctx context.Context, goRules bool) (*extract.Program, error) {
 	var rules []extract.GoRule
 	if goRules {
-		rules = s.rules
+		rules = slices.Concat(s.rules, s.reached)
 	}
 	for {
 		p, missing, err := s.lower(ctx, rules)
@@ -281,16 +291,21 @@ func (s SourceScenario) ExpectViolation(t testing.TB, name string, opts ...Optio
 	return expectScenarioViolation(t, s, s.Contract, name, opts)
 }
 
-// goRuleExprs translates the rules the scenario states in Go into TLA+ expressions.
-func (s *scenario) goRuleExprs(p *extract.Program) ([]extract.TranslatedRule, error) {
+// goRuleExprs translates the rules the scenario states in Go, and the states
+// it has to reach, into TLA+ expressions.
+func (s *scenario) goRuleExprs(p *extract.Program) (rules []extract.TranslatedRule, reached reach.States, err error) {
 	var callers []string
 	for _, a := range s.actors {
 		callers = append(callers, a.Name)
 	}
 	slices.Sort(callers)
-	return extract.RuleExprs(extract.Package{
+	all, err := extract.RuleExprs(extract.Package{
 		Fset: s.src.fset, Files: s.src.files, Info: s.src.info, Pkg: s.src.pkg,
-	}, s.rules, callers, p)
+	}, slices.Concat(s.rules, s.reached), callers, p)
+	if err != nil {
+		return nil, nil, err
+	}
+	return all[:len(s.rules)], all[len(s.rules):], nil
 }
 
 // buildContext is the build the check reads packages for, with its tags,
