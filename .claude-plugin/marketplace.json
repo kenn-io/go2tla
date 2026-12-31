@@ -1,0 +1,15 @@
+{
+  "name": "go2tla",
+  "description": "Skills for go2tla, which checks concurrent Go code from go test.",
+  "owner": {
+    "name": "kenn-io",
+    "url": "https://github.com/kenn-io"
+  },
+  "plugins": [
+    {
+      "name": "go2tla",
+      "description": "Skills for writing go2tla model checks of concurrent Go code and acting on their results.",
+      "source": "./"
+    }
+  ]
+}

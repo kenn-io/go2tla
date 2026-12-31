@@ -1,0 +1,83 @@
+---
+name: go2tla-check-result
+description: Act on the output of a go2tla model check. Use when a `TestGo2tla...` test or a test that calls `go2tla.Verify` or `ExpectViolation` fails, skips or stops, or when output says "violated after N steps", "deadlock after", "the scenario cannot be read", "Nothing was proven" or "everystate is not installed".
+---
+
+# Act on a go2tla result
+
+Only a finished search says anything about the code. Sort the output first:
+
+| Output | What it is | Go to |
+|---|---|---|
+| `invariant X violated after N steps` | An order of the callers breaks the rule | [Violation](#violation) |
+| `deadlock after N steps` | Every caller left is stuck. The `waits at` lines say where | [Violation](#violation) |
+| `the program stopped after N steps` | A panic or a fatal error in Go, such as an unlock of an unlocked mutex | [Violation](#violation) |
+| `expected X to fail` | A control did not fail as it must | [Control](#control) |
+| `the scenario cannot be read` | A refusal. Nothing ran | [Refusal](#refusal) |
+| `Nothing was proven` | The search stopped early | [Unfinished](#unfinished) |
+| `--- SKIP`, `everystate is not installed` | No checker. Nothing ran | [Checker](#checker) |
+
+The rule, the control and the code under test are the evidence. Keep all three as strong as you found them. If the only way you see to a pass is to loosen a rule, delete a control, or stub the function whose order is being checked, stop and tell the user what the check says.
+
+## Violation
+
+Run the one test and cut the memory dump that follows each step:
+
+```sh
+go test -count=1 -v -run '^TestGo2tlaReserve$' ./shop | sed -e 's/  \[go.*//' -e '/final state:/d'
+```
+
+Each line is one step: the caller, the position, and the lock, atomic or channel operation the step **starts** at. The code from there to that caller's next such operation ran in the same step. Read it in this order:
+
+1. The last step. The rule became false there.
+2. The step where that caller read what it acted on.
+3. The step between them where another caller changed it.
+
+Then open those lines and decide which of these it is:
+
+- **The code allows it.** This is a bug. Fix the code: hold the lock across the read and the write, or check again after taking it. Keep the check as it is. If you were asked only for a check, leave the test failing, report the three steps, and `Verify` a repaired copy in a second test to show that the scenario can pass. `ExpectViolation` is for a weakened copy, never a way to make the real code's failure green.
+- **The scenario allows what production cannot do**, such as a start that no constructor makes or a library value that never comes. Correct `Setup` or add a stub, and name the code that rules it out.
+- **The rule says something the code never promised.** Tell the user before you change it, with the line that shows what is promised.
+
+## Control
+
+- `every interleaving satisfies`: the control is no weaker than the real code, or the scenario never gets to the race. Code with no lock is one step, so the control has to give up the lock after the look and take it back for the write. Then look at the setup: the callers must compete for the last item.
+- `expected X to fail, got: ... Y violated`: another rule broke first. Give the control only the rule it is about.
+
+## Refusal
+
+The message gives the position, and its last part says what to do.
+
+- **"add a stub for it"**: use the quoted name as the key in `Stubs`, with a function of the same parameters and results. Keep the writes, errors and results that the rule depends on.
+- **"call it from a function of the package with fixed parameters"**: move the one call into a small helper and stub the helper.
+- **Something else**: it is outside the Go that go2tla reads. Point the actor at a smaller function that still holds the whole race, or tell the user that this code is not checked.
+
+If a check starts to refuse after a change to the code, it no longer covers that code. Repair it in the same change.
+
+`docs/refusals.md` has an example of each. It is in the directory this prints:
+
+```sh
+go list -m -f '{{.Dir}}' go.kenn.io/go2tla
+```
+
+## Unfinished
+
+`Nothing was proven` is neither a pass nor a failure, and the message names the place.
+
+- **Stopped after 100,001 states**: a loop makes a new state on every turn, or there are too many callers. Let the actor run one turn of a worker's loop, make the numbers in `Setup` smaller, or drop a caller that does not take part. Raise `go2tla.MaxStates` only for a search that you know ends.
+- **1,000 instructions in one step**: a loop with no lock or channel operation in it. Give it less to do in `Setup`, or stub the helper that holds it.
+- **A value the check does not know**: stub the call that made it.
+
+## Checker
+
+```sh
+go tool go2tla doctor
+```
+
+It prints the version to pin and how to install it, and it fails on a wrong version too. Do that and run the test again. A package that skipped its checks still ends in `ok`, so read `-v` output for `--- SKIP`, or make a missing checker fail:
+
+```sh
+GO2TLA_REQUIRE_EVERYSTATE=1 go test -count=1 -run '^TestGo2tla' ./shop
+```
+
+If you cannot install it, report the check as not run.

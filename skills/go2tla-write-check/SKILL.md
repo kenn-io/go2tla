@@ -1,0 +1,221 @@
+---
+name: go2tla-write-check
+description: Write or change a go2tla model check, a Go test that tries every order in which concurrent callers can run. Use when the user asks for a model check, a TLA+ check or proof that callers cannot interleave badly in Go, when editing a `go2tla.Scenario` or `go2tla.Model`, or when Go code reads shared state under a lock, lets go, and acts on what it read. Ordinary unit tests, benchmarks and data races (`go test -race`) are outside it.
+---
+
+# Write a go2tla check
+
+A check names callers that run your real functions, and a rule. go2tla tries every order of their lock, atomic and channel operations and fails with the steps that break the rule.
+
+A pass means little by itself, because a scenario that never reaches the interesting state passes too. So a check is finished when it has **failed on purpose** twice: once to show that it reaches the state, once to show that the protection is what keeps the rule. A check that finds a bug still needs the opposite: [show that it can pass](#8-run-it).
+
+Write one where a rule spans more than one step of overlapping callers: check then act, a lease or version that can go stale, two locks, a close that races a send. A rule that lives inside one critical section, or in SQL or a remote service, needs an ordinary test.
+
+## 1. Install
+
+```sh
+go get -tool go.kenn.io/go2tla/cmd/go2tla
+go tool go2tla doctor
+```
+
+When the checker is missing, `doctor` prints the version to pin and how. Done when it prints a version and a path.
+
+The documentation of the version you have is on disk. This prints its directory:
+
+```sh
+go list -m -f '{{.Dir}}' go.kenn.io/go2tla
+```
+
+`docs/reference.md` there is long. List its headings with `grep -n '^##'` and read the section you need: "Rules in Go", "Stubs", "Sampled results" or "What a scenario reads".
+
+## 2. State the question
+
+Write one sentence that says who overlaps, what they share, and which outcome is forbidden. Take the rule from what the code promises (its comments, its errors, the user), not from what the code does. Done when every caller in it is a function in the code and the forbidden outcome can be computed from fields.
+
+## 3. Choose the function
+
+```sh
+go tool go2tla scan ./shop
+go tool go2tla inspect shop/shelf.go shelf.reserve
+```
+
+`scan` takes one directory or file, reads everything below it, and lists the functions that take a lock themselves. `inspect` takes a function or `Type.method`, without the package. The function to check is often a caller of the ones `scan` lists, the one that does two locked things in a row. Check what production calls, from the outermost function you can.
+
+## 4. Write the scenario
+
+The test belongs to the same package as the code (`package shop`, not `shop_test`) and its name starts with `TestGo2tla`. For this code:
+
+```go
+// shop/shelf.go
+package shop
+
+import "sync"
+
+type shelf struct {
+	mu   sync.Mutex
+	left int
+}
+
+// reserve takes one item. It reports false when none is left.
+func (s *shelf) reserve() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.left == 0 {
+		return false
+	}
+	s.left--
+	return true
+}
+```
+
+the whole check is:
+
+```go
+// shop/shelf_go2tla_test.go
+package shop
+
+import (
+	"testing"
+
+	"go.kenn.io/go2tla"
+)
+
+// sale is a shelf and what each caller was told.
+type sale struct {
+	shelf    *shelf
+	ann, bob bool
+}
+
+func soldOnce(s *sale) bool { return !(s.ann && s.bob) }
+
+func TestGo2tlaReserve(t *testing.T) {
+	check := go2tla.Scenario[*sale]{
+		// One item for two callers, so that they compete.
+		Setup: func() *sale { return &sale{shelf: &shelf{left: 1}} },
+		Actors: map[string]func(*sale){
+			"Ann": func(s *sale) { s.ann = s.shelf.reserve() },
+			"Bob": func(s *sale) { s.bob = s.shelf.reserve() },
+		},
+		Rules: map[string]func(*sale) bool{"SoldOnce": soldOnce},
+	}
+	check.Verify(t, "")
+
+	// Reached: Bob can come second and be refused.
+	check.Rules = map[string]func(*sale) bool{
+		"BobAlwaysServed": func(s *sale) bool { return !go2tla.Done("Bob") || s.bob },
+	}
+	t.Log(check.ExpectViolation(t, "", "BobAlwaysServed"))
+
+	// Control: the same code, letting go of the lock between look and take.
+	check.Rules = map[string]func(*sale) bool{"SoldOnce": soldOnce}
+	check.Actors = map[string]func(*sale){
+		"Ann": func(s *sale) { s.ann = s.shelf.reserveRelocked() },
+		"Bob": func(s *sale) { s.bob = s.shelf.reserveRelocked() },
+	}
+	t.Log(check.ExpectViolation(t, "", "SoldOnce"))
+}
+
+func (s *shelf) reserveRelocked() bool {
+	s.mu.Lock()
+	left := s.left
+	s.mu.Unlock()
+	if left == 0 {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.left--
+	return true
+}
+```
+
+- **Setup** starts one step from the limit: one item left, one slot free, a lease about to change hands. Two callers with room for three can never break a limit of three.
+- **Actors** call the real functions. A result, or a moment such as "the lease was still mine when I sent", goes into a field of your own struct on the next line. In the model no other caller runs between the function's final `Unlock` and that line.
+- **Rules** may use comparisons, fields, map entries, `&&`, `||`, `!`, `go2tla.Done` and `go2tla.All`. Arithmetic and an index into a slice are refused, so record the value in a field from the actor.
+- The functions are read, never run. Write each literal on its own line. A literal may not use a variable of the function around it, so a helper that takes the function under test as a parameter is refused. Share a scenario as above: keep `check` and replace its `Actors` or `Rules`.
+
+Use `go2tla.Model`, with a hand-written TLA+ contract, only when a `Scenario` still refuses the function after you have tried stubs and a smaller function. `docs/adopting.md` walks through one.
+
+## 5. Look at every library call
+
+List the calls out of the package that the actors reach. go2tla does not run them. It refuses some and names the stub to add. For the rest it **samples** the result: a signed integer is -1, 0 or 1 (row counts too), a string is empty or one made-up text (what `fmt.Sprint` returns too), a context never ends. A branch such as `n >= 10` is then never taken, and the check passes without it:
+
+```go
+// shop/bulk.go
+package shop
+
+import "strconv"
+
+type bulk struct{ shelf, asked int }
+
+func (b *bulk) order(quantity string) {
+	n, err := strconv.Atoi(quantity)
+	if err == nil && n >= 10 {
+		b.asked = n
+	}
+}
+```
+
+```go
+// shop/bulk_go2tla_test.go
+package shop
+
+import (
+	"testing"
+
+	"go.kenn.io/go2tla"
+)
+
+func TestGo2tlaBulk(t *testing.T) {
+	check := go2tla.Scenario[*bulk]{
+		Setup:  func() *bulk { return &bulk{} },
+		Actors: map[string]func(*bulk){"Ann": func(b *bulk) { b.order("12") }},
+		Rules:  map[string]func(*bulk) bool{"NeverAsked": func(b *bulk) bool { return b.asked == 0 }},
+	}
+	check.Verify(t, "") // Passes, and is wrong: Go sets asked to 12.
+
+	check.Stubs = map[string]any{
+		"strconv.Atoi": func(string) (int, error) { return 12, nil },
+	}
+	check.ExpectViolation(t, "", "NeverAsked")
+}
+```
+
+Done when each result that a branch or the rule depends on has a stub that returns the value that matters, or you can say why the sample is enough. A stub keeps the writes and errors the rule depends on, and never replaces the code whose order you are checking.
+
+## 6. Show that it is reached
+
+Claim the opposite of what you want to see, as a rule, and expect that rule to fail, as `BobAlwaysServed` does. Do it for each state the rule is about: the second caller refused, the recheck losing, the heavy branch taken. Done when each one fails.
+
+## 7. Add the control
+
+Run the same scenario on a copy of the function that differs in one thing, its protection **weakened**, and expect the real rule to fail. Give up the lock after the look and take it back for the write, or leave out the recheck.
+
+Keep every access under the lock. go2tla switches callers only at a lock, atomic or channel operation, so code with no lock at all is one step and passes. For the same reason a check does not see a data race: run `go test -race` on a test that makes the real calls at the same time.
+
+Done when `ExpectViolation` passes with the real rule's name, and the trace has the overlap you described in step 2.
+
+## 8. Run it
+
+```sh
+go test -count=1 -v -run '^TestGo2tla' ./shop | sed -e 's/  \[go.*//' -e '/final state:/d'
+```
+
+`sed` cuts the memory dump that follows each step. If the check fails, skips or stops, use the go2tla-check-result skill.
+
+Done when you have read the result of every test in its final form, the control included. A run that is still queued or in the background has no result, so wait for it before you report.
+
+If the real function breaks the rule, you have found a bug, and that test stays red until the code is fixed. Show in a second test that the scenario can pass: `Verify` it on a copy with the missing protection put back, and show that the copy still reaches the states of step 6. Once the code is fixed, drop that copy and keep the old form as the control.
+
+In CI the ordinary `go test ./...` runs the check. The job must install the checker: with `CI` set a missing one fails the test, and elsewhere the test skips and the package still says `ok`.
+
+## 9. Say what it proves
+
+Report the callers, the setup and the rule, then the limits that apply here:
+
+- It covers these callers, once each, from this setup. A third caller or another start is not covered.
+- It assumes no data race.
+- Stubbed calls do what the stub says. Other library results are samples.
+- A callback that a library keeps and runs later is not run, and a timeout never passes.
+
+Write "holds in every order of these callers", not "is free of races".

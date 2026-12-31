@@ -58,7 +58,7 @@ func expected(t testing.TB, err error, contract, name string) *Violation {
 		want = "a deadlock"
 	}
 	if err == nil {
-		t.Fatalf("go2tla: expected %s, but every interleaving satisfies %s", want, contract)
+		t.Fatalf("go2tla: expected %s, but every interleaving satisfies %s", want, cmp.Or(contract, "the scenario's rules"))
 	}
 	unchecked(t, err)
 	if _, stopped := errors.AsType[*Unfinished](err); stopped {
@@ -158,10 +158,11 @@ type LoopSite struct {
 
 func (u *Unfinished) Error() string {
 	var b strings.Builder
+	searched := cmp.Or(u.Contract, "the scenario")
 	if u.Reason != "" {
-		return fmt.Sprintf("go2tla: the search of %s was stopped: %s Nothing was proven.", u.Contract, u.Reason)
+		return fmt.Sprintf("go2tla: the search of %s was stopped: %s Nothing was proven.", searched, u.Reason)
 	}
-	fmt.Fprintf(&b, "go2tla: the search of %s was stopped after %s, %s from the initial state, with more left to explore. Nothing was proven.", u.Contract, count(u.States, "distinct state"), count(u.Depth, "step"))
+	fmt.Fprintf(&b, "go2tla: the search of %s was stopped after %s, %s from the initial state, with more left to explore. Nothing was proven.", searched, count(u.States, "distinct state"), count(u.Depth, "step"))
 	if u.scenario && u.Limit > 0 && u.States > u.Limit && u.Depth > 0 && len(u.Loops) > 0 {
 		fmt.Fprintf(&b, "\nThe limit is %s.\nThese loops are in the code the callers run. One that keeps counting across calls on a sync type makes a new state on each turn, and the search then never ends:", count(u.Limit, "state"))
 		for _, l := range u.Loops {
