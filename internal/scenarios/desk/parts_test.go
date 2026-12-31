@@ -200,6 +200,19 @@ func TestAReturnedValueIsNotNamedAfterADeferredCall(t *testing.T) {
 	}
 }
 
+// The states alone show that the next call has nothing for its deferred call yet.
+// That is no value the caller keeps.
+func TestStatesAloneKeepNothingForACallNotDeferredYet(t *testing.T) {
+	v := go2tla.Scenario[*Hall]{
+		Setup: newHall, Actors: map[string]func(*Hall){"Ann": (*Hall).Visits},
+		Rules: map[string]func(*Hall) bool{"Rule": func(*Hall) bool { return !go2tla.Done("Ann") }},
+	}.ExpectViolation(t, "Rule")
+	text := strings.Join(v.Steps, "\n")
+	if strings.Contains(text, "keeps for a deferred call") || strings.Count(text, "Ann defers h.mu.Unlock() with h = Hall") != 3 || !strings.Contains(text, "Ann has run the deferred h.mu.Unlock()") {
+		t.Errorf("want what each call defers, and nothing kept before it does:\n%s", text)
+	}
+}
+
 // The text of a step that the checker could not take again is what the states
 // show. It claims no change in what may be another call either.
 func TestATextWithoutTheWayClaimsNoChangeInAnotherCall(t *testing.T) {

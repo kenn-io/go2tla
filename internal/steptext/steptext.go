@@ -1149,6 +1149,8 @@ func (s *step) locals() {
 				continue
 			case slot.Part != "" && certain && s.arms(slot, slots, alive(slot), was, is):
 				continue
+			case slot.Part != "" && cleared(slot, slots, is, now):
+				continue
 			case same(old, now) && slot.Var == "" && (slot.Returns || slot.From != "") && !slot.Beside && !noNews(slot.Type, now):
 				if at, ok := s.givenAgain(actor, slot, old); ok && slot.Live {
 					s.follow(at, func() { s.keeps(actor, slot, now) })
@@ -1270,12 +1272,32 @@ func (s *step) kept(armed extract.Slot, slots []extract.Slot, locals *node) stri
 // arms reports whether the step ran the defer statement that keeps slot, whose
 // line then has what it keeps.
 func (s *step) arms(slot extract.Slot, slots []extract.Slot, live bool, was, is *node) bool {
-	i := slices.IndexFunc(slots, func(other extract.Slot) bool { return other.Key == slot.Armed })
-	if i < 0 {
+	armed, ok := armedBy(slot, slots)
+	if !ok {
 		return false
 	}
-	now, ok := find(is, slots[i])
-	return ok && now.text == "TRUE" && s.earlier(slots[i], live, was).text != "TRUE"
+	now, ok := find(is, armed)
+	return ok && now.text == "TRUE" && s.earlier(armed, live, was).text != "TRUE"
+}
+
+// cleared reports a slot that keeps nothing for a deferred call: its defer
+// statement has not run, and it has its zero, as when the function is entered.
+func cleared(slot extract.Slot, slots []extract.Slot, is, now *node) bool {
+	armed, ok := armedBy(slot, slots)
+	if !ok || !same(now, parse(slot.Zero)) {
+		return false
+	}
+	state, ok := find(is, armed)
+	return ok && state.text != "TRUE"
+}
+
+// armedBy finds the slot that says whether the defer statement of slot has run.
+func armedBy(slot extract.Slot, slots []extract.Slot) (extract.Slot, bool) {
+	i := slices.IndexFunc(slots, func(other extract.Slot) bool { return other.Key == slot.Armed })
+	if i < 0 {
+		return extract.Slot{}, false
+	}
+	return slots[i], true
 }
 
 func (s *step) local(actor string, slot extract.Slot, was, is *node, kept func() string) {
