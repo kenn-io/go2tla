@@ -272,6 +272,8 @@ func (l *lowerer) oneOf(call *ast.CallExpr, made madeUp, t types.Type, own strin
 	if len(more) == 0 {
 		return own
 	}
+	// Each has durations of its own, which what is kept here names from now on.
+	own = l.ownLengths(own)
 	key := l.local("made", t)
 	values := "{" + strings.Join(append([]string{own}, more...), ", ") + "}"
 	if l.giving.chosen != "" {

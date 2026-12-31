@@ -112,6 +112,9 @@ func (l *lowerer) callOnFirst(call *ast.CallExpr, fn *types.Func, recv types.Typ
 	}
 	fun := l.methodSelector(first, call.Lparen, fn.Name(), sel)
 	inner := &ast.CallExpr{Fun: fun, Lparen: call.Lparen, Args: call.Args[1:], Ellipsis: call.Ellipsis, Rparen: call.Rparen}
+	if l.receivers != nil && l.receivers.facts.rewritten != nil {
+		l.receivers.facts.rewritten[idOf(inner)] = l.id(call)
+	}
 	l.call(inner)
 	l.setResults(call, l.results[inner]...)
 	delete(l.results, inner)

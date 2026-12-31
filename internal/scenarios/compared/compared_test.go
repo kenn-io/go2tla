@@ -69,10 +69,16 @@ func TestABranchOnALibraryResultIsTaken(t *testing.T) {
 		"held":      {(*box).held, "101"},
 		"holding":   {(*box).holding, "101"},
 		"expressed": {(*box).expressed, "100"},
+		"copied":    {(*box).throughCopy, "6"},
+		"allocated": {(*box).allocated, "6"},
+		"by type":   {(*box).byType, "101"},
+		"by stored": {(*box).byStoredType, "101"},
+		"replaced":  {(*box).replaced, "429"},
 		"raised by": {(*box).raisedBy, "6"},
 		"added to":  {(*box).addedTo, "5"},
 		"errno":     {(*box).errno, "/no/such/file"},
 		"recursive": {(*box).recursive, "6"},
+		"circled":   {(*box).circled, "07"},
 		"digest":    {(*box).digest, "48"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -91,6 +97,8 @@ func TestABranchOnALibraryResultIsTaken(t *testing.T) {
 func TestABranchNoResultTakesIsNotTaken(t *testing.T) {
 	scenariotest.Verify(t, fresh, (*box).never, "NoHit", noHit)
 	scenariotest.Verify(t, fresh, (*box).kept, "NoHit", noHit)
+	// A duration keeps the one length it has beside a number that varies.
+	scenariotest.Verify(t, fresh, (*box).steady, "NoHit", noHit)
 }
 
 // A rule compares too: this one holds for -1, 0 and 1 only.
@@ -145,6 +153,7 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 		"a length in bytes":     {(*box).bytes, "a text of more than forty characters, in all", "len([]byte(strings.TrimSpace(b.in))) > 40 at compared.go"},
 		"a character of a text": {(*box).searched, "aX", "r == 'X' at compared.go"},
 		"a value of a map":      {(*box).valued, `{"a": 1099511627777}`, "n > 1 << 40 at compared.go"},
+		"a length of encoded":   {(*box).encoded, "ab", "len(string(raw)) == 4 at compared.go"},
 		"a length kept first":   {(*box).measuredLater, "abc", "compares what the code computes from"},
 		"its length as text":    {(*box).measured, "abc", "compares what the code computes from"},
 		"elements of one array": {(*box).elements, "48", "sum[1] != sum[2] at compared.go"},

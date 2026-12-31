@@ -35,6 +35,17 @@ type callID struct{ pos, end token.Pos }
 
 func idOf(call *ast.CallExpr) callID { return callID{call.Pos(), call.Rparen} }
 
+// id is idOf the call as written, where the lowerer reads T.m(x) as x.m().
+func (l *lowerer) id(call *ast.CallExpr) callID {
+	id := idOf(call)
+	if l.receivers != nil {
+		if written, ok := l.receivers.facts.rewritten[id]; ok {
+			return written
+		}
+	}
+	return id
+}
+
 // madeUp names a number or a text the policy makes up: a result of a call by its
 // place, or what the call writes through an argument, whose place writtenAt gives.
 // In a struct it is a field, and otherwise field is nil. In a map it is the key or
@@ -46,10 +57,14 @@ type madeUp struct {
 	key   bool
 }
 
-func placeAt(call *ast.CallExpr, at int) madeUp { return madeUp{call: idOf(call), at: at} }
+func (l *lowerer) placeAt(call *ast.CallExpr, at int) madeUp {
+	return madeUp{call: l.id(call), at: at}
+}
 
 // keyAt is the place of the key of a map the call makes up.
-func keyAt(call *ast.CallExpr, at int) madeUp { return madeUp{call: idOf(call), at: at, key: true} }
+func (l *lowerer) keyAt(call *ast.CallExpr, at int) madeUp {
+	return madeUp{call: l.id(call), at: at, key: true}
+}
 
 func writtenAt(argument int) int { return -1 - argument }
 
@@ -66,6 +81,8 @@ type flowFacts struct {
 	// place, and names the function each call names.
 	own   map[madeUp]ownValues
 	names map[callID]string
+	// rewritten gives the call as written for one the lowerer writes for it.
+	rewritten map[callID]callID
 }
 
 type ownValues struct {
@@ -76,7 +93,7 @@ type ownValues struct {
 }
 
 func newFlowFacts(rules []GoRule) flowFacts {
-	facts := flowFacts{map[ast.Node]bool{}, map[callID][]ast.Node{}, map[madeUp][]types.Type{}, map[madeUp]ast.Expr{}, map[madeUp]ownValues{}, map[callID]string{}}
+	facts := flowFacts{map[ast.Node]bool{}, map[callID][]ast.Node{}, map[madeUp][]types.Type{}, map[madeUp]ast.Expr{}, map[madeUp]ownValues{}, map[callID]string{}, map[callID]callID{}}
 	for _, rule := range rules {
 		facts.bodies[rule.Func] = true
 	}
@@ -93,7 +110,7 @@ func (l *lowerer) runsBody(call *ast.CallExpr, node ast.Node) {
 	if call == nil {
 		return
 	}
-	if id := idOf(call); !slices.Contains(l.receivers.facts.runs[id], node) {
+	if id := l.id(call); !slices.Contains(l.receivers.facts.runs[id], node) {
 		l.receivers.facts.runs[id] = append(l.receivers.facts.runs[id], node)
 	}
 }
@@ -114,7 +131,7 @@ func (l *lowerer) makesUp(made madeUp, name string, t types.Type) {
 
 // makesUpIn records that the call writes what it makes up through its argument.
 func (l *lowerer) makesUpIn(call *ast.CallExpr, argument int, t types.Type) {
-	made := madeUp{call: idOf(call), at: writtenAt(argument)}
+	made := l.placeAt(call, writtenAt(argument))
 	l.makesUp(made, l.supplierName(call), t)
 	if l.receivers != nil && l.receivers.facts.into != nil && !l.ownMethod {
 		l.receivers.facts.into[made] = call.Args[argument]
@@ -219,6 +236,9 @@ const (
 const maxFlowSteps = 4
 
 func (f *flow) step(s flowStep) *flowStep {
+	if s.before != nil && s.before.op == s.op && (s.op == pieceOf || s.op == textOf) {
+		return s.before // A part of a part is one.
+	}
 	s.n = 1
 	if s.before != nil {
 		s.n = s.before.n + 1
@@ -579,7 +599,7 @@ func (f *flow) origins(refs []flowRef) flowOrigins {
 		case madeUp:
 			from.key = from.key || r.key
 			own, ok := f.facts.own[from]
-			if !ok || !isString(own.t) && r.steps.has(lengthOf) {
+			if !ok || !isString(own.t) && r.steps.has(lengthOf) && !r.steps.has(textOf) {
 				// Not a number or a text, as an iterator, or the length of a
 				// slice whose elements the policy makes up.
 				out.other = true
@@ -882,6 +902,11 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 			return f.changed(f.from(call.Args[0]), flowStep{op: lengthOf})
 		}
 		return nil
+	case "new":
+		if !f.info.Types[call.Args[0]].IsType() {
+			return f.from(call.Args[0])
+		}
+		return constantFlow(constant.MakeInt64(0))
 	case "":
 	default:
 		return nil
@@ -1236,6 +1261,8 @@ func (f *flow) call(call *ast.CallExpr) {
 		// Its result tells apart what is below, equal and above.
 		f.compare(nil, token.LSS, f.from(call.Args[0]), f.from(call.Args[1]))
 		f.compare(nil, token.GTR, f.from(call.Args[0]), f.from(call.Args[1]))
+	case path == "maps" && name == "Copy":
+		f.assign(f.root(call.Args[0]), call.Args[1])
 	case path == "slices" && (name == "Contains" || name == "Index"):
 		f.compare(nil, token.EQL, f.from(call.Args[1]), f.from(call.Args[0]))
 	case path == "slices" || path == "maps":
@@ -1334,8 +1361,8 @@ func (f *flow) pass(node ast.Node, call *ast.CallExpr) {
 	case fun != nil && sel != nil && sel.Kind() == types.MethodVal:
 		args = append([]ast.Expr{fun.X}, args...)
 	case fun != nil && sel != nil && sel.Kind() == types.MethodExpr:
-	case len(lists) == 2:
-		skip = 1 // A method value.
+	case len(lists) == 2 && len(args) < count:
+		skip = 1 // A method value, which holds what it is called on.
 	}
 	if len(call.Args) == 1 {
 		if results, ok := f.info.TypeOf(call.Args[0]).(*types.Tuple); ok {
