@@ -63,7 +63,7 @@ func calling(callers ...func(*sale)) go2tla.Scenario[*sale] {
 	return check
 }
 
-const head = "go2tla: the check passed, and these conditions only ever went one way:\n"
+const head = "go2tla: the rules hold, but these conditions only ever went one way:\n"
 
 // With five items nobody is refused, so the check says nothing about a
 // refusal. With one item both ways are taken, and there is nothing to say.

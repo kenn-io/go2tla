@@ -203,7 +203,7 @@ type Report struct {
 // String is what a test logs, or "" where every condition went both ways.
 func (r Report) String() string {
 	if r.Unread {
-		return "go2tla: the check passed, but the checker's answer about which conditions went only one way is missing or cannot be read"
+		return "go2tla: the rules hold, but the checker's answer about which conditions went only one way is missing or cannot be read"
 	}
 	lines := slices.Clone(r.OneWay)
 	if len(r.Never) > 0 {
@@ -222,7 +222,7 @@ func (r Report) String() string {
 	if len(lines) == 0 {
 		return ""
 	}
-	return "go2tla: the check passed, and these conditions only ever went one way:\n  " + strings.Join(lines, "\n  ")
+	return "go2tla: the rules hold, but these conditions only ever went one way:\n  " + strings.Join(lines, "\n  ")
 }
 
 func count(n int, noun string) string {

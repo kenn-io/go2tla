@@ -188,7 +188,7 @@ Done when each result that a branch or the rule depends on has a stub that retur
 A `Verify` that passes logs the conditions of the checked code that only ever went one way in its search. `go test -v` shows the log. With `&shelf{}` in the `Setup` of step 4, which forgets the item, nobody is ever served, and `SoldOnce` still passes:
 
 ```text
-go2tla: the check passed, and these conditions only ever went one way:
+go2tla: the rules hold, but these conditions only ever went one way:
   shelf.go:15:5  s.left == 0  is never false
 ```
 

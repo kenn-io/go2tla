@@ -231,8 +231,9 @@ func generateScenario(r reader, contractModule string) (string, error) {
 func verifyScenario(t testing.TB, r reader, contract string, opts []Option) {
 	t.Helper()
 	var oneWay oneway.Report
-	Report(t, checkScenario(TestContext(t), r, contract, append(slices.Clip(opts), OneWay(&oneWay))))
+	err := checkScenario(TestContext(t), r, contract, append(slices.Clip(opts), OneWay(&oneWay)))
 	LogOneWay(t, oneWay)
+	Report(t, err)
 }
 
 func expectScenarioViolation(t testing.TB, r reader, contract, name string, opts []Option) *Violation {

@@ -751,7 +751,7 @@ A `Scenario` can pass even when the same rule fails in Go. Check these assumptio
 When `Verify` on `Scenario` or `SourceScenario` passes, it logs conditions of the checked code that only went one way in the whole search. No order took the other way, so the pass says nothing about the code behind it. For a five-item shelf with two callers taking one each:
 
 ```text
-go2tla: the check passed, and these conditions only ever went one way:
+go2tla: the rules hold, but these conditions only ever went one way:
   shelf.go:27:5  s.left == 0  is never true
 ```
 

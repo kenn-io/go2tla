@@ -88,8 +88,8 @@ func (s Scenario[T]) Verify(t testing.TB, opts ...Option) {
 	t.Helper()
 	var oneWay oneway.Report
 	err := engine.Scenario[T](s).Check(engine.TestContext(t), append(inner(opts), engine.OneWay(&oneWay))...)
-	engine.Report(t, public(err))
 	engine.LogOneWay(t, oneWay)
+	engine.Report(t, public(err))
 }
 
 // ExpectViolation requires a counterexample for the rule called name (or ""
@@ -139,8 +139,8 @@ func (s SourceScenario) Verify(t testing.TB, opts ...Option) {
 	t.Helper()
 	var oneWay oneway.Report
 	err := engine.SourceScenario(s).Check(engine.TestContext(t), append(inner(opts), engine.OneWay(&oneWay))...)
-	engine.Report(t, public(err))
 	engine.LogOneWay(t, oneWay)
+	engine.Report(t, public(err))
 }
 
 // ExpectViolation requires a counterexample for the rule called name (or ""
