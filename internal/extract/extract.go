@@ -49,6 +49,8 @@ type Package struct {
 	*Facts
 	// Source indexes the exact package objects in the scenario's build.
 	Source map[*types.Package]*packages.Package
+	// dirs is what trimmed made of Source.
+	dirs map[string]string
 	// Need is told of a package in Source when the lowering needs its bodies
 	// and its syntax is not loaded. It may panic to stop the lowering. Nil
 	// says no more can be loaded.

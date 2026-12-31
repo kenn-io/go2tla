@@ -1,6 +1,7 @@
 package go2tla
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"go/ast"
@@ -196,9 +197,10 @@ func listScenario(ctx context.Context, dir, path string) (*scenarioBuild, error)
 	cfg.Context = ctx
 	cfg.Mode = packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
 		packages.NeedDeps | packages.NeedModule | packages.NeedTypesSizes | packages.NeedExportFile
-	// The reader follows positions in export data back to source, even
-	// when GOFLAGS trims paths in the test binary.
-	cfg.BuildFlags = append(cfg.BuildFlags, "-trimpath=false")
+	// List the build the test binary came from. With another setting go
+	// compiles every dependency once more to get its export data.
+	settings, _ := buildSettings()
+	cfg.BuildFlags = append(cfg.BuildFlags, "-trimpath="+cmp.Or(settings["-trimpath"], "false"))
 	b := &scenarioBuild{
 		test: test, dir: dir, fset: token.NewFileSet(),
 		dirs: make(map[string][]fileStamp), metadata: make(map[string]fileStamp),

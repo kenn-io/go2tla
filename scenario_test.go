@@ -21,10 +21,11 @@ import (
 func TestScenarioWithTrimpath(t *testing.T) {
 	go2tla.ParallelGo(t)
 	scenariotest.Checker(t)
-	tests := []string{"TestAnAtomicAddIsOneStep", "TestARuleReadsAFieldInACell", "TestAStandardLibraryErrorReadsItsText"}
+	tests := []string{"TestAnAtomicAddIsOneStep", "TestARuleReadsAFieldInACell", "TestAStandardLibraryErrorReadsItsText",
+		"TestAnotherPackagesLibraryValuesRead", "TestTheListingSharesTheBuildOfTheTestBinary"}
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-trimpath", "-count=1", "-v",
 		"-run", "^("+strings.Join(tests, "|")+")$",
-		"./internal/scenarios/atomics", "./internal/extract", "./internal/scenarios/sentinels")
+		"./internal/scenarios/atomics", "./internal/extract", "./internal/scenarios/sentinels", "./internal/scenarios/libvalues", ".")
 	// Also trim paths in Go commands the reader runs unless it asks for
 	// source positions, as in repositories that set the flag globally.
 	cmd.Env = append(os.Environ(), "GOFLAGS=-trimpath", "GOROOT=")

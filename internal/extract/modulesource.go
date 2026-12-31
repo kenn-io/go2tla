@@ -11,6 +11,7 @@ import (
 	"iter"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -139,10 +140,33 @@ func (s *moduleSource) file(path, ident string) *ast.File {
 	return f
 }
 
+// trimmed gives the directory of each package of the build by the name
+// go build -trimpath puts in place of it: the import path, with the version
+// after the path of a module that has one.
+func (p *Package) trimmed() map[string]string {
+	if p.dirs == nil {
+		p.dirs = make(map[string]string, len(p.Source))
+		for _, listed := range p.Source {
+			if len(listed.GoFiles) == 0 {
+				continue
+			}
+			name := listed.PkgPath
+			if m := listed.Module; m != nil && m.Version != "" {
+				name = m.Path + "@" + m.Version + strings.TrimPrefix(name, m.Path)
+			}
+			p.dirs[name] = filepath.Dir(listed.GoFiles[0])
+		}
+	}
+	return p.dirs
+}
+
 // importedPosition resolves export data in the importer's file set.
 // Positions there may overlap positions in the scenario's own files.
 func (p *Package) importedPosition(pos token.Pos) token.Position {
 	at := cmp.Or(p.Imported, p.Fset).Position(pos)
+	if dir, ok := p.trimmed()[path.Dir(at.Filename)]; ok {
+		at.Filename = filepath.Join(dir, path.Base(at.Filename))
+	}
 	// Export data names the files of the standard library from $GOROOT.
 	if rest, ok := strings.CutPrefix(at.Filename, "$GOROOT/"); ok && goRoot() != "" {
 		at.Filename = filepath.Join(goRoot(), rest)
