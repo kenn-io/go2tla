@@ -144,6 +144,8 @@ type Program struct {
 	// boxes lists the types the program puts in an interface, in the order
 	// the reader met them.
 	boxes []*boxType
+	// typeTags holds each tag the code asks for, with the identity of its type.
+	typeTags map[typeTag]string
 	// runs holds the operators that say, for a type an interface given to a
 	// library holds, which of its methods may write (see judgeRuns).
 	runs []string

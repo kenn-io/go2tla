@@ -1,8 +1,10 @@
 package errors
 
 import (
+	"strings"
 	"testing"
 
+	"go.kenn.io/go2tla"
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
@@ -31,4 +33,14 @@ func TestASwitchTellsThemApart(t *testing.T) {
 	}
 	scenariotest.Verify(t, New, (*Desk).Tells, "Tells", tells1)
 	scenariotest.Breaks(t, New, (*Desk).Tells, "Swapped", tells2)
+}
+
+// The model's own name for an error of the library counts as a type that prints
+// alike, also where the program makes no such error.
+func TestALibrarysErrorCountsAsAlike(t *testing.T) {
+	check := go2tla.Scenario[*Desk]{Setup: New, Actors: map[string]func(*Desk){"a": (*Desk).Plain}}
+	path := scenariotest.Contract(t, "Differs", "EXTENDS GoData\nDiffers == goHeap[goRoot][\"Got\"] # <<\"*errors.errorString\", 1>>\n", "INVARIANT Differs")
+	if err := scenariotest.WithContract(check, path).Check(t.Context()); err == nil || !strings.Contains(err.Error(), "GoTypeOf") {
+		t.Errorf("want the contract refused, got: %v", err)
+	}
 }

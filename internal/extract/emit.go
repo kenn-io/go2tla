@@ -691,7 +691,7 @@ GoAsAll(h, es, name) == IF es = <<>> THEN [r |-> "no", e |-> %[5]s]
   ELSE h[o]]
 `)
 	}
-	return tla.Order(b.String()+body+rules) + "====\n"
+	return p.plainTags(tla.Order(b.String()+body+rules) + "====\n")
 }
 
 func stepOperatorNames(spawns bool) (state, commit string) {

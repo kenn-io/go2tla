@@ -24,8 +24,6 @@ func newLowerer(pkg Package, p *Program) *lowerer {
 
 // lowerer turns the functions of a scenario into routines.
 type lowerer struct {
-	// typeTags holds the identity of the type each tag stands for.
-	typeTags map[string]string
 	// contract is set where the scenario has no rules in Go: a TLA+ contract
 	// reads the model.
 	contract bool

@@ -68,7 +68,7 @@ func TestTagsOfTypesMadeOfOthers(t *testing.T) {
 	}
 	x, y := pkg("x/box"), pkg("y/box")
 	home := types.NewPackage("home", "home")
-	l := &lowerer{home: Package{Pkg: home}}
+	l := &lowerer{home: Package{Pkg: home}, p: &Program{}}
 	field := func(t types.Type) types.Type {
 		return types.NewStruct([]*types.Var{types.NewField(token.NoPos, home, "F", t, false)}, nil)
 	}
@@ -95,14 +95,20 @@ func TestTagsOfTypesMadeOfOthers(t *testing.T) {
 	}
 }
 
-// A struct type with a tag prints with quotes, which a contract escapes.
-func TestAPairWithAnEscapedName(t *testing.T) {
-	const printed = `struct { T box.T "json:\"t\"" }`
-	p := &Program{boxes: []*boxType{{typeTag: typeTag{ownName(printed, "type", "x"), printed}}}}
-	if got := p.WrittenPair("R == x # <<" + quote(printed) + ", 1>>"); got != printed {
-		t.Errorf("found %q", got)
+// A module names a type as Go prints it, unless the program has two types that
+// print so. A sentinel is no second type.
+func TestOnlyTypesThatPrintAlikeKeepTheirHash(t *testing.T) {
+	one, two := typeTag{ownName("uuid.UUID", "type", "x"), "uuid.UUID"}, typeTag{ownName("uuid.UUID", "type", "y"), "uuid.UUID"}
+	text := quote(one.tag) + quote(errorTag.tag)
+	alone := &Program{typeTags: map[typeTag]string{one: "x"}, boxes: []*boxType{{typeTag: sentinelTag("io.EOF"), library: true}}}
+	if got, want := alone.plainTags(text), `"uuid.UUID""*errors.errorString"`; got != want {
+		t.Errorf("got %s, want %s", got, want)
 	}
-	if got := p.WrittenPair("R == GoTypeOf(x) = " + quote(printed)); got != "" {
-		t.Errorf("found %q", got)
+	both := &Program{typeTags: map[typeTag]string{one: "x", two: "y"}}
+	if got, want := both.plainTags(text), quote(one.tag)+`"*errors.errorString"`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if got := both.PrintedTypes(text); got != `"uuid.UUID"`+quote(errorTag.tag) {
+		t.Errorf("a state reads %s", got)
 	}
 }

@@ -14,8 +14,9 @@ import (
 )
 
 type desk struct {
-	mu  sync.Mutex
-	got int
+	mu   sync.Mutex
+	got  int
+	kept any
 }
 
 func fresh() *desk { return &desk{} }
@@ -77,6 +78,21 @@ func isGoogles(x any) bool {
 
 func (d *desk) switchGoogles() { d.note(isGoogles(uuid.UUID{})) }
 func (d *desk) switchOwn()     { d.note(isGoogles(stduuid.UUID{})) }
+
+// keepGoogles and keepOwn put one UUID in a field, beside a switch on both.
+func (d *desk) keepGoogles() {
+	d.mu.Lock()
+	d.kept = uuid.UUID{}
+	d.mu.Unlock()
+	d.note(isGoogles(d.kept))
+}
+
+func (d *desk) keepOwn() {
+	d.mu.Lock()
+	d.kept = stduuid.UUID{}
+	d.mu.Unlock()
+	d.note(isGoogles(d.kept))
+}
 
 func (d *desk) sameKey() {
 	d.note(context.WithValue(context.Background(), uuid.UUID{}, "x").Value(uuid.UUID{}) != nil)

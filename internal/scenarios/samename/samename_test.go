@@ -1,8 +1,10 @@
 package samename
 
 import (
+	"strings"
 	"testing"
 
+	"go.kenn.io/go2tla"
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
@@ -31,4 +33,36 @@ func TestTypesThatPrintAlike(t *testing.T) {
 		{"one local type", (*desk).sameLocal, 1, is1, is2},
 		{"the local types of two functions", (*desk).otherLocal, 2, is2, is1},
 	})
+}
+
+// A contract reads each of two types that print alike by the name Go prints.
+func TestAContractReadsTypesThatPrintAlike(t *testing.T) {
+	for name, run := range map[string]func(*desk){"one": (*desk).keepGoogles, "other": (*desk).keepOwn} {
+		check := go2tla.Scenario[*desk]{Setup: fresh, Actors: map[string]func(*desk){"a": run}}
+		named := func(want string) string {
+			return scenariotest.Contract(t, "Named", "EXTENDS GoData\nNamed == GoDone(\"a\") => GoTypeOf(goHeap[goRoot][\"kept\"]) = \""+want+"\"\n", "INVARIANT Named")
+		}
+		scenariotest.WithContract(check, named("uuid.UUID")).Verify(t)
+		text := scenariotest.WithContract(check, named("other")).ExpectViolation(t, "Named").Error()
+		if !strings.Contains(text, "uuid.UUID") || strings.Contains(text, "uuid.UUID~") {
+			t.Errorf("%s: the text shows the tag, or no type: %s", name, text)
+		}
+	}
+}
+
+// A pair with the name of such a type equals nothing, so a contract that has
+// the name in a string is refused, and one of a type that prints alone is not.
+func TestAContractWritesNoPairOfATypeThatPrintsAlike(t *testing.T) {
+	check := go2tla.Scenario[*desk]{Setup: fresh, Actors: map[string]func(*desk){"a": (*desk).keepOwn}}
+	for name, body := range map[string]string{
+		"a pair": "Differs == goHeap[goRoot][\"kept\"] # <<\"uuid.UUID\", <<1>>>>\n",
+		"a name": "UUID == \"uuid.UUID\"\nDiffers == goHeap[goRoot][\"kept\"] # <<UUID, <<1>>>>\n",
+	} {
+		err := scenariotest.WithContract(check, scenariotest.Contract(t, "Differs", "EXTENDS GoData\n"+body, "INVARIANT Differs")).Check(t.Context())
+		if want := `Ask for the type with GoTypeOf(x) = "uuid.UUID"`; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: want %q, got: %v", name, want, err)
+		}
+	}
+	alone := scenariotest.Contract(t, "Differs", "EXTENDS GoData\nDiffers == goHeap[goRoot][\"kept\"] # <<\"box.T\", 1>>\n", "INVARIANT Differs")
+	scenariotest.WithContract(check, alone).Verify(t)
 }

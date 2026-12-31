@@ -388,11 +388,11 @@ func Sentinel(id string) (string, bool) {
 	return name, ok && !strings.HasPrefix(name, "&")
 }
 
-// BoxedType gives the type a tag of an interface value stands for, or nil for
-// one that stands for no type of the code.
+// BoxedType gives the type a state names in an interface, or nil for one that
+// stands for no type of the code. A name with no hash is that of one type.
 func (p *Program) BoxedType(tag string) types.Type {
 	for _, b := range p.boxes {
-		if b.tag == tag && !b.library {
+		if (b.tag == tag || b.printed == tag) && !b.library {
 			return b.typ
 		}
 	}

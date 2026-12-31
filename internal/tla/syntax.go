@@ -77,39 +77,6 @@ func Code(text string) string {
 	return out.String()
 }
 
-// WithoutComments leaves the comments of a module that somebody wrote out: from
-// \\* to the end of the line, and between (* and *), which nest.
-func WithoutComments(text string) string {
-	var out strings.Builder
-	depth := 0
-	for i := 0; i < len(text); i++ {
-		switch rest := text[i:]; {
-		case strings.HasPrefix(rest, "(*"):
-			depth++
-			i++
-		case depth > 0 && strings.HasPrefix(rest, "*)"):
-			depth--
-			i++
-			out.WriteByte(' ')
-		case depth > 0:
-		case strings.HasPrefix(rest, `\*`):
-			end := strings.IndexByte(rest, '\n')
-			if end < 0 {
-				return out.String()
-			}
-			i += end
-			out.WriteByte('\n')
-		case text[i] == '"':
-			end := min(SkipString(text, i), len(text)-1)
-			out.WriteString(text[i : end+1])
-			i = end
-		default:
-			out.WriteByte(text[i])
-		}
-	}
-	return out.String()
-}
-
 // TopLevel yields byte positions outside quoted strings and balanced
 // brackets, of which the << and >> of a tuple are a pair. An unmatched
 // closing bracket can end an EXCEPT clause.

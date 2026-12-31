@@ -7,13 +7,11 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"go.kenn.io/go2tla/internal/process"
-	"go.kenn.io/go2tla/internal/tla"
 )
 
 // The model holds names it makes for itself in places where names and texts of
@@ -83,10 +81,13 @@ var sentinelTypes = map[string]string{
 }
 
 // sentinelTag is the tag of one error of the library, as io.EOF. The model
-// does not look inside it, so it has a tag no other error has.
+// does not look inside it, so it has a tag no other error has. It starts with a
+// keyword of Go, as no type does.
 func sentinelTag(name string) typeTag {
-	return typeTag{ownName(globalSite+" "+name, "sentinel"), cmp.Or(sentinelTypes[name], errorTag.printed)}
+	return typeTag{globalSite + " " + name, cmp.Or(sentinelTypes[name], errorTag.printed)}
 }
+
+func (t typeTag) sentinel() bool { return strings.HasPrefix(t.tag, globalSite+" ") }
 
 // tagType gives the tag of a type spelled can write, and reports false for any
 // other. The tag comes from the type alone, also before the program puts one
@@ -103,13 +104,13 @@ func (l *lowerer) tagType(t types.Type) (typeTag, bool) {
 		return typeTag{printed, printed}, true
 	}
 	tag := typeTag{ownName(printed, "type", identity), printed}
-	if met, seen := l.typeTags[tag.tag]; seen && met != identity {
+	if met, seen := l.p.typeTags[tag]; seen && met != identity {
 		l.refuse(token.NoPos, "%s and %s have one name in the model, %s, which is a defect of go2tla: please report it", met, identity, tag.tag)
 	}
-	if l.typeTags == nil {
-		l.typeTags = map[string]string{}
+	if l.p.typeTags == nil {
+		l.p.typeTags = map[typeTag]string{}
 	}
-	l.typeTags[tag.tag] = identity
+	l.p.typeTags[tag] = identity
 	return tag, true
 }
 
@@ -206,32 +207,99 @@ func declName(decl ast.Decl) string {
 	return ""
 }
 
-// allTags lists the tags a state of the program may hold.
-func (p *Program) allTags() []typeTag {
-	all := append([]typeTag{}, ownTags...)
+// sharedTags lists the tags of the types that print as another type of the
+// program does, or as one of the library's, in the order of the tags.
+//
+// The rest need no hash for people to tell them apart, and a contract may write
+// the value of an interface as <<"*x.fault", id>>. So the module is written with
+// the name Go prints for each type that shares it with no other (see plainTags).
+func (p *Program) sharedTags() []typeTag {
+	var shared []typeTag
+	for t := range p.hashedTags() {
+		for other := range p.hashedTags() {
+			if t != other && t.printed == other.printed {
+				shared = append(shared, t)
+				break
+			}
+		}
+	}
+	slices.SortFunc(shared, func(a, b typeTag) int { return strings.Compare(a.tag, b.tag) })
+	return shared
+}
+
+// hashedTags is the set of the tags with a hash that the program may use.
+func (p *Program) hashedTags() map[typeTag]bool {
+	all := map[typeTag]bool{}
+	for _, t := range ownTags {
+		all[t] = true
+	}
+	for t := range p.typeTags {
+		all[t] = true
+	}
 	for _, b := range p.boxes {
-		if b.tag != b.printed && !slices.Contains(ownTags, b.typeTag) {
-			all = append(all, b.typeTag)
+		if b.tag != b.printed && !b.sentinel() {
+			all[b.typeTag] = true
 		}
 	}
 	return all
 }
 
+// plainTags writes the text of a module with the name Go prints for each type
+// that no other prints as.
+func (p *Program) plainTags(module string) string {
+	shared := p.sharedTags()
+	var pairs []string
+	for t := range p.hashedTags() {
+		if !slices.Contains(shared, t) {
+			pairs = append(pairs, quote(t.tag), quote(t.printed))
+		}
+	}
+	return strings.NewReplacer(pairs...).Replace(module)
+}
+
+// renamedTags lists the tags in the module that are not what Go prints.
+func (p *Program) renamedTags() []typeTag {
+	tags := p.sharedTags()
+	for _, b := range p.boxes {
+		if b.sentinel() {
+			tags = append(tags, b.typeTag)
+		}
+	}
+	return tags
+}
+
 // typeOf gives a contract, and what the model prints, the type an interface
 // holds as Go prints it.
 func (p *Program) typeOf() string {
-	var b strings.Builder
-	b.WriteString("\\* The type an interface holds, as Go prints it with %T, and its value.\nGoTypeOf(x) ==\n  CASE ")
-	for _, t := range p.allTags() {
-		b.WriteString("x[1] = " + quote(t.tag) + " -> " + quote(t.printed) + "\n    [] ")
+	name := "x[1]"
+	if shared := p.renamedTags(); len(shared) > 0 {
+		cases := make([]string, len(shared))
+		for i, t := range shared {
+			cases[i] = "x[1] = " + quote(t.tag) + " -> " + quote(t.printed)
+		}
+		name = "CASE " + strings.Join(cases, " [] ") + " [] OTHER -> x[1]"
 	}
-	b.WriteString("OTHER -> x[1]\nGoValueOf(x) == x[2]\n")
-	return b.String()
+	return "\\* The type an interface holds, as Go prints it with %T, and its value.\nGoTypeOf(x) == " + name + "\nGoValueOf(x) == x[2]\n"
 }
 
-// TypeName gives the type of a tag as Go prints it.
+// WritesAlike gives the name of a type that prints as another type of the program
+// does, where a line of a contract has it in a string and no GoTypeOf, or "".
+// The state holds a tag for such a type, so <<"uuid.UUID", v>> equals nothing,
+// and a rule may hold for that reason.
+func (p *Program) WritesAlike(contract string) string {
+	for _, t := range p.sharedTags() {
+		for line := range strings.Lines(contract) {
+			if strings.Contains(line, quote(t.printed)) && !strings.Contains(line, "GoTypeOf(") {
+				return t.printed
+			}
+		}
+	}
+	return ""
+}
+
+// TypeName gives the type a state names in an interface as Go prints it.
 func (p *Program) TypeName(tag string) string {
-	for _, t := range p.allTags() {
+	for _, t := range p.renamedTags() {
 		if t.tag == tag {
 			return t.printed
 		}
@@ -239,58 +307,10 @@ func (p *Program) TypeName(tag string) string {
 	return tag
 }
 
-// WrittenPair gives the type of an interface value that a module of a contract
-// writes as a pair with the name Go prints, as <<"*x.fault", id>>, or "". The
-// state holds a tag there, so the two would never be equal, and a rule that
-// says they differ would hold for that reason. The name may be written there or
-// be what a definition of one of the modules is.
-func (p *Program) WrittenPair(modules ...string) string {
-	printed := map[string]bool{}
-	for _, b := range p.boxes {
-		if b.tag != b.printed {
-			printed[b.printed] = true
-		}
-	}
-	defined := map[string]string{}
-	var codes []string
-	for _, text := range modules {
-		code := tla.WithoutComments(text)
-		codes = append(codes, code)
-		for _, m := range textDefinition.FindAllStringSubmatch(code, -1) {
-			if name, ok := tla.Unquote(m[2]); ok {
-				defined[m[1]] = name
-			}
-		}
-	}
-	for _, code := range codes {
-		for _, m := range pairStart.FindAllStringSubmatch(code, -1) {
-			name, ok := tla.Unquote(m[1])
-			if !ok {
-				name = defined[m[1]]
-			}
-			if printed[name] {
-				return name
-			}
-		}
-	}
-	return ""
-}
-
-const tlaString = `"(?:[^"\\]|\\.)*"`
-
-var (
-	pairStart      = regexp.MustCompile(`<<\s*(` + tlaString + `|\w+)\s*,`)
-	textDefinition = regexp.MustCompile(`(?m)^\s*(\w+)\s*==\s*(` + tlaString + `)\s*$`)
-)
-
 // PrintedTypes writes the types in the text of a state as Go prints them.
 func (p *Program) PrintedTypes(text string) string {
-	if !strings.Contains(text, "~") {
-		return text
+	for _, t := range p.renamedTags() {
+		text = strings.ReplaceAll(text, quote(t.tag), quote(t.printed))
 	}
-	var pairs []string
-	for _, t := range p.allTags() {
-		pairs = append(pairs, quote(t.tag), quote(t.printed))
-	}
-	return strings.NewReplacer(pairs...).Replace(text)
+	return text
 }

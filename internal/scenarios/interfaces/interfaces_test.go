@@ -2,9 +2,6 @@ package interfaces
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 
 	"go.kenn.io/go2tla/internal/scenariotest"
@@ -42,49 +39,13 @@ func TestAContractReadsTheTypeAnInterfaceHolds(t *testing.T) {
 	}
 	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), rule(name)).Verify(t)
 	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), rule("*interfaces.other")).ExpectViolation(t, "Held")
-	// The type and the value.
+	// The whole value, as the reference writes it.
 	whole := func(want string) string {
-		return scenariotest.Contract(t, "Whole", "EXTENDS GoData\nWhole == GoDone(\"A\") => LET e == goHeap[goRoot][\"err\"] IN "+want+"\n", "INVARIANT Whole")
+		return scenariotest.Contract(t, "Whole", "EXTENDS GoData\nWhole == GoDone(\"A\") => goHeap[goRoot][\"err\"] = "+want+"\n", "INVARIANT Whole")
 	}
-	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), whole(`GoTypeOf(e) = "*interfaces.fault" /\ GoValueOf(e) = "fault@interfaces.go:50#A.1"`)).Verify(t)
-	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), whole(`GoTypeOf(e) = "*interfaces.fault" /\ GoValueOf(e) = "fault@interfaces.go:59#A.1"`)).ExpectViolation(t, "Whole")
-	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).nilErrorControl), whole(`e = <<"", "">>`)).Verify(t)
-}
-
-// The state holds a tag in place of the type's name, so a contract that writes
-// the pair by hand would find it unequal to every value, and is refused.
-func TestAContractWritesNoPairWithATypesName(t *testing.T) {
-	const pair = `goHeap[goRoot]["err"] # <<"*interfaces.fault", "fault@interfaces.go:50#A.1">>`
-	check := scenariotest.Actor(fresh, (*box).samePointer)
-	for name, tc := range map[string]struct {
-		body, helper string
-		refused      bool
-	}{
-		"in the rule":            {"EXTENDS GoData\nPair == " + pair + "\n", "", true},
-		"over two lines":         {"EXTENDS GoData\nPair == goHeap[goRoot][\"err\"] # <<\n  \"*interfaces.fault\"\n  , \"x\">>\n", "", true},
-		"with a name for it":     {"EXTENDS GoData\nFault == \"*interfaces.fault\"\nPair == goHeap[goRoot][\"err\"] # <<Fault, \"x\">>\n", "", true},
-		"in a module it extends": {"EXTENDS GoData, Helper\nPair == Differs\n", "EXTENDS GoData\nDiffers == " + pair + "\n", true},
-		"in an instance":         {"EXTENDS GoData\nH == INSTANCE Helper\nPair == H!Differs\n", "EXTENDS GoData\nDiffers == " + pair + "\n", true},
-		"in comments":            {"EXTENDS GoData\n\\* " + pair + "\n(* " + pair + " (* and *) again " + pair + " *)\nPair == GoValueOf(goHeap[goRoot][\"err\"]) # \"x\"\n", "", false},
-		"a type of no package":   {"EXTENDS GoData\nPair == goHeap[goRoot][\"err\"] # <<\"int\", 1>>\n", "", false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			path := scenariotest.Contract(t, "Pair", tc.body, "INVARIANT Pair")
-			if tc.helper != "" {
-				if err := os.WriteFile(filepath.Join(filepath.Dir(path), "Helper.tla"), []byte("---- MODULE Helper ----\n"+tc.helper+"====\n"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if !tc.refused {
-				scenariotest.WithContract(check, path).Verify(t)
-				return
-			}
-			err := scenariotest.WithContract(check, path).Check(t.Context())
-			if want := `Compare GoTypeOf(x) with "*interfaces.fault"`; err == nil || !strings.Contains(err.Error(), want) {
-				t.Errorf("want %q, got: %v", want, err)
-			}
-		})
-	}
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), whole(`<<"*interfaces.fault", "fault@interfaces.go:50#A.1">>`)).Verify(t)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).samePointer), whole(`<<"*interfaces.fault", "fault@interfaces.go:59#A.1">>`)).ExpectViolation(t, "Whole")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).nilErrorControl), whole(`<<"", "">>`)).Verify(t)
 }
 
 // Comparing two interfaces that hold values Go cannot compare stops the
