@@ -7,24 +7,24 @@ import (
 )
 
 func TestRefresh(t *testing.T) {
-	m := modelcheck.Model{
+	m := go2tla.Model{
 		File: "refresh.go", Function: "window.refresh",
 		Actors:     []string{"First", "Second"},
-		Sync:       map[string]modelcheck.Primitive{"w.mu": {Kind: modelcheck.Mutex}},
+		Sync:       map[string]go2tla.Primitive{"w.mu": {Kind: go2tla.Mutex}},
 		Conditions: map[string]string{"w.started": "reserved"},
 		Assigns:    map[string][]string{"w.started": {"Reserve"}},
 		Calls:      map[string][]string{"fetch": {"Request"}},
 		Closes:     map[string][]string{"w.done": {"Publish"}},
 		Receives:   map[string][]string{"w.done": {"Join"}},
 	}
-	modelcheck.Verify(t, m, "Refresh.tla")
+	go2tla.Verify(t, m, "Refresh.tla")
 
 	// Ignore the reservation so both callers fetch.
 	m.Assigns = nil
-	t.Log(modelcheck.ExpectViolation(t, m, "Refresh.tla", "SingleRefresh"))
+	t.Log(go2tla.ExpectViolation(t, m, "Refresh.tla", "SingleRefresh"))
 
 	// Move the request into the critical section at the reservation.
 	m.Assigns = map[string][]string{"w.started": {"Reserve", "Request"}}
 	m.Calls = nil
-	t.Log(modelcheck.ExpectViolation(t, m, "Refresh.tla", "UnlockedRequest"))
+	t.Log(go2tla.ExpectViolation(t, m, "Refresh.tla", "UnlockedRequest"))
 }

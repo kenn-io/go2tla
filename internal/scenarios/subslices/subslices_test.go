@@ -7,18 +7,18 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func fromLo(b *box) bool     { return !modelcheck.Done("a") || b.out == 92 && b.n == 3 }
-func fromLoToHi(b *box) bool { return !modelcheck.Done("a") || b.out == 23 && b.n == 2 }
-func toHi(b *box) bool       { return !modelcheck.Done("a") || b.out == 12 && b.n == 2 }
-func ranged(b *box) bool     { return !modelcheck.Done("a") || b.word == "docs/site/" }
+func fromLo(b *box) bool     { return !go2tla.Done("a") || b.out == 92 && b.n == 3 }
+func fromLoToHi(b *box) bool { return !go2tla.Done("a") || b.out == 23 && b.n == 2 }
+func toHi(b *box) bool       { return !go2tla.Done("a") || b.out == 12 && b.n == 2 }
+func ranged(b *box) bool     { return !go2tla.Done("a") || b.word == "docs/site/" }
 func storedThrough(b *box) bool {
-	return !modelcheck.Done("a") || b.out == 30
+	return !go2tla.Done("a") || b.out == 30
 }
-func appendedInto(b *box) bool { return !modelcheck.Done("a") || b.out == 20 && b.n == 2 }
-func atOffset(b *box) bool     { return !modelcheck.Done("a") || b.out == 30 && b.n == 12 }
-func moved(b *box) bool        { return !modelcheck.Done("a") || b.out == 3 && b.n == 3 }
-func regrown(b *box) bool      { return !modelcheck.Done("a") || b.out == 3 && b.n == 0 }
-func nilOfNil(b *box) bool     { return !modelcheck.Done("a") || b.out == 1 && b.n == 1 }
+func appendedInto(b *box) bool { return !go2tla.Done("a") || b.out == 20 && b.n == 2 }
+func atOffset(b *box) bool     { return !go2tla.Done("a") || b.out == 30 && b.n == 12 }
+func moved(b *box) bool        { return !go2tla.Done("a") || b.out == 3 && b.n == 3 }
+func regrown(b *box) bool      { return !go2tla.Done("a") || b.out == 3 && b.n == 0 }
+func nilOfNil(b *box) bool     { return !go2tla.Done("a") || b.out == 1 && b.n == 1 }
 func anything(b *box) bool     { return true }
 
 // A slice of a slice is the elements of the same array from lo to hi. Each

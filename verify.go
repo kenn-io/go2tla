@@ -1,4 +1,4 @@
-package modelcheck
+package go2tla
 
 import (
 	"cmp"
@@ -58,19 +58,19 @@ func expected(t testing.TB, err error, contract, name string) *Violation {
 		want = "a deadlock"
 	}
 	if err == nil {
-		t.Fatalf("modelcheck: expected %s, but every interleaving satisfies %s", want, contract)
+		t.Fatalf("go2tla: expected %s, but every interleaving satisfies %s", want, contract)
 	}
 	unchecked(t, err)
 	if _, stopped := errors.AsType[*Unfinished](err); stopped {
 		t.Fatal(err)
 	}
-	t.Fatalf("modelcheck: expected %s, got: %v", want, err)
+	t.Fatalf("go2tla: expected %s, got: %v", want, err)
 	return nil
 }
 
 // ErrNoChecker reports that the Everystate executable is not installed, so
 // nothing was checked. Verify and ExpectViolation skip the test for it, unless
-// the CI or MODELCHECK_REQUIRE_EVERYSTATE environment variable is set: a
+// the CI or GO2TLA_REQUIRE_EVERYSTATE environment variable is set: a
 // missing checker must not pass where the result gates a merge.
 var ErrNoChecker = errors.New("everystate is not installed")
 
@@ -79,7 +79,7 @@ const Version = "0.4.6"
 
 func unchecked(t testing.TB, err error) {
 	t.Helper()
-	if !errors.Is(err, ErrNoChecker) || os.Getenv("CI") != "" || os.Getenv("MODELCHECK_REQUIRE_EVERYSTATE") != "" {
+	if !errors.Is(err, ErrNoChecker) || os.Getenv("CI") != "" || os.Getenv("GO2TLA_REQUIRE_EVERYSTATE") != "" {
 		return
 	}
 	t.Skip(err)
@@ -102,7 +102,7 @@ func (s *search) configure(opts []Option) error {
 		opt(&o)
 	}
 	if o.maxStates < 0 {
-		return fmt.Errorf("modelcheck: MaxStates(%d): want a positive limit, or 0 for none", o.maxStates)
+		return fmt.Errorf("go2tla: MaxStates(%d): want a positive limit, or 0 for none", o.maxStates)
 	}
 	s.maxStates = o.maxStates
 	return nil
@@ -159,15 +159,15 @@ type LoopSite struct {
 func (u *Unfinished) Error() string {
 	var b strings.Builder
 	if u.Reason != "" {
-		return fmt.Sprintf("modelcheck: the search of %s was stopped: %s Nothing was proven.", u.Contract, u.Reason)
+		return fmt.Sprintf("go2tla: the search of %s was stopped: %s Nothing was proven.", u.Contract, u.Reason)
 	}
-	fmt.Fprintf(&b, "modelcheck: the search of %s was stopped after %s, %s from the initial state, with more left to explore. Nothing was proven.", u.Contract, count(u.States, "distinct state"), count(u.Depth, "step"))
+	fmt.Fprintf(&b, "go2tla: the search of %s was stopped after %s, %s from the initial state, with more left to explore. Nothing was proven.", u.Contract, count(u.States, "distinct state"), count(u.Depth, "step"))
 	if u.scenario && u.Limit > 0 && u.States > u.Limit && u.Depth > 0 && len(u.Loops) > 0 {
 		fmt.Fprintf(&b, "\nThe limit is %s.\nThese loops are in the code the callers run. One that keeps counting across calls on a sync type makes a new state on each turn, and the search then never ends:", count(u.Limit, "state"))
 		for _, l := range u.Loops {
 			fmt.Fprintf(&b, "\n  %s  %s", l.Pos, l.Function)
 		}
-		b.WriteString("\nFor a model that is finite but larger than the limit, pass modelcheck.MaxStates.")
+		b.WriteString("\nFor a model that is finite but larger than the limit, pass go2tla.MaxStates.")
 		return b.String()
 	}
 	if u.Limit == 0 || u.States <= u.Limit {
@@ -176,11 +176,11 @@ func (u *Unfinished) Error() string {
 	}
 	fmt.Fprintf(&b, "\nThe limit is %s.", count(u.Limit, "state"))
 	if u.Depth == 0 {
-		b.WriteString(" Init alone allows more states than that. Give Init fewer states, or pass modelcheck.MaxStates.")
+		b.WriteString(" Init alone allows more states than that. Give Init fewer states, or pass go2tla.MaxStates.")
 		return b.String()
 	}
 	if len(u.Loops) == 0 {
-		b.WriteString(" The selected functions have no loop, so every actor stops after a fixed number of steps. The model is finite but larger than the limit: pass modelcheck.MaxStates.")
+		b.WriteString(" The selected functions have no loop, so every actor stops after a fixed number of steps. The model is finite but larger than the limit: pass go2tla.MaxStates.")
 		return b.String()
 	}
 	groups := []struct {
@@ -213,7 +213,7 @@ func (u *Unfinished) Error() string {
 			}
 		}
 	}
-	b.WriteString("\nA search does not end when a contract action's value grows on every trip around a loop. Stop that value at the first one a rule forbids. For a model that is finite but larger than the limit, pass modelcheck.MaxStates.")
+	b.WriteString("\nA search does not end when a contract action's value grows on every trip around a loop. Stop that value at the first one a rule forbids. For a model that is finite but larger than the limit, pass go2tla.MaxStates.")
 	return b.String()
 }
 
@@ -385,14 +385,14 @@ func (v *Violation) Error() string {
 	var b strings.Builder
 	switch v.Status {
 	case "deadlock":
-		fmt.Fprintf(&b, "modelcheck: deadlock after %d steps: a caller waits for a step that can never happen", max(len(v.Steps)-1, 0))
+		fmt.Fprintf(&b, "go2tla: deadlock after %d steps: a caller waits for a step that can never happen", max(len(v.Steps)-1, 0))
 	case "panic":
-		fmt.Fprintf(&b, "modelcheck: the program stopped after %d steps: %s", max(len(v.Steps)-1, 0), v.State["fatal error"])
+		fmt.Fprintf(&b, "go2tla: the program stopped after %d steps: %s", max(len(v.Steps)-1, 0), v.State["fatal error"])
 		if v.Broke != "" {
 			fmt.Fprintf(&b, " (the state it stopped in breaks %s)", v.Broke)
 		}
 	default:
-		fmt.Fprintf(&b, "modelcheck: %s %s violated after %d steps", v.Status, v.Name, max(len(v.Steps)-1, 0))
+		fmt.Fprintf(&b, "go2tla: %s %s violated after %d steps", v.Status, v.Name, max(len(v.Steps)-1, 0))
 	}
 	for i, step := range v.Steps {
 		fmt.Fprintf(&b, "\n%4d  %s", i, step)
@@ -553,9 +553,9 @@ func Check(ctx context.Context, model Model, contract string, opts ...Option) (e
 	if err := check.configure(opts); err != nil {
 		return err
 	}
-	_, lower := telemetry.Start(ctx, "modelcheck.lower", attribute.Int("modelcheck.actors", len(model.Actors)))
+	_, lower := telemetry.Start(ctx, "go2tla.lower", attribute.Int("go2tla.actors", len(model.Actors)))
 	projected, err := model.project(forCheck)
-	lower.SetAttributes(attribute.Int("modelcheck.programs", len(projected.programs)))
+	lower.SetAttributes(attribute.Int("go2tla.programs", len(projected.programs)))
 	lower.End()
 	if err != nil {
 		return err

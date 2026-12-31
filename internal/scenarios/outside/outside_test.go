@@ -10,17 +10,17 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func done(b *box) bool    { return !modelcheck.Done("a") || b.done }
-func isOK(b *box) bool    { return !modelcheck.Done("a") || b.ok }
-func notOK(b *box) bool   { return !modelcheck.Done("a") || !b.ok }
-func zero(b *box) bool    { return !modelcheck.Done("a") || b.n == 0 }
-func less(b *box) bool    { return !modelcheck.Done("a") || b.n == -1 }
-func isOne(b *box) bool   { return !modelcheck.Done("a") || b.n == 1 }
-func small(b *box) bool   { return !modelcheck.Done("a") || b.n >= -1 && b.n <= 1 }
-func present(b *box) bool { return !modelcheck.Done("a") || b.present }
-func empty(b *box) bool   { return !modelcheck.Done("a") || !b.done || b.text == "" }
-func hasText(b *box) bool { return !modelcheck.Done("a") || !b.done || b.text != "" }
-func notDone(b *box) bool { return !modelcheck.Done("a") || !b.done }
+func done(b *box) bool    { return !go2tla.Done("a") || b.done }
+func isOK(b *box) bool    { return !go2tla.Done("a") || b.ok }
+func notOK(b *box) bool   { return !go2tla.Done("a") || !b.ok }
+func zero(b *box) bool    { return !go2tla.Done("a") || b.n == 0 }
+func less(b *box) bool    { return !go2tla.Done("a") || b.n == -1 }
+func isOne(b *box) bool   { return !go2tla.Done("a") || b.n == 1 }
+func small(b *box) bool   { return !go2tla.Done("a") || b.n >= -1 && b.n <= 1 }
+func present(b *box) bool { return !go2tla.Done("a") || b.present }
+func empty(b *box) bool   { return !go2tla.Done("a") || !b.done || b.text == "" }
+func hasText(b *box) bool { return !go2tla.Done("a") || !b.done || b.text != "" }
+func notDone(b *box) bool { return !go2tla.Done("a") || !b.done }
 func always(b *box) bool  { return true }
 
 // strconv.Atoi may give any integer and any error, so a rule on either
@@ -42,7 +42,7 @@ func TestACallOfAnotherPackageGivesAnyValue(t *testing.T) {
 // A stub stands in for a generic function of another package, with the
 // call's type arguments in its signature.
 func TestAStubStandsInForAGenericCall(t *testing.T) {
-	stubbed := func(stub func(a, b int) int) modelcheck.Scenario[*box] {
+	stubbed := func(stub func(a, b int) int) go2tla.Scenario[*box] {
 		s := scenariotest.One(fresh, (*box).compare, "Less", less)
 		s.Stubs = map[string]any{"cmp.Compare": stub}
 		return s
@@ -145,12 +145,12 @@ func TestAnInterfaceHoldingSharedValuesEndsTheCheck(t *testing.T) {
 // all take another value; a pointer is a new such object, nil only beside
 // an error.
 func TestAStructOrPointerOfAnotherPackage(t *testing.T) {
-	zeroX := func(b *box) bool { return !modelcheck.Done("a") || b.n == 0 }
-	otherX := func(b *box) bool { return !modelcheck.Done("a") || b.n != 0 }
+	zeroX := func(b *box) bool { return !go2tla.Done("a") || b.n == 0 }
+	otherX := func(b *box) bool { return !go2tla.Done("a") || b.n != 0 }
 	scenariotest.Breaks(t, fresh, (*box).point, "Zero", zeroX)
 	scenariotest.Breaks(t, fresh, (*box).point, "Other", otherX)
-	named := func(b *box) bool { return !modelcheck.Done("a") || !b.done || b.text != "" }
-	unnamed := func(b *box) bool { return !modelcheck.Done("a") || !b.done || b.text == "" }
+	named := func(b *box) bool { return !go2tla.Done("a") || !b.done || b.text != "" }
+	unnamed := func(b *box) bool { return !go2tla.Done("a") || !b.done || b.text == "" }
 	scenariotest.Verify(t, fresh, (*box).current, "Named", named)
 	scenariotest.Breaks(t, fresh, (*box).current, "Unnamed", unnamed)
 }
@@ -380,7 +380,7 @@ func TestAStubStandsInForAVariableThatHoldsAFunction(t *testing.T) {
 		t.Fatalf("Go gives %v, %v", b.ok, b.done)
 	}
 	ok := func(b *box) bool { return !b.done || b.ok }
-	hooked := func(hook any) modelcheck.Scenario[*box] {
+	hooked := func(hook any) go2tla.Scenario[*box] {
 		s := scenariotest.One(fresh, (*box).hooked, "OK", ok)
 		s.Stubs = map[string]any{"lib.Hook": hook}
 		return s
@@ -443,7 +443,7 @@ func TestACommaOKResultIsNilOnlyWithFalse(t *testing.T) {
 // package can name, as *lib.Stream[lib.Info], is held as any such
 // pointer is: compared with nil, kept, and called on under the policy.
 func TestAPointerToAGenericTypeOfAnotherPackage(t *testing.T) {
-	opened := func(s *subscriber) bool { return !modelcheck.Done("a") || !s.done || s.opened }
+	opened := func(s *subscriber) bool { return !go2tla.Done("a") || !s.done || s.opened }
 	scenariotest.Verify(t, freshSubscriber, (*subscriber).reopen, "Opened", opened)
 	scenariotest.Breaks(t, freshSubscriber, (*subscriber).reopenControl, "Opened", opened)
 }
@@ -454,10 +454,10 @@ func TestAPointerToAGenericTypeOfAnotherPackage(t *testing.T) {
 // gives may be one already made, so keying a map by it, or comparing it
 // with another, ends the check.
 func TestHandlesAnAllocatorMakesAreTwo(t *testing.T) {
-	check := func(run func(*registry), rule func(*registry) bool) modelcheck.Scenario[*registry] {
+	check := func(run func(*registry), rule func(*registry) bool) go2tla.Scenario[*registry] {
 		return scenariotest.One(freshRegistry, run, "Two", rule)
 	}
-	counted := func(r *registry) bool { return !modelcheck.Done("a") || !r.done || r.out == 2 }
+	counted := func(r *registry) bool { return !go2tla.Done("a") || !r.done || r.out == 2 }
 	for _, test := range []struct {
 		name         string
 		run, control func(*registry)
@@ -479,7 +479,7 @@ func TestHandlesAnAllocatorMakesAreTwo(t *testing.T) {
 	}
 	// A variable that holds a pattern a known allocator made is equal to
 	// itself.
-	check((*registry).madeVar, func(r *registry) bool { return !modelcheck.Done("a") || !r.done || r.same }).Verify(t, "")
+	check((*registry).madeVar, func(r *registry) bool { return !go2tla.Done("a") || !r.done || r.same }).Verify(t, "")
 	anything := func(r *registry) bool { return true }
 	const keys = "keys a map with a value another package gave whose identity the check does not know"
 	const compares = "this == or != compares a *lib.Pool that holds a value another package gave whose identity the check does not know"
@@ -503,7 +503,7 @@ func TestHandlesAnAllocatorMakesAreTwo(t *testing.T) {
 // A rule does not look a map up by a handle, whose identity the check may
 // not know and where a rule cannot end the check.
 func TestARuleDoesNotLookUpAHandle(t *testing.T) {
-	kept := func(r *registry) bool { return !modelcheck.Done("a") || !r.done || r.patterns[r.kept] == 1 }
+	kept := func(r *registry) bool { return !go2tla.Done("a") || !r.done || r.patterns[r.kept] == 1 }
 	err := scenariotest.One(freshRegistry, (*registry).keep, "Kept", kept).Check(t.Context(), "")
 	if want := "a rule does not look up r.patterns[r.kept]: its key holds a *regexp.Regexp"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("want %q, got: %v", want, err)
@@ -514,11 +514,11 @@ func TestARuleDoesNotLookUpAHandle(t *testing.T) {
 // answers of == 0 are taken; compared with another constant, or as a map
 // key, it ends the check.
 func TestAFloatAnotherPackageGives(t *testing.T) {
-	check := func(run func(*parsed), name string, rule func(*parsed) bool) modelcheck.Scenario[*parsed] {
+	check := func(run func(*parsed), name string, rule func(*parsed) bool) go2tla.Scenario[*parsed] {
 		return scenariotest.One(freshParsed, run, name, rule)
 	}
-	check((*parsed).parseZero, "Zero", func(p *parsed) bool { return !modelcheck.Done("a") || !p.done || p.zero }).ExpectViolation(t, "", "Zero")
-	check((*parsed).parseZero, "NotZero", func(p *parsed) bool { return !modelcheck.Done("a") || !p.done || !p.zero }).ExpectViolation(t, "", "NotZero")
+	check((*parsed).parseZero, "Zero", func(p *parsed) bool { return !go2tla.Done("a") || !p.done || p.zero }).ExpectViolation(t, "", "Zero")
+	check((*parsed).parseZero, "NotZero", func(p *parsed) bool { return !go2tla.Done("a") || !p.done || !p.zero }).ExpectViolation(t, "", "NotZero")
 	for _, test := range []struct {
 		run  func(*parsed)
 		want string
@@ -545,7 +545,7 @@ var resolverSeen = net.DefaultResolver != nil
 // kept, though a call through that value is not read yet. Any other pointer of another package is refused,
 // also one declared as &T{}.
 func TestAVariableOfAnotherPackageDeclaredAsAnObject(t *testing.T) {
-	check := func(run func(*resolving), name string, rule func(*resolving) bool) modelcheck.Scenario[*resolving] {
+	check := func(run func(*resolving), name string, rule func(*resolving) bool) go2tla.Scenario[*resolving] {
 		return scenariotest.One(newResolving, run, name, rule)
 	}
 	check((*resolving).keep, "OK", resolvedOK).Verify(t, "")
@@ -583,7 +583,7 @@ func TestAVariableOfAnotherPackageDeclaredAsAnObject(t *testing.T) {
 	// would start it at its zero value. The fixture is under testdata,
 	// since its init would change net.DefaultResolver for every test here.
 	for _, file := range []string{"resolverinit/resolverinit.go", "resolvercopy/resolvercopy.go"} {
-		changed := modelcheck.SourceScenario{File: "testdata/" + file, Setup: "fresh", Actors: map[string]string{"a": "preferred"}}
+		changed := go2tla.SourceScenario{File: "testdata/" + file, Setup: "fresh", Actors: map[string]string{"a": "preferred"}}
 		_, err := changed.Generate("X")
 		if want := "the package may change net.DefaultResolver here while it initializes"; err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got: %v", file, want, err)

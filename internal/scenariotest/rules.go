@@ -8,8 +8,8 @@ import (
 )
 
 // One builds a scenario for actor "a" and a rule written in Go.
-func One[T any](setup func() T, run func(T), name string, rule func(T) bool) modelcheck.Scenario[T] {
-	return modelcheck.Scenario[T]{
+func One[T any](setup func() T, run func(T), name string, rule func(T) bool) go2tla.Scenario[T] {
+	return go2tla.Scenario[T]{
 		Setup:  setup,
 		Actors: map[string]func(T){"a": run},
 		Rules:  map[string]func(T) bool{name: rule},
@@ -17,7 +17,7 @@ func One[T any](setup func() T, run func(T), name string, rule func(T) bool) mod
 }
 
 // Pair builds a scenario with the same actor as "a" and "b".
-func Pair[T any](setup func() T, run func(T), name string, rule func(T) bool) modelcheck.Scenario[T] {
+func Pair[T any](setup func() T, run func(T), name string, rule func(T) bool) go2tla.Scenario[T] {
 	check := One(setup, run, name, rule)
 	check.Actors["b"] = run
 	return check
@@ -41,7 +41,7 @@ type RuleCase[T any] = struct {
 }
 
 // RulesAsGo checks the rule against both actors separately. InGo checks
-// their actual results without calling modelcheck.Done outside a model.
+// their actual results without calling go2tla.Done outside a model.
 func RulesAsGo[T any](t *testing.T, setup func() T, rule string, rows map[string]RuleCase[T]) {
 	t.Helper()
 	for name, test := range rows {

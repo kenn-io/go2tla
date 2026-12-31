@@ -1,14 +1,14 @@
 # Write your first check
 
-`go2tla` (`go.kenn.io/go2tla`, package `modelcheck`) extracts a Go function's control-flow graph into a small TLA+ program and runs [Everystate](https://github.com/mattzcarey/everystate) inside `go test`. The generator reads branches and deferred cleanup from Go. Your contract describes the shared operations and which states are forbidden.
+`go2tla` (`go.kenn.io/go2tla`) extracts a Go function's control-flow graph into a small TLA+ program and runs [Everystate](https://github.com/mattzcarey/everystate) inside `go test`. The generator reads branches and deferred cleanup from Go. Your contract describes the shared operations and which states are forbidden.
 
 ## Prerequisites
 
 1. **Go 1.27.5 or later**, as [`go.mod`](../go.mod) requires.
 2. **Everystate 0.4.6** on `PATH`. In a checkout of this repository, [`mise.toml`](../mise.toml) pins it and `mise install` puts it there. In your own repository, add `"github:mattzcarey/everystate" = "0.4.6"` under `[tools]` in its `mise.toml`. `EVERYSTATE_BIN=/absolute/path/to/everystate` selects another executable.
-3. **Optional:** `golangci-lint` v2.14.0, to build the [`modelcheck` linter plugin](../lint/plugin.go).
+3. **Optional:** `golangci-lint` v2.14.0, to build the [`go2tla` linter plugin](../lint/plugin.go).
 
-Without the checker, `Verify` skips the test and says how to install it. It fails instead when `CI` or `MODELCHECK_REQUIRE_EVERYSTATE` is set.
+Without the checker, `Verify` skips the test and says how to install it. It fails instead when `CI` or `GO2TLA_REQUIRE_EVERYSTATE` is set.
 
 Pass `-count=1` to `go test` when a check reads source outside the package or after you change the checker, so Go's test cache cannot return an old result.
 
@@ -16,7 +16,7 @@ To add a check to a repository you already have, [the adoption guide](adopting.m
 
 ## Step 1: Run a passing check and a deliberate failure
 
-To get a checkout, run `gh repo clone kenn-io/go2tla` with an account that can read the repository. From the checkout root, install the checker and run the tests of the root package.
+To get a checkout, run `gh repo clone kenn-io/go2tla`. From the checkout root, install the checker and run the tests of the root package.
 
 ```sh
 mise install
@@ -52,14 +52,14 @@ func merge(r *request, p provider, deferred bool) {
 }
 ```
 
-The `//tla:process` doc comment marks this function so `modelcheck.Model` can locate it without naming `Function`. (In existing codebases like Forge, you can omit the comment and set `Model.Function` instead.)
+The `//tla:process` doc comment marks this function so `go2tla.Model` can locate it without naming `Function`. (In existing codebases like Forge, you can omit the comment and set `Model.Function` instead.)
 
 ### The test bindings
 
 In [`verify_test.go`](../verify_test.go), the test names two concurrent actors and maps Go calls and conditions to the TLA+ contract:
 
 ```go
-model := modelcheck.Model{
+model := go2tla.Model{
 	File:   "testdata/merge/merge.go",
 	Actors: []string{"Deferred", "Immediate"},
 	Calls: map[string][]string{
@@ -74,7 +74,7 @@ model := modelcheck.Model{
 		"queued":       "TRUE",
 	},
 }
-modelcheck.Verify(t, model, "examples/forge/Queue.tla")
+go2tla.Verify(t, model, "examples/forge/Queue.tla")
 ```
 
 Two choices in this test affect the schedules Everystate explores.
@@ -84,11 +84,11 @@ Two choices in this test affect the schedules Everystate explores.
 
 ### Passing run
 
-On the unmodified `merge.go`, Everystate exhaustively explores all **33 distinct reachable states** (maximum depth 19) for every interleaving of `Deferred` and `Immediate`. `NoStaleSubmission` holds in every state, so `modelcheck.Verify` passes.
+On the unmodified `merge.go`, Everystate exhaustively explores all **33 distinct reachable states** (maximum depth 19) for every interleaving of `Deferred` and `Immediate`. `NoStaleSubmission` holds in every state, so `go2tla.Verify` passes.
 
 ### Deliberate failing run
 
-Right after `modelcheck.Verify` passes, [`TestQueuedWorker`](../verify_test.go) creates a temporary mutated copy of `merge.go` that moves the intact guard **outside** the lock:
+Right after `go2tla.Verify` passes, [`TestQueuedWorker`](../verify_test.go) creates a temporary mutated copy of `merge.go` that moves the intact guard **outside** the lock:
 
 ```go
 if deferred && r.superseded {
@@ -98,20 +98,20 @@ release := r.acquire()
 defer release()
 ```
 
-It then runs `modelcheck.Check(t.Context(), model, contract)` and asserts that Everystate catches the race via `*modelcheck.Violation`:
+It then runs `go2tla.Check(t.Context(), model, contract)` and asserts that Everystate catches the race via `*go2tla.Violation`:
 
 ```go
-var failure *modelcheck.Violation
-err = modelcheck.Check(t.Context(), model, contract)
+var failure *go2tla.Violation
+err = go2tla.Check(t.Context(), model, contract)
 if !errors.As(err, &failure) || failure.Name != "NoStaleSubmission" || !strings.Contains(err.Error(), "p.enqueue") {
 	t.Fatalf("want stale submission from checking outside the lock, got %v", err)
 }
 ```
 
-A passing test is quiet about the expected failure. To see the trace yourself, add `t.Log(err)` after the call to `modelcheck.Check` in `TestQueuedWorker` and rerun with `-v -count=1`. Each step gives the actor, the Go position, the call or condition, and the contract variables the step changed. One run produced the following trace (paths abbreviated).
+A passing test is quiet about the expected failure. To see the trace yourself, add `t.Log(err)` after the call to `go2tla.Check` in `TestQueuedWorker` and rerun with `-v -count=1`. Each step gives the actor, the Go position, the call or condition, and the contract variables the step changed. One run produced the following trace (paths abbreviated).
 
 ```text
-modelcheck: invariant NoStaleSubmission violated after 14 steps
+go2tla: invariant NoStaleSubmission violated after 14 steps
    0  Initial state
    1  Deferred  .../merge.go:19:5  deferred
    2  Immediate  .../merge.go:19:5  deferred
@@ -185,12 +185,10 @@ You do **not** write `GoInit` or `GoNext` yourself. `go2tla` generates a tempora
 ### 1. Import the module and its command
 
 ```sh
-go get -tool go.kenn.io/go2tla/cmd/modelcheck
+go get -tool go.kenn.io/go2tla/cmd/go2tla
 ```
 
-Until the module has a published version, point it at a local checkout first with `go mod edit -replace go.kenn.io/go2tla=/absolute/path/to/go2tla`.
-
-`go tool modelcheck init FILE FUNCTION` writes a starter contract, config and test beside `FILE`, which replaces the next two steps. [The adoption guide](adopting.md) follows that route. The rest of this section writes the files by hand.
+`go tool go2tla init FILE FUNCTION` writes a starter contract, config and test beside `FILE`, which replaces the next two steps. [The adoption guide](adopting.md) follows that route. The rest of this section writes the files by hand.
 
 ### 2. Write the contract and `.cfg`
 
@@ -204,21 +202,21 @@ See [docs/reference.md](reference.md#contract-and-config) for the exact config p
 
 ### 3. Write the Go test
 
-Use `modelcheck.Verify` for the check, `modelcheck.ExpectViolation` for a control that must fail, and `modelcheck.Generate` to read the generated module.
+Use `go2tla.Verify` for the check, `go2tla.ExpectViolation` for a control that must fail, and `go2tla.Generate` to read the generated module.
 
 ```go
 // Read the generated TLA+ while you write bindings.
-tla, err := modelcheck.Generate(model, "Queue")
+tla, err := go2tla.Generate(model, "Queue")
 if err != nil {
 	t.Fatal(err)
 }
 t.Log(tla)
 
 // Fail the test if any interleaving breaks the contract.
-modelcheck.Verify(t, model, "Queue.tla")
+go2tla.Verify(t, model, "Queue.tla")
 
 // Require a counterexample from a model without the guard.
-failure := modelcheck.ExpectViolation(t, brokenModel, "Queue.tla", "NoStaleSubmission")
+failure := go2tla.ExpectViolation(t, brokenModel, "Queue.tla", "NoStaleSubmission")
 t.Log(failure)
 ```
 
@@ -228,13 +226,13 @@ t.Log(failure)
 - **Bind only the calls and assignments that affect your contract variables.** Unbound ones are assumed not to change `vars`. Every entry in `Calls` and `Assigns` must appear in a selected Go function, or generation fails, which catches a binding left behind by a refactor.
 - **Split non-atomic calls into multiple actions** (such as `"enqueue": {"Submit", "Accept"}`) whenever another goroutine can interleave between sending a request and observing its result.
 - **Inspect unmapped conditions carefully.** Any `if`, `switch` or loop condition missing from `Conditions` becomes nondeterministic—Everystate explores **both** branches. That is useful for branches you do not care about, or you can pin known scenario facts (`"err != nil": "FALSE"`) to prune irrelevant error paths.
-- **Keep one control** that removes or misplaces the guard, by dropping its bindings or by editing a copy of the file in `t.TempDir()`, and requires the failure with `modelcheck.ExpectViolation`.
+- **Keep one control** that removes or misplaces the guard, by dropping its bindings or by editing a copy of the file in `t.TempDir()`, and requires the failure with `go2tla.ExpectViolation`.
 
 ## Step 3: Catch unsupported syntax in `golangci-lint`
 
-The generator cannot model type switches, `goto`, `panic`, `recover` and a few other constructs ([full list](reference.md#supported-go)). `go tool modelcheck inspect FILE FUNCTION` reports them for any function. If you mark modeled functions with `//tla:process`, the lint plugin reports them during lint as well. It also reports, in all of your code, each [sync value the checker cannot follow](reference.md#sync-values-the-checker-cannot-follow), such as a `*sync.Mutex` field, as `modelcheck scan` does.
+The generator cannot model type switches, `goto`, `panic`, `recover` and a few other constructs ([full list](reference.md#supported-go)). `go tool go2tla inspect FILE FUNCTION` reports them for any function. If you mark modeled functions with `//tla:process`, the lint plugin reports them during lint as well. It also reports, in all of your code, each [sync value the checker cannot follow](reference.md#sync-values-the-checker-cannot-follow), such as a `*sync.Mutex` field, as `go2tla scan` does.
 
-[`go.kenn.io/go2tla/lint`](../lint/plugin.go) registers a `golangci-lint` v2 module plugin named `modelcheck`.
+[`go.kenn.io/go2tla/lint`](../lint/plugin.go) registers a `golangci-lint` v2 module plugin named `go2tla`.
 
 ### 1. Declare the custom binary in `.custom-gcl.yml`
 
@@ -243,7 +241,7 @@ version: v2.14.0
 plugins:
   - module: go.kenn.io/go2tla
     import: go.kenn.io/go2tla/lint
-    path: /absolute/path/to/go2tla
+    version: latest
 ```
 
 ### 2. Enable the plugin in `.golangci.yml`
@@ -251,10 +249,10 @@ plugins:
 ```yaml
 version: "2"
 linters:
-  enable: [modelcheck]
+  enable: [go2tla]
   settings:
     custom:
-      modelcheck:
+      go2tla:
         type: module
 ```
 
@@ -269,7 +267,7 @@ For a `//tla:process` function with a type switch and a `select` with no cases, 
 
 ```go
 //tla:process
-func run(job any, done chan bool) {
+func Run(job any, done chan bool) {
 	go func() {}()
 	<-done
 	switch job.(type) {
@@ -280,19 +278,19 @@ func run(job any, done chan bool) {
 ```
 
 ```text
-sample.go:7:2: type switch is not supported: a branch is modeled by its condition, and a type case has none (modelcheck)
+sample.go:7:2: type switch is not supported: a branch is modeled by its condition, and a type case has none (go2tla)
 	switch job.(type) {
 	^
-sample.go:10:2: select with no cases is not supported: it never returns, so the caller would never finish (modelcheck)
+sample.go:10:2: select with no cases is not supported: it never returns, so the caller would never finish (go2tla)
 	select {}
 	^
 2 issues:
-* modelcheck: 2
+* go2tla: 2
 ```
 
 ### Lint coverage
 
-- It runs in syntax-only mode (`LoadModeSyntax`) and executes [`process.Validate`](../internal/process/process.go) on functions with an exact `//tla:process` doc-comment line.
+- It runs with type information (`LoadModeTypesInfo`) and executes [`process.Validate`](../internal/process/process.go) on functions with an exact `//tla:process` doc-comment line.
 - It does **not** run Everystate, check functions selected only by `Model.Function` without `//tla:process`, or verify bindings and contracts. Those stay in `go test`.
 
 ## Next steps

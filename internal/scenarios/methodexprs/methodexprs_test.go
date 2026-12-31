@@ -8,27 +8,27 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func both(setup func() *box, run func(*box)) modelcheck.Scenario[*box] {
-	return modelcheck.Scenario[*box]{
+func both(setup func() *box, run func(*box)) go2tla.Scenario[*box] {
+	return go2tla.Scenario[*box]{
 		Setup:  setup,
 		Actors: map[string]func(*box){"a": run, "b": run},
 		Rules: map[string]func(*box) bool{"Two": func(b *box) bool {
-			return !modelcheck.Done("a") || !modelcheck.Done("b") || b.n == 2
+			return !go2tla.Done("a") || !go2tla.Done("b") || b.n == 2
 		}},
 	}
 }
 
 // The rules read only their parameter and constants, so each value has its
 // own: a rule that the method's result gives, and one off by one.
-func is23(b *box) bool { return !modelcheck.Done("a") || b.n == 23 }
-func is22(b *box) bool { return !modelcheck.Done("a") || b.n == 22 }
-func is11(b *box) bool { return !modelcheck.Done("a") || b.n == 11 }
-func is10(b *box) bool { return !modelcheck.Done("a") || b.n == 10 }
-func is7(b *box) bool  { return !modelcheck.Done("a") || b.n == 7 }
-func is6(b *box) bool  { return !modelcheck.Done("a") || b.n == 6 }
-func is5(b *box) bool  { return !modelcheck.Done("a") || b.n == 5 }
-func is4(b *box) bool  { return !modelcheck.Done("a") || b.n == 4 && b.ok }
-func is3(b *box) bool  { return !modelcheck.Done("a") || b.n == 3 }
+func is23(b *box) bool { return !go2tla.Done("a") || b.n == 23 }
+func is22(b *box) bool { return !go2tla.Done("a") || b.n == 22 }
+func is11(b *box) bool { return !go2tla.Done("a") || b.n == 11 }
+func is10(b *box) bool { return !go2tla.Done("a") || b.n == 10 }
+func is7(b *box) bool  { return !go2tla.Done("a") || b.n == 7 }
+func is6(b *box) bool  { return !go2tla.Done("a") || b.n == 6 }
+func is5(b *box) bool  { return !go2tla.Done("a") || b.n == 5 }
+func is4(b *box) bool  { return !go2tla.Done("a") || b.n == 4 && b.ok }
+func is3(b *box) bool  { return !go2tla.Done("a") || b.n == 3 }
 
 // A method expression called directly or through a value runs the method
 // on its first argument: two callers that take the lock in it count two,

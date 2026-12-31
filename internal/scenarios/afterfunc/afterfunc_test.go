@@ -30,8 +30,8 @@ func TestStopBeforeFireMeansTheFunctionNeverRuns(t *testing.T) {
 		t.Fatalf("Go: stopped %v, fired %v", b.stopped, b.fired)
 	}
 	scenariotest.Verify(t, fresh, (*box).stopFirst, "StoppedNeverRuns", func(b *box) bool { return !b.stopped || !b.fired })
-	scenariotest.Breaks(t, fresh, (*box).stopFirst, "NeverStopped", func(b *box) bool { return !modelcheck.Done("a") || !b.stopped })
-	scenariotest.Breaks(t, fresh, (*box).stopFirst, "AlwaysStopped", func(b *box) bool { return !modelcheck.Done("a") || b.stopped })
+	scenariotest.Breaks(t, fresh, (*box).stopFirst, "NeverStopped", func(b *box) bool { return !go2tla.Done("a") || !b.stopped })
+	scenariotest.Breaks(t, fresh, (*box).stopFirst, "AlwaysStopped", func(b *box) bool { return !go2tla.Done("a") || b.stopped })
 }
 
 // Reset on a timer that has not fired reports true and keeps one run, so
@@ -46,11 +46,11 @@ func TestResetOnAPendingTimerKeepsOneRun(t *testing.T) {
 		t.Fatalf("Go: reset %v, stopped %v, n %d", b.reset, b.stopped, b.n)
 	}
 	// Reset and Stop both true: the function never ran.
-	scenariotest.Verify(t, fresh, (*box).resetPending, "PendingThroughout", func(b *box) bool { return !modelcheck.Done("a") || !(b.reset && b.stopped) || b.n == 0 })
+	scenariotest.Verify(t, fresh, (*box).resetPending, "PendingThroughout", func(b *box) bool { return !go2tla.Done("a") || !(b.reset && b.stopped) || b.n == 0 })
 	// Reset reports false once the timer expired, which may be before the
 	// function has changed anything.
-	scenariotest.Breaks(t, fresh, (*box).resetPending, "FalseOnlyAfterARun", func(b *box) bool { return !modelcheck.Done("a") || b.reset || b.n >= 1 })
-	scenariotest.Breaks(t, fresh, (*box).resetPending, "NeverReset", func(b *box) bool { return !modelcheck.Done("a") || !b.reset })
+	scenariotest.Breaks(t, fresh, (*box).resetPending, "FalseOnlyAfterARun", func(b *box) bool { return !go2tla.Done("a") || b.reset || b.n >= 1 })
+	scenariotest.Breaks(t, fresh, (*box).resetPending, "NeverReset", func(b *box) bool { return !go2tla.Done("a") || !b.reset })
 }
 
 // A Reset that would start more goroutines than the check allows for one
@@ -68,12 +68,12 @@ func TestResetOnATimerSetupStartedRunsItAgain(t *testing.T) {
 	if b.n != 2 || b.reset {
 		t.Fatalf("Go: n %d, reset %v", b.n, b.reset)
 	}
-	scenariotest.Verify(t, freshTimed, (*box).resetSetupTimer, "RanTwice", func(b *box) bool { return !modelcheck.Done("a") || b.n == 2 })
+	scenariotest.Verify(t, freshTimed, (*box).resetSetupTimer, "RanTwice", func(b *box) bool { return !go2tla.Done("a") || b.n == 2 })
 }
 
 // The channel of a timer AfterFunc made is nil.
 func TestATimerAfterFuncMadeHasANilChannel(t *testing.T) {
-	scenariotest.Verify(t, fresh, (*box).readC, "NilC", func(b *box) bool { return !modelcheck.Done("a") || b.nilC })
+	scenariotest.Verify(t, fresh, (*box).readC, "NilC", func(b *box) bool { return !go2tla.Done("a") || b.nilC })
 }
 
 // A Stop a type gets from a *time.Timer it embeds is refused.
@@ -136,5 +136,5 @@ func TestATimerGivenOutsideIsRefused(t *testing.T) {
 // A library value whose own timers sit in fields the package cannot set
 // is no timer of AfterFunc's.
 func TestALibraryValueWithTimersOfItsOwnReads(t *testing.T) {
-	scenariotest.Verify(t, fresh, (*box).closeIdle, "Closed", func(b *box) bool { return !modelcheck.Done("a") || b.stopped })
+	scenariotest.Verify(t, fresh, (*box).closeIdle, "Closed", func(b *box) bool { return !go2tla.Done("a") || b.stopped })
 }

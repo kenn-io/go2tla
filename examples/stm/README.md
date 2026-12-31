@@ -2,9 +2,9 @@
 
 [`stm.go`](stm.go) is optimistic concurrency in plain Go. A transaction loads the value, computes, and commits with `CompareAndSwap`, which works only if the value is still the one it loaded. Otherwise it runs again. The value is an `atomic.Int64`.
 
-[`stm_test.go`](stm_test.go) checks it with a `modelcheck.Scenario`. Two transactions add 1 and 2 to one cell, and the checker tries every order of their steps, retries included. Each atomic operation is one step. The rule is a Go function in the test, with no TLA+ file:
+[`stm_test.go`](stm_test.go) checks it with a `go2tla.Scenario`. Two transactions add 1 and 2 to one cell, and the checker tries every order of their steps, retries included. Each atomic operation is one step. The rule is a Go function in the test, with no TLA+ file:
 
-- **`NoLostUpdate`** (`noLostUpdate`): once both transactions have committed (`modelcheck.Done`), the cell holds 3. The rule reads the atomic with `c.value.Load()`.
+- **`NoLostUpdate`** (`noLostUpdate`): once both transactions have committed (`go2tla.Done`), the cell holds 3. The rule reads the atomic with `c.value.Load()`.
 
 Its control, `TestAStoreWithoutTheCompareLosesAnUpdate`, loads and then stores what it computed, and fails on `NoLostUpdate`: one transaction overwrites the other's addition.
 

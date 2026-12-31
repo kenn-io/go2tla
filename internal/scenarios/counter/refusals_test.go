@@ -49,7 +49,7 @@ func TestCodeTheCheckDoesNotReadIsRefused(t *testing.T) {
 // returned.
 func TestACopyOfAMutexIsRefused(t *testing.T) {
 	const file = "testdata/locks/locks.go"
-	for name, check := range map[string]modelcheck.SourceScenario{
+	for name, check := range map[string]go2tla.SourceScenario{
 		"assigned over a mutex": {File: file, Setup: "fresh", Actors: map[string]string{"A": "overwrite"}},
 		"given to a field":      {File: file, Setup: "fresh", Actors: map[string]string{"A": "given"}},
 		"what Setup returns":    {File: file, Setup: "alone", Actors: map[string]string{"A": "locks"}},

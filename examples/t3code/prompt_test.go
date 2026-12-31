@@ -18,10 +18,10 @@ const endsMissingThreads = "9b9bcea36"
 // at any point after the launch reaches it.
 func TestPromptDuringLaunch(t *testing.T) {
 	const pkg = "internal/server/workspaceapi/"
-	model := func(prompter modelcheck.Process, calls map[string][]string, conditions map[string]string) modelcheck.Model {
-		m := modelcheck.Model{
+	model := func(prompter go2tla.Process, calls map[string][]string, conditions map[string]string) go2tla.Model {
+		m := go2tla.Model{
 			Actors: []string{"Launcher", "Prompter", "T3"},
-			Processes: map[string]modelcheck.Process{
+			Processes: map[string]go2tla.Process{
 				"Launcher": {File: forgeFile(t, endsMissingThreads, pkg+"t3code_sessions.go"), Function: "launchT3CodeThread"},
 				"Prompter": prompter,
 				"T3":       {File: "testdata/prompt_launch.go", Function: "t3Server"},
@@ -56,8 +56,8 @@ func TestPromptDuringLaunch(t *testing.T) {
 		maps.Copy(m.Conditions, conditions)
 		return m
 	}
-	forgePrompt := modelcheck.Process{File: forgeFile(t, endsMissingThreads, pkg+"t3code_sessions.go"), Function: "submitT3CodeAgentMessage"}
-	lockedPrompt := modelcheck.Process{File: "testdata/prompt_launch.go", Function: "submitLockedPrompt"}
+	forgePrompt := go2tla.Process{File: forgeFile(t, endsMissingThreads, pkg+"t3code_sessions.go"), Function: "submitT3CodeAgentMessage"}
+	lockedPrompt := go2tla.Process{File: "testdata/prompt_launch.go", Function: "submitLockedPrompt"}
 
 	// The prompt reads the thread before T3 Code commits it, finds it
 	// missing, and ends the session; T3 Code then commits a thread no row
@@ -81,7 +81,7 @@ func TestPromptDuringLaunch(t *testing.T) {
 		settledOnly := map[string]string{
 			"err := s.deliverToT3CodeThread(ctx, row.T3CodeThreadID, command); err != nil": "sawSettled",
 		}
-		modelcheck.Verify(t, model(forgePrompt, nil, settledOnly), "PromptDuringLaunch.tla")
+		go2tla.Verify(t, model(forgePrompt, nil, settledOnly), "PromptDuringLaunch.tla")
 	})
 }
 
@@ -95,10 +95,10 @@ func TestPromptDuringLaunch(t *testing.T) {
 // left out.
 func TestStopDuringUnknownLaunch(t *testing.T) {
 	const pkg = "internal/server/workspaceapi/"
-	model := func(t *testing.T, conditions map[string]string) modelcheck.Model {
-		m := modelcheck.Model{
+	model := func(t *testing.T, conditions map[string]string) go2tla.Model {
+		m := go2tla.Model{
 			Actors: []string{"Launcher", "Stopper", "T3"},
-			Processes: map[string]modelcheck.Process{
+			Processes: map[string]go2tla.Process{
 				"Launcher": {File: forgeFile(t, endsMissingThreads, pkg+"t3code_sessions.go"), Function: "launchT3CodeThread"},
 				"Stopper":  {File: forgeFile(t, endsMissingThreads, pkg+"t3code_sessions.go"), Function: "stopT3CodeThread"},
 				"T3":       {File: "testdata/prompt_launch.go", Function: "t3Server"},
@@ -145,6 +145,6 @@ func TestStopDuringUnknownLaunch(t *testing.T) {
 	// missing_means_nothing_to_stop above.
 	t.Run("missing_is_retried", func(t *testing.T) {
 		retry := map[string]string{"err := s.stopRunningT3CodeThread(ctx, threadID); err != nil": "~sawCommitted"}
-		modelcheck.Verify(t, model(t, retry), "StopMissingThread.tla")
+		go2tla.Verify(t, model(t, retry), "StopMissingThread.tla")
 	})
 }

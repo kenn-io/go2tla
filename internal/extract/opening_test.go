@@ -21,7 +21,7 @@ func openRings(t *testing.T) {
 	extract.Open(t, []string{ring, ring + "/link"}, entries)
 }
 
-func ringCheck(setup func() *box, run func(*box), rule func(*box) bool) modelcheck.Scenario[*box] {
+func ringCheck(setup func() *box, run func(*box), rule func(*box) bool) go2tla.Scenario[*box] {
 	s := scenariotest.One(setup, run, "Rings", rule)
 	s.FollowLibrarySource = true
 	return s
@@ -116,7 +116,7 @@ func TestOpenedRefusals(t *testing.T) {
 }
 
 // checked refuses through Check, since Generate does not follow libraries.
-type checked struct{ modelcheck.Scenario[*box] }
+type checked struct{ go2tla.Scenario[*box] }
 
 func (c checked) Generate(string) (string, error) {
 	return "", c.Check(context.Background(), "")

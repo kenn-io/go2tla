@@ -10,12 +10,12 @@ import (
 
 type actors = map[string]func(*crew)
 
-func one(setup func() *crew, a actors, name string, rule func(*crew) bool) modelcheck.Scenario[*crew] {
-	return modelcheck.Scenario[*crew]{Setup: setup, Actors: a, Rules: map[string]func(*crew) bool{name: rule}}
+func one(setup func() *crew, a actors, name string, rule func(*crew) bool) go2tla.Scenario[*crew] {
+	return go2tla.Scenario[*crew]{Setup: setup, Actors: a, Rules: map[string]func(*crew) bool{name: rule}}
 }
 
-func sawSix(c *crew) bool   { return !modelcheck.Done("a") || c.seen == 6 }
-func sawThree(c *crew) bool { return !modelcheck.Done("a") || c.seen == 3 }
+func sawSix(c *crew) bool   { return !go2tla.Done("a") || c.seen == 6 }
+func sawThree(c *crew) bool { return !go2tla.Done("a") || c.seen == 3 }
 
 // The shape most Go code waits for its goroutines in: a local WaitGroup,
 // Add before each go statement, a deferred Done in the goroutine, and Wait.
@@ -45,10 +45,10 @@ func TestWaitWaitsForEveryWorker(t *testing.T) {
 // A count Setup added is brought down by the callers, and a caller that
 // waits sees both done.
 func TestSetupAdds(t *testing.T) {
-	two := func(c *crew) bool { return !modelcheck.Done("c") || c.seen == 2 }
+	two := func(c *crew) bool { return !go2tla.Done("c") || c.seen == 2 }
 	a := actors{"a": (*crew).work, "b": (*crew).work, "c": (*crew).waitAll}
 	one(expecting, a, "Two", two).Verify(t, "")
-	one(expecting, a, "One", func(c *crew) bool { return !modelcheck.Done("c") || c.seen == 1 }).ExpectViolation(t, "", "One")
+	one(expecting, a, "One", func(c *crew) bool { return !go2tla.Done("c") || c.seen == 1 }).ExpectViolation(t, "", "One")
 }
 
 // A count below zero and a nil *sync.WaitGroup stop the program, as in
@@ -74,7 +74,7 @@ func TestACopyOfAWaitGroupIsRefused(t *testing.T) {
 		"copyIt":     "copies a sync.WaitGroup, which Go says not to copy",
 		"copyHolder": "its field wg is a sync.WaitGroup, which Go says not to copy",
 	} {
-		check := modelcheck.SourceScenario{File: "testdata/copy/copy.go", Setup: "fresh", Actors: map[string]string{"A": actor}}
+		check := go2tla.SourceScenario{File: "testdata/copy/copy.go", Setup: "fresh", Actors: map[string]string{"A": actor}}
 		if _, err := check.Generate("X"); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got: %v", actor, want, err)
 		}

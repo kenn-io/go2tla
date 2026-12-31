@@ -101,8 +101,8 @@ func TestAnEarlierMatchCanAvoidAComparisonPanic(t *testing.T) {
 	if !b.ok || b.done {
 		t.Fatal("Go did not match the first error")
 	}
-	check := modelcheck.Scenario[*tracer]{Setup: newTracer, Actors: map[string]func(*tracer){"A": run}, Rules: map[string]func(*tracer) bool{
-		"Recovered": func(b *tracer) bool { return !modelcheck.Done("A") || b.done },
+	check := go2tla.Scenario[*tracer]{Setup: newTracer, Actors: map[string]func(*tracer){"A": run}, Rules: map[string]func(*tracer) bool{
+		"Recovered": func(b *tracer) bool { return !go2tla.Done("A") || b.done },
 	}}
 	stopped := scenariotest.Unfinished(t, check, "")
 	if !strings.Contains(stopped.Reason, "errors.Is") {

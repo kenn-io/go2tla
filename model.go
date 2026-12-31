@@ -1,5 +1,5 @@
-// Package modelcheck checks finite projections of Go control flow with the Everystate CLI.
-package modelcheck
+// Package go2tla checks finite projections of Go control flow with the Everystate CLI.
+package go2tla
 
 import (
 	"bytes"
@@ -430,7 +430,7 @@ func (m Model) projectUsing(seen usage) (projection, error) {
 		return projection{}, fmt.Errorf("actor %q is never started: the go statement that starts it runs only in actors that are never started themselves, so the model would check nothing they do", a)
 	}
 	if name := firstKeyExcept(m.Assigns, seen.assigns); name != "" {
-		return projection{}, fmt.Errorf("modeled assignment to %q not found in any selected function; `modelcheck inspect` lists what a function assigns", name)
+		return projection{}, fmt.Errorf("modeled assignment to %q not found in any selected function; `go2tla inspect` lists what a function assigns", name)
 	}
 	for _, unused := range []struct{ kind, field, name string }{
 		{"modeled", "Calls", firstKeyExcept(m.Calls, seen.calls)},
@@ -455,7 +455,7 @@ func (m Model) projectUsing(seen usage) (projection, error) {
 		if close := nearest(key, available); len(close) > 0 {
 			return projection{}, fmt.Errorf("%s call %q not found in any selected function; the code calls %s", unused.kind, name, strings.Join(close, ", "))
 		}
-		return projection{}, fmt.Errorf("%s call %q not found in any selected function; `modelcheck inspect` lists the calls a function makes", unused.kind, name)
+		return projection{}, fmt.Errorf("%s call %q not found in any selected function; `go2tla inspect` lists the calls a function makes", unused.kind, name)
 	}
 	sync, err := seen.sync.finish(programs)
 	if err != nil {

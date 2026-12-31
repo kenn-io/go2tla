@@ -17,11 +17,11 @@ func TestALibraryObjectOfThePackageIsItself(t *testing.T) {
 	if !b.matched || !b.set || !b.unset {
 		t.Fatalf("Go gives %+v", *b)
 	}
-	scenariotest.Verify(t, fresh, (*box).match, "Set", func(b *box) bool { return !modelcheck.Done("a") || (b.set && b.unset) })
-	scenariotest.Breaks(t, fresh, (*box).match, "Nil", func(b *box) bool { return !modelcheck.Done("a") || !b.set })
+	scenariotest.Verify(t, fresh, (*box).match, "Set", func(b *box) bool { return !go2tla.Done("a") || (b.set && b.unset) })
+	scenariotest.Breaks(t, fresh, (*box).match, "Nil", func(b *box) bool { return !go2tla.Done("a") || !b.set })
 	// The policy gives a call outside the package any answer.
-	scenariotest.Breaks(t, fresh, (*box).match, "NoMatch", func(b *box) bool { return !modelcheck.Done("a") || !b.matched })
-	scenariotest.Breaks(t, fresh, (*box).match, "Match", func(b *box) bool { return !modelcheck.Done("a") || b.matched })
+	scenariotest.Breaks(t, fresh, (*box).match, "NoMatch", func(b *box) bool { return !go2tla.Done("a") || !b.matched })
+	scenariotest.Breaks(t, fresh, (*box).match, "Match", func(b *box) bool { return !go2tla.Done("a") || b.matched })
 }
 
 // Variables of other packages whose types the model does not look into,
@@ -33,9 +33,9 @@ func TestAnotherPackagesLibraryValuesRead(t *testing.T) {
 	if !b.same || !b.set || !b.unset || b.order != "BigEndian" {
 		t.Fatalf("Go gives %+v", *b)
 	}
-	scenariotest.Verify(t, fresh, (*box).others, "Same", func(b *box) bool { return !modelcheck.Done("a") || (b.same && b.set && b.unset) })
-	scenariotest.Breaks(t, fresh, (*box).others, "Equal", func(b *box) bool { return !modelcheck.Done("a") || !b.same })
-	scenariotest.Breaks(t, fresh, (*box).others, "Nil", func(b *box) bool { return !modelcheck.Done("a") || !b.set })
+	scenariotest.Verify(t, fresh, (*box).others, "Same", func(b *box) bool { return !go2tla.Done("a") || (b.same && b.set && b.unset) })
+	scenariotest.Breaks(t, fresh, (*box).others, "Equal", func(b *box) bool { return !go2tla.Done("a") || !b.same })
+	scenariotest.Breaks(t, fresh, (*box).others, "Nil", func(b *box) bool { return !go2tla.Done("a") || !b.set })
 }
 
 // A value of another package that Go cannot compare and whose fields are
@@ -46,8 +46,8 @@ func TestAnUncomparableLibraryValueIsKept(t *testing.T) {
 	if code.Name(b.kept) != "stopped" {
 		t.Fatalf("Go keeps %q", code.Name(b.kept))
 	}
-	scenariotest.Verify(t, fresh, (*box).keep, "Done", func(b *box) bool { return !modelcheck.Done("a") || b.done })
-	scenariotest.Breaks(t, fresh, (*box).keep, "NotDone", func(b *box) bool { return !modelcheck.Done("a") || !b.done })
+	scenariotest.Verify(t, fresh, (*box).keep, "Done", func(b *box) bool { return !go2tla.Done("a") || b.done })
+	scenariotest.Breaks(t, fresh, (*box).keep, "NotDone", func(b *box) bool { return !go2tla.Done("a") || !b.done })
 }
 
 // A value held whole is refused, since the check does not know which two
@@ -71,8 +71,8 @@ func TestWhatAConstructorOfThePackageGivesIsRead(t *testing.T) {
 	if !b.set {
 		t.Fatal("Go gives nil")
 	}
-	scenariotest.Verify(t, fresh, (*box).constructed, "Set", func(b *box) bool { return !modelcheck.Done("a") || b.set })
-	scenariotest.Breaks(t, fresh, (*box).constructed, "Nil", func(b *box) bool { return !modelcheck.Done("a") || !b.set })
+	scenariotest.Verify(t, fresh, (*box).constructed, "Set", func(b *box) bool { return !go2tla.Done("a") || b.set })
+	scenariotest.Breaks(t, fresh, (*box).constructed, "Nil", func(b *box) bool { return !go2tla.Done("a") || !b.set })
 	// A function of another shape may give nil: where the error goes
 	// unchecked, where the value is set on one branch, where the error's
 	// branch returns before it panics, where the local's address is taken,

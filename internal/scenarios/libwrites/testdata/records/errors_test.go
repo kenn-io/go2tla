@@ -31,8 +31,8 @@ func asking() *asked {
 func countedOf(a *asked) error { return a.counted }
 func failedOf(a *asked) error  { return a.failure }
 
-func sameAsked(a *asked) bool    { return !modelcheck.Done("a") || a.same }
-func changedAsked(a *asked) bool { return !modelcheck.Done("a") || !a.same }
+func sameAsked(a *asked) bool    { return !go2tla.Done("a") || a.same }
+func changedAsked(a *asked) bool { return !go2tla.Done("a") || !a.same }
 
 // A library may ask an error for its text. Where the error is of a library
 // too, the source of its method says whether that changes it.

@@ -76,7 +76,7 @@ func TestMapsCopyOverwrites(t *testing.T) {
 	scenariotest.Breaks(t, fresh, (*store).overwriteFalse, "OK", isOK)
 }
 
-func pruning(run func(*pruner)) modelcheck.Scenario[*pruner] {
+func pruning(run func(*pruner)) go2tla.Scenario[*pruner] {
 	return scenariotest.One(newPruner, run, "OK", prunedOK)
 }
 

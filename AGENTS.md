@@ -4,7 +4,7 @@
 
 ## Tools and tests
 
-- `mise install` puts the pinned Go and `everystate` on `PATH`. `go run ./cmd/modelcheck doctor` confirms the checker is the release that `modelcheck.Version` names.
+- `mise install` puts the pinned Go and `everystate` on `PATH`. `go run ./cmd/go2tla doctor` confirms the checker is the release that `go2tla.Version` names.
 - Use the inherited `PATH` for Go and Everystate, including in scratch copies. If a tool is missing, tell the user which command needs it. Do not locate another executable, change `PATH`, or override `EVERYSTATE_BIN` to run the check.
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml) defines the checks a pull request must pass. Run the same commands before you push.
 - A test that needs the checker skips when `everystate` is missing. With `CI` set it fails instead. To confirm that your change ran the checker, run `CI=true go test -count=1 -v ./...` and read the output for `--- SKIP`.
@@ -15,12 +15,12 @@
 ## Where things live
 
 - The root package is the generator and the test helpers. `internal/process` defines the Go constructs a model supports. The generator and the `golangci-lint` plugin in `lint/` share it.
-- `scenario.go` is the check written in Go, `modelcheck.Scenario`. `internal/extract` turns the functions it names into the modules the checker runs. It refuses, with the position, whatever it does not read.
+- `scenario.go` is the check written in Go, `go2tla.Scenario`. `internal/extract` turns the functions it names into the modules the checker runs. It refuses, with the position, whatever it does not read.
 - `internal/effects` reads library source for what a call may write, keep or run. `readers.go` lists the functions it cannot follow. An entry names one function, gives its reason from the source, and has a line in `uses` of `rows_test.go` that runs it on values it could change. Leave out a function whose source does not show what it does. `internal/extract/effects.go` applies the summaries to a scenario. `TestGeneratedFunctions` runs generated library functions and fails where Go did something their summary rules out. After a change to the analysis or the table, add a statement to it that uses the new rule and run more seeds: `go test ./internal/effects -run TestGenerated -effects.seed 100 -effects.runs 50`. Keep every generated program bounded, and cap the memory of a large run.
 - `internal/scenarios/<name>/` holds fixtures for scenario checks with their tests. They are built and run, which a fixture under `testdata` is not, so a test can run a function for real and hold the model to what Go did.
 - `internal/scenarios/clockmix/` compares checks with Go: programs that mix clock readings, durations, counts and library values run over a clock the test drives, and a check must not pass where a run in Go breaks its rule. `make clockmix` writes them again after a change to `gen`. When you change how times or durations are read, write a few thousand with `gen -seed` and run them too. Add a run with `gen -after`, whose programs also start timers.
 - A use of a number or a text the check does not know ends the check in one place, `lowerer.expr`. A use that only moves one calls `carry`. Add to those with care: a missing guard there is a check that passes wrongly.
-- `cmd/modelcheck` is the `scan`, `inspect`, `init` and `doctor` command.
+- `cmd/go2tla` is the `scan`, `inspect`, `init` and `doctor` command.
 - `testdata/<name>/` holds the Go fixtures that the root tests read as source.
 - `lint/testdata/src/` holds the plugin's fixtures. A `// want` comment marks each line that must get a diagnostic.
 - `examples/` holds checks that read Forge's source. `examples/forge/review-draft` holds recorded browser traces that a test replays against a contract.
@@ -55,4 +55,4 @@
 
 ## Git in tests
 
-- A test that runs `git` uses `isolatedGit` in `cmd/modelcheck/main_test.go`, or does the same thing: it drops every inherited `GIT_` variable, sets `GIT_CONFIG_GLOBAL` to a scratch file and `GIT_CONFIG_NOSYSTEM=1`, and creates the repository in `t.TempDir()`. A Git hook sets `GIT_DIR`, and a test that inherits it acts on the repository being committed or pushed.
+- A test that runs `git` uses `isolatedGit` in `cmd/go2tla/main_test.go`, or does the same thing: it drops every inherited `GIT_` variable, sets `GIT_CONFIG_GLOBAL` to a scratch file and `GIT_CONFIG_NOSYSTEM=1`, and creates the repository in `t.TempDir()`. A Git hook sets `GIT_DIR`, and a test that inherits it acts on the repository being committed or pushed.

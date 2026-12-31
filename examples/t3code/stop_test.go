@@ -12,10 +12,10 @@ import (
 // starts the thread, so a runtime list shows it during the launch.
 func TestStopDuringLaunch(t *testing.T) {
 	const pkg = "internal/server/workspaceapi/"
-	model := func(t *testing.T, rev string, calls map[string][]string) modelcheck.Model {
-		m := modelcheck.Model{
+	model := func(t *testing.T, rev string, calls map[string][]string) go2tla.Model {
+		m := go2tla.Model{
 			Actors: []string{"Launcher", "Stopper"},
-			Processes: map[string]modelcheck.Process{
+			Processes: map[string]go2tla.Process{
 				"Launcher": {File: forgeFile(t, rev, pkg+"t3code_sessions.go"), Function: "launchT3CodeThread"},
 				"Stopper":  {File: forgeFile(t, rev, pkg+"routes_handlers.go"), Function: "stopWorkspaceRuntimeSession"},
 			},
@@ -49,7 +49,7 @@ func TestStopDuringLaunch(t *testing.T) {
 	// launch's outcome is known, and Stop takes the same lock.
 	t.Run("stop_waits", func(t *testing.T) {
 		lock := map[string][]string{"s.workspaceRuntimeLocks.Lock": {"Acquire"}, "unlock": {"Release"}}
-		modelcheck.Verify(t, model(t, stopWaits, lock), "StopDuringLaunch.tla")
+		go2tla.Verify(t, model(t, stopWaits, lock), "StopDuringLaunch.tla")
 
 		// Control: without the lock the same code fails, so the pass depends
 		// on it.
@@ -65,7 +65,7 @@ func TestStopDuringLaunch(t *testing.T) {
 		}
 		m := model(t, prepareFirst, calls)
 		delete(m.Calls, "s.t3Code.LaunchThread")
-		modelcheck.Verify(t, m, "StopDuringLaunch.tla")
+		go2tla.Verify(t, m, "StopDuringLaunch.tla")
 
 		// Control: without the lock it fails again.
 		unlocked := model(t, prepareFirst, map[string][]string{"s.t3Code.SendLaunch": {"Accept"}})

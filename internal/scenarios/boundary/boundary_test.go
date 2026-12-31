@@ -22,8 +22,8 @@ type box struct {
 }
 
 func fresh() *box          { return &box{n: []int{0}} }
-func observed(b *box) bool { return !modelcheck.Done("a") || b.ok }
-func opposite(b *box) bool { return !modelcheck.Done("a") || !b.ok }
+func observed(b *box) bool { return !go2tla.Done("a") || b.ok }
+func opposite(b *box) bool { return !go2tla.Done("a") || !b.ok }
 
 // Both outcomes must remain reachable under sampling. In particular,
 // following Two or Large alone would make Unequal or Small always pass.
@@ -135,7 +135,7 @@ func TestBoundaryPartialWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{file, abs} {
-		s := modelcheck.SourceScenario{File: name, Setup: "fresh", Actors: map[string]string{"a": "importedWrite"}}
+		s := go2tla.SourceScenario{File: name, Setup: "fresh", Actors: map[string]string{"a": "importedWrite"}}
 		scenariotest.Refused(t, s, "library.Interrupt writes into")
 	}
 	// Returning normally lets the second write erase the first.
@@ -194,7 +194,7 @@ func TestBoundaryAllocationOrder(t *testing.T) {
 		t.Fatal("a write changed the other allocation in Go")
 	}
 	s := scenariotest.One(fresh, a, "Separate", func(b *box) bool {
-		return (!modelcheck.Done("a") || b.ok) && (!modelcheck.Done("b") || b.reverse)
+		return (!go2tla.Done("a") || b.ok) && (!go2tla.Done("b") || b.reverse)
 	})
 	s.Actors["b"] = c
 	s.Verify(t, "")
@@ -325,7 +325,7 @@ func TestRawUUID(t *testing.T) {
 	const file = "boundary_test.go"
 	s := scenariotest.One(fresh, uuidLeaf, "NilID", observed)
 	s.FollowLibrarySource = true
-	source := modelcheck.SourceScenario{File: file, Setup: "fresh", Actors: map[string]string{"a": "uuidLeaf"}}
+	source := go2tla.SourceScenario{File: file, Setup: "fresh", Actors: map[string]string{"a": "uuidLeaf"}}
 	got, err := s.Generate("Raw")
 	if err != nil {
 		t.Fatal(err)
@@ -341,8 +341,8 @@ func TestRawUUID(t *testing.T) {
 		source.ExpectViolation(t, path, "NilID")
 	}
 	// Model uses the action the contract binds to the call.
-	m := modelcheck.Model{File: file, Function: "uuidLeaf", Actors: []string{"a"}, Calls: map[string][]string{"uuid.Nil": {"GetID"}}}
-	flow, err := modelcheck.Generate(m, "Raw")
+	m := go2tla.Model{File: file, Function: "uuidLeaf", Actors: []string{"a"}, Calls: map[string][]string{"uuid.Nil": {"GetID"}}}
+	flow, err := go2tla.Generate(m, "Raw")
 	if err != nil || !strings.Contains(flow, "GetID(") {
 		t.Fatalf("lost explicit action: %v", err)
 	}

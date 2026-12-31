@@ -24,8 +24,8 @@ type program struct {
 	b, simB       func(*state)
 }
 
-func always(b *state) bool { return !modelcheck.Done("a") || !modelcheck.Done("b") || b.ok }
-func never(b *state) bool  { return !modelcheck.Done("a") || !modelcheck.Done("b") || !b.ok }
+func always(b *state) bool { return !go2tla.Done("a") || !go2tla.Done("b") || b.ok }
+func never(b *state) bool  { return !go2tla.Done("a") || !go2tla.Done("b") || !b.ok }
 func idle(*state)          {}
 
 var (
@@ -111,7 +111,7 @@ func run(p program) outcome {
 // check gives what the check says of a rule: pass, violated, stopped, refused,
 // or broken where the checker could not run the model.
 func check(t *testing.T, p program, rule func(*state) bool) (verdict, message string) {
-	scenario := modelcheck.Scenario[*state]{
+	scenario := go2tla.Scenario[*state]{
 		Setup: p.setup, Actors: map[string]func(*state){"a": p.a, "b": p.b}, Rules: map[string]func(*state) bool{"Rule": rule},
 	}
 	if p.stubs {
@@ -121,9 +121,9 @@ func check(t *testing.T, p program, rule func(*state) bool) (verdict, message st
 	switch {
 	case err == nil:
 		return "pass", ""
-	case errors.As(err, new(*modelcheck.Violation)):
+	case errors.As(err, new(*go2tla.Violation)):
 		return "violated", ""
-	case errors.As(err, new(*modelcheck.Unfinished)):
+	case errors.As(err, new(*go2tla.Unfinished)):
 		return "stopped", err.Error()
 	case strings.Contains(err.Error(), "everystate could not"):
 		return "broken", err.Error()
@@ -141,7 +141,7 @@ type result struct {
 // needChecker skips the test where Everystate is not installed, and fails it in
 // CI, as Verify does.
 func needChecker(t *testing.T) {
-	modelcheck.Scenario[*state]{
+	go2tla.Scenario[*state]{
 		Setup: fresh, Actors: map[string]func(*state){"a": idle}, Rules: map[string]func(*state) bool{"Rule": func(b *state) bool { return b.ok }},
 	}.Verify(t, "")
 }

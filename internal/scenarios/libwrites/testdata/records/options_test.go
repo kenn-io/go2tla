@@ -36,8 +36,8 @@ func gauging() *gauges {
 	return &gauges{row: &dep.Row{}, quiet: &dep.Quiet{}, ints: make([]int, 1), pointed: &atomic.Int64{}, when: &time.Time{}}
 }
 
-func sameOf(g *gauges) bool    { return !modelcheck.Done("a") || g.same }
-func changedOf(g *gauges) bool { return !modelcheck.Done("a") || !g.same }
+func sameOf(g *gauges) bool    { return !go2tla.Done("a") || g.same }
+func changedOf(g *gauges) bool { return !go2tla.Done("a") || !g.same }
 
 type tried struct{ writes, reads func(*gauges) }
 

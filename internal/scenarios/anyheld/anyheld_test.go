@@ -8,8 +8,8 @@ import (
 )
 
 func never(s *state) bool   { return s.n == 0 }
-func ends(s *state) bool    { return !modelcheck.Done("a") || s.done }
-func notEnds(s *state) bool { return !modelcheck.Done("a") || !s.done }
+func ends(s *state) bool    { return !go2tla.Done("a") || s.done }
+func notEnds(s *state) bool { return !go2tla.Done("a") || !s.done }
 
 // count runs the function for real and gives how often a library ran a
 // method that writes.

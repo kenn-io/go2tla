@@ -85,7 +85,7 @@
 <text x="386" y="1012" font-size="16" fill="#aeb2ba" font-weight="400" text-anchor="start">Install Everystate, the checker that explores the orders.</text>
 <rect x="48" y="1040" width="904" height="48" rx="8" fill="#16181c" stroke="#2c2f36"/>
 <text x="74" y="1071" font-size="18" fill="#adcfd1" font-weight="700" text-anchor="middle">3</text>
-<text x="100" y="1070" font-size="16" fill="#f0f2f5" font-weight="600" text-anchor="start" class="m">modelcheck.Scenario{…}</text>
+<text x="100" y="1070" font-size="16" fill="#f0f2f5" font-weight="600" text-anchor="start" class="m">go2tla.Scenario{…}</text>
 <text x="386" y="1070" font-size="16" fill="#aeb2ba" font-weight="400" text-anchor="start">Write the setup, the callers and the rule in a Go test.</text>
 <rect x="48" y="1098" width="904" height="48" rx="8" fill="#16181c" stroke="#2c2f36"/>
 <text x="74" y="1129" font-size="18" fill="#adcfd1" font-weight="700" text-anchor="middle">4</text>

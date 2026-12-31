@@ -7,13 +7,13 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func one(run func(*worker)) modelcheck.Scenario[*worker] {
+func one(run func(*worker)) go2tla.Scenario[*worker] {
 	return scenariotest.One(fresh, run, "Completed", completed)
 }
 
 // completed holds when the worker found the operation its arguments name,
 // which it does only with both arrays as they were written.
-func completed(w *worker) bool { return !modelcheck.Done("a") || w.store.completed == 1 }
+func completed(w *worker) bool { return !go2tla.Done("a") || w.store.completed == 1 }
 
 // An array literal written as a call's argument reaches the callee whole
 // and in its own place: the model loads, and the callee finds the

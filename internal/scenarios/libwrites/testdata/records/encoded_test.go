@@ -30,8 +30,8 @@ func (a *archive) look() {
 	a.same = a.result.Tags["asked"] == 0 && a.tree.Tags["asked"] == 0 && a.raw[0] == '{'
 }
 
-func sameArchive(a *archive) bool    { return !modelcheck.Done("a") || a.same }
-func changedArchive(a *archive) bool { return !modelcheck.Done("a") || !a.same }
+func sameArchive(a *archive) bool    { return !go2tla.Done("a") || a.same }
+func changedArchive(a *archive) bool { return !go2tla.Done("a") || !a.same }
 
 // Where nothing a library encodes has a method of its own, the error it wraps is
 // one of the encoder's package, whose methods only read.

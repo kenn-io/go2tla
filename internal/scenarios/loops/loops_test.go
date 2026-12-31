@@ -42,7 +42,7 @@ func TestALoopInsideOneStepIsStoppedAndNamed(t *testing.T) {
 // A loop that keeps counting across calls on a sync type makes a new state
 // on each turn, which the limit on states stops.
 func TestALoopAcrossStepsEndsAtTheStateLimit(t *testing.T) {
-	stopped := scenariotest.Unfinished(t, scenariotest.Actor(fresh, (*spinner).across), counted(t, "0"), modelcheck.MaxStates(200))
+	stopped := scenariotest.Unfinished(t, scenariotest.Actor(fresh, (*spinner).across), counted(t, "0"), go2tla.MaxStates(200))
 	if stopped.Limit != 200 || stopped.States <= 200 || stopped.Reason != "" {
 		t.Errorf("limit %d, states %d, reason %q; want a search stopped by the limit of 200", stopped.Limit, stopped.States, stopped.Reason)
 	}

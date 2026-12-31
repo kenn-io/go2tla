@@ -2,9 +2,9 @@
 
 [`bank.go`](bank.go) is row locking in plain Go, as a database does it. A `bank` is a table of rows by id, and each `row` has a balance and a `sync.Mutex`. `transfer` moves an amount from one row to another. It locks both rows before it reads them, select-for-update style, and holds the locks to its end with `defer`. Every transfer locks rows in the order of their ids, so two transfers never wait for each other in a circle.
 
-[`bank_test.go`](bank_test.go) checks it with a `modelcheck.Scenario`. Two transfers run at once between the same two accounts in opposite directions, and the checker tries every order of their steps. The rule is a Go function in the test, with no TLA+ file:
+[`bank_test.go`](bank_test.go) checks it with a `go2tla.Scenario`. Two transfers run at once between the same two accounts in opposite directions, and the checker tries every order of their steps. The rule is a Go function in the test, with no TLA+ file:
 
-- **`NoLostUpdate`** (`noLostUpdate`): once both transfers are done (`modelcheck.Done`), account 1 holds 120 and account 2 holds 80.
+- **`NoLostUpdate`** (`noLostUpdate`): once both transfers are done (`go2tla.Done`), account 1 holds 120 and account 2 holds 80.
 
 It has two controls:
 

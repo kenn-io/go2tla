@@ -8,7 +8,7 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func callers(first, second func(*guarded)) modelcheck.Scenario[*guarded] {
+func callers(first, second func(*guarded)) go2tla.Scenario[*guarded] {
 	return scenariotest.TwoActors(func() *guarded { return &guarded{} }, first, second)
 }
 
@@ -22,7 +22,7 @@ func TestACallerThatReturnsHoldingALockLeavesTheOtherWaiting(t *testing.T) {
 		t.Errorf("want one caller waiting at held.go:16:2, got %q", failure.Waiting)
 	}
 	// Control: one such caller alone returns, and the run ends.
-	modelcheck.Scenario[*guarded]{
+	go2tla.Scenario[*guarded]{
 		Setup:  func() *guarded { return &guarded{} },
 		Actors: map[string]func(*guarded){"First": (*guarded).keep},
 	}.Verify(t, contract)
@@ -73,7 +73,7 @@ func TestTwoCallersMakeTwoObjectsAtOnePlace(t *testing.T) {
 func TestARuleIsTestedWhereEveryCallerIsAtASynchronizationPoint(t *testing.T) {
 	contract := scenariotest.Contract(t, "Seen",
 		"EXTENDS GoData\nDoneFirst == goHeap[goRoot][\"found\"] = 1 => goHeap[goRoot][\"done\"] = 1\n", "INVARIANT DoneFirst")
-	check := modelcheck.Scenario[*seen]{
+	check := go2tla.Scenario[*seen]{
 		Setup:  func() *seen { return &seen{} },
 		Actors: map[string]func(*seen){"Finisher": (*seen).finish, "Finder": (*seen).find},
 	}
@@ -89,7 +89,7 @@ func TestARuleIsTestedWhereEveryCallerIsAtASynchronizationPoint(t *testing.T) {
 func TestACallerWithAQuoteInItsNameIsStillNamed(t *testing.T) {
 	const name = `A"B\C`
 	contract := scenariotest.Contract(t, "Held", anything, "INVARIANT Anything")
-	failure := scenariotest.Deadlock(t, modelcheck.Scenario[*guarded]{
+	failure := scenariotest.Deadlock(t, go2tla.Scenario[*guarded]{
 		Setup:  func() *guarded { return &guarded{} },
 		Actors: map[string]func(*guarded){name: (*guarded).lockTwice},
 	}, contract)
@@ -97,7 +97,7 @@ func TestACallerWithAQuoteInItsNameIsStillNamed(t *testing.T) {
 		t.Errorf("want the caller %s listed as waiting, got %q", name, failure.Waiting)
 	}
 	// Alone it stops the program, and the stop says where.
-	scenariotest.PanicWithPrefix(t, modelcheck.Scenario[*guarded]{
+	scenariotest.PanicWithPrefix(t, go2tla.Scenario[*guarded]{
 		Setup:  func() *guarded { return &guarded{} },
 		Actors: map[string]func(*guarded){name: (*guarded).releaseAnyway},
 	}, contract, "sync: unlock of unlocked mutex")

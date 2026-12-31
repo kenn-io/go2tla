@@ -8,11 +8,11 @@ import (
 )
 
 func counted(s *slots) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || s.n == 2
+	return !go2tla.Done("a") || !go2tla.Done("b") || s.n == 2
 }
 
 func countedOrBusy(s *slots) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || s.n == 2 && s.busy == 0 || s.n == 1 && s.busy == 1 || s.n == 0 && s.busy == 2
+	return !go2tla.Done("a") || !go2tla.Done("b") || s.n == 2 && s.busy == 0 || s.n == 1 && s.busy == 1 || s.n == 0 && s.busy == 2
 }
 
 func neverBusy(s *slots) bool { return s.busy == 0 }
@@ -61,7 +61,7 @@ func TestAWeightOtherThanOneIsRefused(t *testing.T) {
 // A deferred Release gives back to the semaphore its defer statement read,
 // not to one the field points to by the time it runs.
 func TestADeferredReleaseKeepsItsSemaphore(t *testing.T) {
-	free := func(s *slots) bool { return !modelcheck.Done("a") || s.ok }
+	free := func(s *slots) bool { return !go2tla.Done("a") || s.ok }
 	scenariotest.Verify(t, one, (*slots).swapped, "Free", free)
 	scenariotest.Breaks(t, one, (*slots).kept, "Free", free)
 }
@@ -70,7 +70,7 @@ func TestADeferredReleaseKeepsItsSemaphore(t *testing.T) {
 // Acquire there that would wait ends the check.
 func TestASemaphoreInSetup(t *testing.T) {
 	scenariotest.Pair(taken, (*slots).try, "NeverBusy", neverBusy).ExpectViolation(t, "", "NeverBusy")
-	allBusy := func(s *slots) bool { return !modelcheck.Done("a") || !modelcheck.Done("b") || s.busy == 2 }
+	allBusy := func(s *slots) bool { return !go2tla.Done("a") || !go2tla.Done("b") || s.busy == 2 }
 	scenariotest.Pair(taken, (*slots).try, "AllBusy", allBusy).Verify(t, "")
 	scenariotest.Pair(one, (*slots).try, "AllBusy", allBusy).ExpectViolation(t, "", "AllBusy")
 	scenariotest.UnfinishedBecause(t, scenariotest.Pair(stuck, (*slots).try, "Any", anything), "",

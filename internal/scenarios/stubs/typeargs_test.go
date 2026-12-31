@@ -13,11 +13,11 @@ import (
 )
 
 // opening is a scenario of the opener, whose caller ends with 7.
-func opening(run func(*opener), stubs map[string]any) modelcheck.Scenario[*opener] {
-	return modelcheck.Scenario[*opener]{Setup: freshOpener, Actors: map[string]func(*opener){"a": run}, Stubs: stubs, Rules: map[string]func(*opener) bool{"Seven": gotSeven}}
+func opening(run func(*opener), stubs map[string]any) go2tla.Scenario[*opener] {
+	return go2tla.Scenario[*opener]{Setup: freshOpener, Actors: map[string]func(*opener){"a": run}, Stubs: stubs, Rules: map[string]func(*opener) bool{"Seven": gotSeven}}
 }
 
-func gotSeven(o *opener) bool { return !modelcheck.Done("a") || o.got == 7 }
+func gotSeven(o *opener) bool { return !go2tla.Done("a") || o.got == 7 }
 
 func getSeven(c *crate[event]) event {
 	c.held = event{n: 7}
@@ -110,7 +110,7 @@ func TestAStubInGenericCodeTakesNoAddressOfAValue(t *testing.T) {
 // caller waits for the second goroutine, so it ends only where that one ran
 // the stub of its own type.
 func TestAGoroutineInGenericCodeRunsTheStubOfItsInstance(t *testing.T) {
-	started := func(get func(*crate[event]) event) modelcheck.Scenario[*opener] {
+	started := func(get func(*crate[event]) event) go2tla.Scenario[*opener] {
 		return opening((*opener).inGoroutines, map[string]any{"crate[event].get": get, "crate[[]byte].get": sevenBytes})
 	}
 	started(openSeven).Verify(t, "")
@@ -304,7 +304,7 @@ func TestAGenericInterfaceInGenericCode(t *testing.T) {
 		}
 		opening(run, nil).Verify(t, "")
 		opposite := opening(run, nil)
-		opposite.Rules = map[string]func(*opener) bool{"NotSeven": func(o *opener) bool { return !modelcheck.Done("a") || o.got != 7 }}
+		opposite.Rules = map[string]func(*opener) bool{"NotSeven": func(o *opener) bool { return !go2tla.Done("a") || o.got != 7 }}
 		opposite.ExpectViolation(t, "", "NotSeven")
 	}
 }
@@ -349,7 +349,7 @@ func TestAStubCountsHoweverAnotherSpellsThePackage(t *testing.T) {
 // embedding another interface. The check must say so, and not leave the
 // variable as it was: Go gives 7.
 func TestAnInitFunctionThatWritesThroughAnInterface(t *testing.T) {
-	zero := func(run func(*opener)) modelcheck.Scenario[*opener] {
+	zero := func(run func(*opener)) go2tla.Scenario[*opener] {
 		if got := scenariotest.Run(t, freshOpener, run).got; got != 7 {
 			t.Fatalf("Go gave %d, want 7", got)
 		}

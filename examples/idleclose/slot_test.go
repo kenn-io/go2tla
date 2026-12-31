@@ -7,7 +7,7 @@ import (
 )
 
 func TestRetirement(t *testing.T) {
-	check := modelcheck.Scenario[*slot]{
+	check := go2tla.Scenario[*slot]{
 		Setup: func() *slot {
 			return &slot{ready: make(chan struct{}), retired: make(chan struct{})}
 		},

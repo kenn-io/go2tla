@@ -29,7 +29,7 @@ const anything = "EXTENDS GoData\nAnything == TRUE\n"
 
 func TestCallersThatLockInOppositeOrderDeadlock(t *testing.T) {
 	contract := scenariotest.Contract(t, "Order", anything, "INVARIANT Anything")
-	check := modelcheck.Scenario[*two]{
+	check := go2tla.Scenario[*two]{
 		Setup: func() *two { return &two{} },
 		Actors: map[string]func(*two){
 			"Left":  (*two).leftThenRight,

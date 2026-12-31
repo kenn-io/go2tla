@@ -7,9 +7,9 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func twoHeld(b *box) bool  { return !modelcheck.Done("a") || b.n == 2 }
-func second(b *box) bool   { return !modelcheck.Done("a") || b.n == 1 }
-func bumped(b *box) bool   { return !modelcheck.Done("a") || b.n == 11 }
+func twoHeld(b *box) bool  { return !go2tla.Done("a") || b.n == 2 }
+func second(b *box) bool   { return !go2tla.Done("a") || b.n == 1 }
+func bumped(b *box) bool   { return !go2tla.Done("a") || b.n == 11 }
 func anything(b *box) bool { return true }
 
 // A method with a pointer receiver called on a field, an element or a
@@ -27,19 +27,19 @@ func TestAPointerMethodOnAnAddressableValueReadsAsGo(t *testing.T) {
 // Two callers that take a field's lock through its method exclude each
 // other: the lock is the field's own, not a copy.
 func TestTwoCallersShareTheFieldTheyCallOn(t *testing.T) {
-	both := modelcheck.Scenario[*box]{
+	both := go2tla.Scenario[*box]{
 		Setup:  fresh,
 		Actors: map[string]func(*box){"a": (*box).fieldControl, "b": (*box).fieldControl},
-		Rules:  map[string]func(*box) bool{"Two": func(b *box) bool { return !modelcheck.Done("a") || !modelcheck.Done("b") || b.gate.held == 2 }},
+		Rules:  map[string]func(*box) bool{"Two": func(b *box) bool { return !go2tla.Done("a") || !go2tla.Done("b") || b.gate.held == 2 }},
 	}
 	both.Verify(t, "")
 	two := both.Rules
-	both.Rules = map[string]func(*box) bool{"One": func(b *box) bool { return !modelcheck.Done("a") || !modelcheck.Done("b") || b.gate.held == 1 }}
+	both.Rules = map[string]func(*box) bool{"One": func(b *box) bool { return !go2tla.Done("a") || !go2tla.Done("b") || b.gate.held == 1 }}
 	both.ExpectViolation(t, "", "One")
 
 	// Control: without the lock, the two callers can both read 0 across
 	// acquire's synchronization point, and one update is lost.
-	modelcheck.Scenario[*box]{
+	go2tla.Scenario[*box]{
 		Setup:  fresh,
 		Actors: map[string]func(*box){"a": (*box).fieldUnlocked, "b": (*box).fieldUnlocked},
 		Rules:  two,

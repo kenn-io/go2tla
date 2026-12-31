@@ -8,7 +8,7 @@ import (
 )
 
 func never(s *state) bool { return s.n == 0 }
-func once(s *state) bool  { return !modelcheck.Done("a") || s.n == 1 }
+func once(s *state) bool  { return !go2tla.Done("a") || s.n == 1 }
 
 // The type that writes is of another package of the module, and the
 // package declares none: the check stops in each form. Where the other

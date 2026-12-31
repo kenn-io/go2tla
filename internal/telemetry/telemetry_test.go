@@ -20,8 +20,8 @@ func TestOffLeavesTheCallersSpanAlone(t *testing.T) {
 	ctx, caller := provider.Tracer("caller").Start(t.Context(), "caller")
 
 	for _, start := range []func() trace.Span{
-		func() trace.Span { _, s := Start(ctx, "modelcheck.check"); return s },
-		func() trace.Span { _, s := StartChild(ctx, "modelcheck.load"); return s },
+		func() trace.Span { _, s := Start(ctx, "go2tla.check"); return s },
+		func() trace.Span { _, s := StartChild(ctx, "go2tla.load"); return s },
 	} {
 		span := start()
 		if span.IsRecording() {
@@ -30,7 +30,7 @@ func TestOffLeavesTheCallersSpanAlone(t *testing.T) {
 		span.End()
 	}
 	if ended := recorder.Ended(); len(ended) != 0 {
-		t.Errorf("ending modelcheck's span ended %d of the caller's", len(ended))
+		t.Errorf("ending go2tla's span ended %d of the caller's", len(ended))
 	}
 	caller.End()
 	if ended := recorder.Ended(); len(ended) != 1 {

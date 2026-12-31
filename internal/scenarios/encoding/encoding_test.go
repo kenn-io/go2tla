@@ -22,14 +22,14 @@ func swapPreserved(s *state) bool {
 
 func TestDirectSwapPreservesSum(t *testing.T) {
 	rules := map[string]func(*state) bool{"SwapPreserved": swapPreserved}
-	modelcheck.Scenario[*state]{
+	go2tla.Scenario[*state]{
 		Setup:  fresh,
 		Actors: map[string]func(*state){"First": (*state).swap, "Second": (*state).swap},
 		Rules:  rules,
 	}.Verify(t, "")
 
 	// Control: brokenSwap overwrites both fields with a, breaking SwapPreserved.
-	modelcheck.Scenario[*state]{
+	go2tla.Scenario[*state]{
 		Setup:  fresh,
 		Actors: map[string]func(*state){"First": (*state).brokenSwap, "Second": (*state).swap},
 		Rules:  rules,
@@ -38,14 +38,14 @@ func TestDirectSwapPreservesSum(t *testing.T) {
 
 func deepRules(s *state) bool {
 	// Exercise empty-type All[*unused]() folding.
-	for _, u := range modelcheck.All[*unused]() {
+	for _, u := range go2tla.All[*unused]() {
 		if u.x != 0 {
 			return false
 		}
 	}
 	// Exercise nested All[*node]() with outer-only conjunct hoisting.
-	for _, a := range modelcheck.All[*node]() {
-		for _, b := range modelcheck.All[*node]() {
+	for _, a := range go2tla.All[*node]() {
+		for _, b := range go2tla.All[*node]() {
 			if a.active && a != b && a.tag < 0 && b.tag < 0 {
 				return false
 			}
@@ -64,16 +64,16 @@ func deepRules(s *state) bool {
 // deepTotals pins what deepWork computes once it returns: siblingWork(k)
 // gives k+21 and k+27, so the four calls total 212, and the two loops add 4.
 func deepTotals(s *state) bool {
-	if !modelcheck.Done("Worker") {
+	if !go2tla.Done("Worker") {
 		return true
 	}
 	return s.acc == 212 && s.sum == 4 && s.items["ok"].val == 4
 }
 
 // The control changes only the named actor and must break the same rule.
-func checkActor(t *testing.T, actor string, run, control func(*state), name string, rule func(*state) bool) *modelcheck.Violation {
+func checkActor(t *testing.T, actor string, run, control func(*state), name string, rule func(*state) bool) *go2tla.Violation {
 	t.Helper()
-	check := modelcheck.Scenario[*state]{
+	check := go2tla.Scenario[*state]{
 		Setup:  fresh,
 		Actors: map[string]func(*state){actor: run},
 		Rules:  map[string]func(*state) bool{name: rule},
@@ -103,7 +103,7 @@ func nonNegativeSum(s *state) bool {
 // everyIncrement holds once Main returns: both workers sent, after two
 // increments each.
 func everyIncrement(s *state) bool {
-	return !modelcheck.Done("Main") || s.sum == 4
+	return !go2tla.Done("Main") || s.sum == 4
 }
 
 func TestMultiInstanceGoroutinesCountEveryIncrement(t *testing.T) {
@@ -123,8 +123,8 @@ func TestMultiInstanceGoroutineParameterizedDispatch(t *testing.T) {
 // a.parent != nil before a.parent.tag is dereferenced. Parentless nodes have
 // a.parent == nil and must not dereference a.parent.tag.
 func parentOutranksChild(s *state) bool {
-	for _, a := range modelcheck.All[*node]() {
-		for _, b := range modelcheck.All[*node]() {
+	for _, a := range go2tla.All[*node]() {
+		for _, b := range go2tla.All[*node]() {
 			if a.active && b == a.parent && a.parent.tag < a.tag {
 				return false
 			}

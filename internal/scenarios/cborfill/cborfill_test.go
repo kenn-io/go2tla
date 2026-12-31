@@ -9,7 +9,7 @@ import (
 )
 
 func counted(s *store) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || s.n == 2
+	return !go2tla.Done("a") || !go2tla.Done("b") || s.n == 2
 }
 
 // A mode's Unmarshal fills an any declared nil just before the call, as

@@ -9,8 +9,8 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func isOK(b *box) bool  { return !modelcheck.Done("a") || b.ok }
-func notOK(b *box) bool { return !modelcheck.Done("a") || !b.ok }
+func isOK(b *box) bool  { return !go2tla.Done("a") || b.ok }
+func notOK(b *box) bool { return !go2tla.Done("a") || !b.ok }
 
 // Each fixture gives in the model what it gives in Go.
 func TestTheLibraryReadsAsGo(t *testing.T) {
@@ -42,28 +42,28 @@ func TestTheLibraryReadsAsGo(t *testing.T) {
 	}
 }
 
-func wrapText(b *box) bool  { return !modelcheck.Done("a") || b.text == "claim a: taken" }
-func joinText(b *box) bool  { return !modelcheck.Done("a") || b.text == "taken\nagain: taken" }
-func logged(b *box) bool    { return !modelcheck.Done("a") || b.n == 1 }
-func firstWay(b *box) bool  { return !modelcheck.Done("a") || b.n == 1 }
-func secondWay(b *box) bool { return !modelcheck.Done("a") || b.n == 2 }
+func wrapText(b *box) bool  { return !go2tla.Done("a") || b.text == "claim a: taken" }
+func joinText(b *box) bool  { return !go2tla.Done("a") || b.text == "taken\nagain: taken" }
+func logged(b *box) bool    { return !go2tla.Done("a") || b.n == 1 }
+func firstWay(b *box) bool  { return !go2tla.Done("a") || b.n == 1 }
+func secondWay(b *box) bool { return !go2tla.Done("a") || b.n == 2 }
 
 // The texts of errors are Go's, and a log call changes nothing.
 func TestTextsAndLogs(t *testing.T) {
 	scenariotest.Verify(t, fresh, (*box).wrap, "Text", wrapText)
 	scenariotest.Verify(t, fresh, (*box).join, "Text", joinText)
 	scenariotest.Breaks(t, fresh, (*box).join, "Wrap", wrapText)
-	scenariotest.Verify(t, fresh, (*box).wrapTwo, "Text", func(b *box) bool { return !modelcheck.Done("a") || b.text == "taken: gone" })
-	scenariotest.Breaks(t, fresh, (*box).wrapTwo, "Other", func(b *box) bool { return !modelcheck.Done("a") || b.text == "gone: taken" })
-	scenariotest.Verify(t, fresh, (*box).phaseText, "Text", func(b *box) bool { return !modelcheck.Done("a") || b.text == "state: ok" })
-	scenariotest.Breaks(t, fresh, (*box).phaseText, "Other", func(b *box) bool { return !modelcheck.Done("a") || b.text == "state: " })
+	scenariotest.Verify(t, fresh, (*box).wrapTwo, "Text", func(b *box) bool { return !go2tla.Done("a") || b.text == "taken: gone" })
+	scenariotest.Breaks(t, fresh, (*box).wrapTwo, "Other", func(b *box) bool { return !go2tla.Done("a") || b.text == "gone: taken" })
+	scenariotest.Verify(t, fresh, (*box).phaseText, "Text", func(b *box) bool { return !go2tla.Done("a") || b.text == "state: ok" })
+	scenariotest.Breaks(t, fresh, (*box).phaseText, "Other", func(b *box) bool { return !go2tla.Done("a") || b.text == "state: " })
 	b := fresh()
 	b.logs()
 	if b.n != 1 {
 		t.Fatalf("Go logs and gives n = %d", b.n)
 	}
 	scenariotest.Verify(t, fresh, (*box).logs, "Logged", logged)
-	scenariotest.Breaks(t, fresh, (*box).logs, "Other", func(b *box) bool { return !modelcheck.Done("a") || b.n == 2 })
+	scenariotest.Breaks(t, fresh, (*box).logs, "Other", func(b *box) bool { return !go2tla.Done("a") || b.n == 2 })
 }
 
 // A call in a log call's arguments runs, in Go and in the check.
@@ -73,7 +73,7 @@ func TestALogCallsArgumentsRun(t *testing.T) {
 	if b.n != 2 {
 		t.Fatalf("Go gives n = %d, and the fixture is written for 2", b.n)
 	}
-	twice := func(b *box) bool { return !modelcheck.Done("a") || b.n == 2 }
+	twice := func(b *box) bool { return !go2tla.Done("a") || b.n == 2 }
 	scenariotest.Verify(t, fresh, (*box).logsACall, "Twice", twice)
 	scenariotest.Breaks(t, fresh, (*box).logsACall, "Once", logged)
 }

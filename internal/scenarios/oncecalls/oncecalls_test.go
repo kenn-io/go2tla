@@ -8,7 +8,7 @@ import (
 )
 
 func counted(t *tally) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || t.n == 2
+	return !go2tla.Done("a") || !go2tla.Done("b") || t.n == 2
 }
 
 func neverRan(t *tally) bool { return t.n != 100 }
@@ -29,7 +29,7 @@ func TestAFunctionRunOnceRuns(t *testing.T) {
 // before it runs the function, as on a closed connection, so a rule that
 // the function ran fails.
 func TestRawGivesTheFunctionsError(t *testing.T) {
-	scenario := func(stop bool, name string, rule func(*conns) bool) modelcheck.Scenario[*conns] {
+	scenario := func(stop bool, name string, rule func(*conns) bool) go2tla.Scenario[*conns] {
 		setup := newConns
 		if stop {
 			setup = func() *conns { c := newConns(); c.stop = true; return c }
@@ -68,7 +68,7 @@ func TestWhatACallIsGivenIsRead(t *testing.T) {
 
 // A deferred region runs the method value its defer statement read.
 func TestADeferredRegionRunsWhatItRead(t *testing.T) {
-	one := func(t *tally) bool { return !modelcheck.Done("a") || t.n == 1 }
+	one := func(t *tally) bool { return !go2tla.Done("a") || t.n == 1 }
 	scenariotest.Verify(t, fresh, (*tally).regionDeferred, "One", one)
 }
 
@@ -93,7 +93,7 @@ func TestAfterFuncNeverRuns(t *testing.T) {
 // the code around it is read.
 func TestALibraryOptionIsRead(t *testing.T) {
 	scenariotest.Pair(fresh, (*tally).configured, "Counted", counted).Verify(t, "")
-	zero := func(t *tally) bool { return !modelcheck.Done("a") || t.n == 0 }
+	zero := func(t *tally) bool { return !go2tla.Done("a") || t.n == 0 }
 	scenariotest.Pair(fresh, (*tally).configured, "Zero", zero).ExpectViolation(t, "", "Zero")
 }
 

@@ -20,10 +20,10 @@ type box struct {
 }
 
 func fresh() *box          { return &box{} }
-func observed(b *box) bool { return !modelcheck.Done("a") || b.ok }
-func opposite(b *box) bool { return !modelcheck.Done("a") || !b.ok }
+func observed(b *box) bool { return !go2tla.Done("a") || b.ok }
+func opposite(b *box) bool { return !go2tla.Done("a") || !b.ok }
 
-func following(run func(*box), name string, rule func(*box) bool) modelcheck.Scenario[*box] {
+func following(run func(*box), name string, rule func(*box) bool) go2tla.Scenario[*box] {
 	s := scenariotest.One(fresh, run, name, rule)
 	s.FollowLibrarySource = true
 	return s
@@ -93,7 +93,7 @@ func TestCommandTag(t *testing.T) {
 // The rule is the one a caller relies on: a delete that found no row must
 // leave the count at zero. A tag of one row breaks it.
 func TestCommandTagControl(t *testing.T) {
-	none := func(b *box) bool { return !modelcheck.Done("a") || b.rows == 0 }
+	none := func(b *box) bool { return !go2tla.Done("a") || b.rows == 0 }
 	s := following(func(b *box) { b.rows = pgconn.NewCommandTag("DELETE 0").RowsAffected() }, "NoRows", none)
 	s.Verify(t, "")
 	s.Actors["a"] = func(b *box) { b.rows = pgconn.NewCommandTag("DELETE 1").RowsAffected() }

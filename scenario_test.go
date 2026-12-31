@@ -1,4 +1,4 @@
-package modelcheck_test
+package go2tla_test
 
 import (
 	_ "embed"
@@ -18,7 +18,7 @@ import (
 // in an external test, and a standard library declaration. Each test
 // verifies a rule and requires its control to violate the rule.
 func TestScenarioWithTrimpath(t *testing.T) {
-	modelcheck.ParallelGo(t)
+	go2tla.ParallelGo(t)
 	needChecker(t)
 	tests := []string{"TestAnAtomicAddIsOneStep", "TestARuleReadsAFieldInACell", "TestAStandardLibraryErrorReadsItsText"}
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-trimpath", "-count=1", "-v",
@@ -40,7 +40,7 @@ func TestScenarioWithTrimpath(t *testing.T) {
 
 // Neither file is visible to go list unless it gets the test binary's tag.
 func TestScenarioWithTrimpathAndTags(t *testing.T) {
-	modelcheck.ParallelGo(t)
+	go2tla.ParallelGo(t)
 	needChecker(t)
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-trimpath", "-tags=feature", "-count=1", "-v", "./internal/scenarios/tagged")
 	cmd.Env = append(os.Environ(), "GOFLAGS=")
@@ -54,7 +54,7 @@ func TestScenarioWithTrimpathAndTags(t *testing.T) {
 // and reads the contract under a name.
 func checkModule(t testing.TB, contract string, actors map[string]string) {
 	t.Helper()
-	check := modelcheck.SourceScenario{
+	check := go2tla.SourceScenario{
 		File: "testdata/scenario/tally.go", Setup: "fresh",
 		Actors: actors,
 	}
@@ -100,7 +100,7 @@ func checkModule(t testing.TB, contract string, actors map[string]string) {
 func TestScenarioNamedBySourceReadsTheFunctionsItNames(t *testing.T) {
 	path := contract(t, "Tally",
 		"EXTENDS GoData\nCounted == GoDone(\"First\") /\\ GoDone(\"Second\") => goHeap[goRoot][\"n\"] = 2\n", "Counted")
-	check := modelcheck.SourceScenario{
+	check := go2tla.SourceScenario{
 		File: "testdata/scenario/tally.go", Setup: "fresh",
 		Actors: map[string]string{"First": "add", "Second": "add"},
 	}
@@ -127,9 +127,9 @@ func TestAnUnresolvedLiteralInATestFileDoesNotStopTheRead(t *testing.T) {
 		"p.go":      "package p\n\ntype box struct {\n\tn    int\n\tbump func(*box)\n}\n\nfunc inc(b *box) { b.n++ }\n\nfunc fresh() *box { return &box{bump: inc} }\n\nfunc run(b *box) { b.bump(b) }\n",
 		"p_test.go": "package p\n\nimport \"example.com/missing\"\n\nvar _ = missing.Thing{1}\n",
 	} {
-		modelcheck.WriteTestFile(t, filepath.Join(dir, name), text, 0o644)
+		go2tla.WriteTestFile(t, filepath.Join(dir, name), text, 0o644)
 	}
-	_, err := modelcheck.SourceScenario{
+	_, err := go2tla.SourceScenario{
 		File: filepath.Join(dir, "p_test.go"), Setup: "fresh",
 		Actors: map[string]string{"First": "run"},
 	}.Generate("Rules")
@@ -152,10 +152,10 @@ func checkStoreReachability(t testing.TB, dir, setup, store string) {
 	t.Helper()
 	// Keep source positions identical before and after adding a sibling.
 	path := filepath.Join(dir, "dispatch_test.go")
-	modelcheck.WriteTestFile(t, path, dispatchSource, 0600)
+	go2tla.WriteTestFile(t, path, dispatchSource, 0600)
 	generate := func(setup string) string {
 		t.Helper()
-		s := modelcheck.SourceScenario{File: path, Setup: setup, Actors: map[string]string{"a": "addOnce"}}
+		s := go2tla.SourceScenario{File: path, Setup: setup, Actors: map[string]string{"a": "addOnce"}}
 		module, err := s.Generate("X")
 		if err != nil {
 			t.Fatal(err)
@@ -165,7 +165,7 @@ func checkStoreReachability(t testing.TB, dir, setup, store string) {
 	before := generate(setup)
 	extra := strings.ReplaceAll(extraStoreSource, "extraStore", store)
 	sibling := filepath.Join(dir, "extra_test.go")
-	modelcheck.WriteTestFile(t, sibling, extra, 0600)
+	go2tla.WriteTestFile(t, sibling, extra, 0600)
 	defer os.Remove(sibling)
 	if generate(setup) != before {
 		t.Errorf("adding unused %s changed the module for %s", store, setup)

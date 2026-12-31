@@ -60,7 +60,7 @@ func TestMain(m *testing.M) {
 		}
 		w.Header().Set("Content-Type", "application/x-protobuf")
 	}))
-	dir, err := os.MkdirTemp("", "modelcheck-profiles-")
+	dir, err := os.MkdirTemp("", "go2tla-profiles-")
 	if err != nil {
 		panic(err)
 	}
@@ -68,9 +68,9 @@ func TestMain(m *testing.M) {
 	os.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", server.URL)
 	os.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
 	os.Unsetenv("OTEL_SDK_DISABLED")
-	os.Setenv("OTEL_SERVICE_NAME", "modelcheck-telemetry-test")
-	os.Setenv("MODELCHECK_CPUPROFILE", filepath.Join(dir, "cpu.pprof"))
-	os.Setenv("MODELCHECK_MEMPROFILE", filepath.Join(dir, "mem.pprof"))
+	os.Setenv("OTEL_SERVICE_NAME", "go2tla-telemetry-test")
+	os.Setenv("GO2TLA_CPUPROFILE", filepath.Join(dir, "cpu.pprof"))
+	os.Setenv("GO2TLA_MEMPROFILE", filepath.Join(dir, "mem.pprof"))
 	code := m.Run()
 	server.Close()
 	os.RemoveAll(dir)
@@ -79,7 +79,7 @@ func TestMain(m *testing.M) {
 
 func fresh() *counter { return &counter{} }
 
-func added(c *counter) bool { return !(modelcheck.Done("A") && modelcheck.Done("B")) || c.n == 2 }
+func added(c *counter) bool { return !(go2tla.Done("A") && go2tla.Done("B")) || c.n == 2 }
 
 // A check that passes and a control that breaks its rule each send a trace
 // of every stage, and the checker's numbers as metrics labelled by the
@@ -93,7 +93,7 @@ func TestCheckSendsTracesAndMetrics(t *testing.T) {
 	collector.spans, collector.metrics = nil, nil
 	collector.Unlock()
 	t.Run("pass", func(t *testing.T) {
-		modelcheck.Scenario[*counter]{
+		go2tla.Scenario[*counter]{
 			Setup:  fresh,
 			Actors: map[string]func(*counter){"A": (*counter).add, "B": (*counter).add},
 			Rules:  map[string]func(*counter) bool{"Added": added},
@@ -102,7 +102,7 @@ func TestCheckSendsTracesAndMetrics(t *testing.T) {
 	// Control: the same check of code that loses an update fails its rule,
 	// and its trace says so.
 	t.Run("control", func(t *testing.T) {
-		modelcheck.Scenario[*counter]{
+		go2tla.Scenario[*counter]{
 			Setup:  fresh,
 			Actors: map[string]func(*counter){"A": (*counter).addRelocked, "B": (*counter).addRelocked},
 			Rules:  map[string]func(*counter) bool{"Added": added},
@@ -115,7 +115,7 @@ func TestCheckSendsTracesAndMetrics(t *testing.T) {
 	spans := map[string][]map[string]*commonpb.AnyValue{}
 	for _, req := range collector.spans {
 		for _, rs := range req.ResourceSpans {
-			if got := attr(rs.Resource.Attributes, "service.name").GetStringValue(); got != "modelcheck-telemetry-test" {
+			if got := attr(rs.Resource.Attributes, "service.name").GetStringValue(); got != "go2tla-telemetry-test" {
 				t.Errorf("service.name = %q, want the OTEL_SERVICE_NAME the test set", got)
 			}
 			for _, ss := range rs.ScopeSpans {
@@ -129,7 +129,7 @@ func TestCheckSendsTracesAndMetrics(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"modelcheck.check", "modelcheck.load", "modelcheck.typecheck", "modelcheck.lower", "modelcheck.lower.function", "modelcheck.emit", "modelcheck.everystate", "modelcheck.parse_verdict"} {
+	for _, name := range []string{"go2tla.check", "go2tla.load", "go2tla.typecheck", "go2tla.lower", "go2tla.lower.function", "go2tla.emit", "go2tla.everystate", "go2tla.parse_verdict"} {
 		if len(spans[name]) == 0 {
 			t.Errorf("no %s span was sent; got %v", name, slices.Sorted(func(yield func(string) bool) {
 				for k := range spans {
@@ -141,12 +141,12 @@ func TestCheckSendsTracesAndMetrics(t *testing.T) {
 		}
 	}
 	searches := 0
-	for _, run := range spans["modelcheck.everystate"] {
-		if run["modelcheck.run"].GetStringValue() != "search" {
+	for _, run := range spans["go2tla.everystate"] {
+		if run["go2tla.run"].GetStringValue() != "search" {
 			continue
 		}
 		searches++
-		if run["modelcheck.status"].GetStringValue() == "" || run["modelcheck.distinct"].GetIntValue() == 0 || run["modelcheck.generated"].GetIntValue() == 0 {
+		if run["go2tla.status"].GetStringValue() == "" || run["go2tla.distinct"].GetIntValue() == 0 || run["go2tla.generated"].GetIntValue() == 0 {
 			t.Errorf("a search span lacks the verdict: %v", run)
 		}
 	}
@@ -154,19 +154,19 @@ func TestCheckSendsTracesAndMetrics(t *testing.T) {
 		t.Errorf("%d search spans, want one for each check", searches)
 	}
 	outcomes := map[string]string{}
-	for _, check := range spans["modelcheck.check"] {
-		scenario := check["modelcheck.scenario"].GetStringValue()
-		outcomes[scenario] = check["modelcheck.outcome"].GetStringValue()
-		if rules := check["modelcheck.rules"].GetArrayValue().GetValues(); len(rules) != 1 || rules[0].GetStringValue() != "Added" {
+	for _, check := range spans["go2tla.check"] {
+		scenario := check["go2tla.scenario"].GetStringValue()
+		outcomes[scenario] = check["go2tla.outcome"].GetStringValue()
+		if rules := check["go2tla.rules"].GetArrayValue().GetValues(); len(rules) != 1 || rules[0].GetStringValue() != "Added" {
 			t.Errorf("%s: rules = %v, want [Added]", scenario, rules)
 		}
-		if check["modelcheck.packages"].GetIntValue() < 2 {
-			t.Errorf("%s: packages = %v, want the package and what it imports", scenario, check["modelcheck.packages"])
+		if check["go2tla.packages"].GetIntValue() < 2 {
+			t.Errorf("%s: packages = %v, want the package and what it imports", scenario, check["go2tla.packages"])
 		}
-		if check["modelcheck.functions_lowered"].GetIntValue() < 3 {
-			t.Errorf("%s: functions_lowered = %v, want Setup and both callers at least", scenario, check["modelcheck.functions_lowered"])
+		if check["go2tla.functions_lowered"].GetIntValue() < 3 {
+			t.Errorf("%s: functions_lowered = %v, want Setup and both callers at least", scenario, check["go2tla.functions_lowered"])
 		}
-		if check["modelcheck.spec_bytes"].GetIntValue() == 0 {
+		if check["go2tla.spec_bytes"].GetIntValue() == 0 {
 			t.Errorf("%s: no spec_bytes", scenario)
 		}
 	}
@@ -182,7 +182,7 @@ func TestCheckSendsTracesAndMetrics(t *testing.T) {
 		for _, rm := range req.ResourceMetrics {
 			for _, sm := range rm.ScopeMetrics {
 				for _, m := range sm.Metrics {
-					if m.Name != "modelcheck.checker.states.distinct" {
+					if m.Name != "go2tla.checker.states.distinct" {
 						continue
 					}
 					for _, p := range m.GetGauge().GetDataPoints() {

@@ -7,8 +7,8 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func asGo(d *device) bool   { return !modelcheck.Done("a") || d.out == 110 }
-func equal(d *device) bool  { return !modelcheck.Done("a") || d.out == 1111 }
+func asGo(d *device) bool   { return !go2tla.Done("a") || d.out == 110 }
+func equal(d *device) bool  { return !go2tla.Done("a") || d.out == 1111 }
 func always(d *device) bool { return true }
 
 // A comparison with a constant above the checker's range has the answer
@@ -32,7 +32,7 @@ func TestTheOtherSideIsReadAndArithmeticIsRefused(t *testing.T) {
 		"math.MaxUint64 is above the largest integer the checker holds")
 }
 
-func saturated(d *device) bool { return !modelcheck.Done("a") || d.out == 42 }
+func saturated(d *device) bool { return !go2tla.Done("a") || d.out == 42 }
 
 // min of an integer and math.MaxUint64 less another is the integer, since
 // the model holds no integer that large: the step of a sum that stops at

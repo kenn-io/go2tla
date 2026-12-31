@@ -24,7 +24,7 @@ func tallySeven(t *tally) bool { return !t.done || t.n == 7 }
 
 // noSevenSpot holds where no spot holds 7.
 func noSevenSpot(t *tally) bool {
-	for _, s := range modelcheck.All[*spot]() {
+	for _, s := range go2tla.All[*spot]() {
 		if s.n == 7 {
 			return false
 		}

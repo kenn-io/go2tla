@@ -185,7 +185,7 @@ func (k *Keeper) Embedded() {
 
 // NoneDone is a rule: no Org is done.
 func NoneDone(k *Keeper) bool {
-	for _, o := range modelcheck.All[*Org]() {
+	for _, o := range go2tla.All[*Org]() {
 		if o.Done {
 			return false
 		}
@@ -195,7 +195,7 @@ func NoneDone(k *Keeper) bool {
 
 // SmallIDs is a rule: every Org's ID is at most 3.
 func SmallIDs(k *Keeper) bool {
-	for _, o := range modelcheck.All[*Org]() {
+	for _, o := range go2tla.All[*Org]() {
 		if o.ID > 3 {
 			return false
 		}
@@ -238,7 +238,7 @@ func (k *Keeper) Generic() {
 
 // AllFour is a rule: every Gen[int] holds 4 once Generic ran.
 func AllFour(k *Keeper) bool {
-	for _, g := range modelcheck.All[*Gen[int]]() {
+	for _, g := range go2tla.All[*Gen[int]]() {
 		if k.OK && g.V != 4 {
 			return false
 		}
@@ -248,7 +248,7 @@ func AllFour(k *Keeper) bool {
 
 // NoneFour is AllFour's control.
 func NoneFour(k *Keeper) bool {
-	for _, g := range modelcheck.All[*Gen[int]]() {
+	for _, g := range go2tla.All[*Gen[int]]() {
 		if g.V == 4 {
 			return false
 		}
@@ -273,7 +273,7 @@ type Other struct{ ID int }
 
 // NoSeven is a rule: no Org has ID 7, which only an Other has.
 func NoSeven(k *Keeper) bool {
-	for _, o := range modelcheck.All[*Org]() {
+	for _, o := range go2tla.All[*Org]() {
 		if o.ID == 7 {
 			return false
 		}
@@ -283,7 +283,7 @@ func NoSeven(k *Keeper) bool {
 
 // NoTwo is a rule: no Org has ID 2, which Anonymous gives one.
 func NoTwo(k *Keeper) bool {
-	for _, o := range modelcheck.All[*Org]() {
+	for _, o := range go2tla.All[*Org]() {
 		if o.ID == 2 {
 			return false
 		}
@@ -293,7 +293,7 @@ func NoTwo(k *Keeper) bool {
 
 // NoOne is a rule: no Org has ID 1, which Paired gives one.
 func NoOne(k *Keeper) bool {
-	for _, o := range modelcheck.All[*Org]() {
+	for _, o := range go2tla.All[*Org]() {
 		if o.ID == 1 {
 			return false
 		}
@@ -317,7 +317,7 @@ func (k *Keeper) Shadowed() {
 
 // NoOtherSeven is a rule: no Other of the package has ID 7.
 func NoOtherSeven(k *Keeper) bool {
-	for _, o := range modelcheck.All[*Other]() {
+	for _, o := range go2tla.All[*Other]() {
 		if o.ID == 7 {
 			return false
 		}

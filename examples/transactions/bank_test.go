@@ -10,7 +10,7 @@ import (
 // holds what the two transfers leave it: 10 moves from account 1 to account 2,
 // and 30 back.
 func noLostUpdate(k *bank) bool {
-	if !modelcheck.Done("toB") || !modelcheck.Done("toA") {
+	if !go2tla.Done("toB") || !go2tla.Done("toA") {
 		return true
 	}
 	return k.rows[1].balance == 120 && k.rows[2].balance == 80
@@ -18,8 +18,8 @@ func noLostUpdate(k *bank) bool {
 
 var rules = map[string]func(*bank) bool{"NoLostUpdate": noLostUpdate}
 
-func transfers(toB, toA func(*bank)) modelcheck.Scenario[*bank] {
-	return modelcheck.Scenario[*bank]{
+func transfers(toB, toA func(*bank)) go2tla.Scenario[*bank] {
+	return go2tla.Scenario[*bank]{
 		Setup:  newBank,
 		Actors: map[string]func(*bank){"toB": toB, "toA": toA},
 		Rules:  rules,

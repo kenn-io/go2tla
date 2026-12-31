@@ -62,7 +62,7 @@ func setup() {
 		// The exporters speak OTLP over HTTP. A request for gRPC is not
 		// silently sent somewhere else.
 		if p := os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL"); p != "" && p != "http/protobuf" {
-			fmt.Fprintf(os.Stderr, "modelcheck: telemetry is off: OTEL_EXPORTER_OTLP_PROTOCOL=%s, and go2tla exports http/protobuf only; unset it and point OTEL_EXPORTER_OTLP_ENDPOINT at the collector's HTTP port, usually 4318\n", p)
+			fmt.Fprintf(os.Stderr, "go2tla: telemetry is off: OTEL_EXPORTER_OTLP_PROTOCOL=%s, and go2tla exports http/protobuf only; unset it and point OTEL_EXPORTER_OTLP_ENDPOINT at the collector's HTTP port, usually 4318\n", p)
 			return
 		}
 		ctx := context.Background()
@@ -76,12 +76,12 @@ func setup() {
 		}
 		spans, err := otlptracehttp.New(ctx)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "modelcheck: telemetry is off: %v\n", err)
+			fmt.Fprintf(os.Stderr, "go2tla: telemetry is off: %v\n", err)
 			return
 		}
 		points, err := otlpmetrichttp.New(ctx)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "modelcheck: telemetry is off: %v\n", err)
+			fmt.Fprintf(os.Stderr, "go2tla: telemetry is off: %v\n", err)
 			return
 		}
 		state.traces = sdktrace.NewTracerProvider(sdktrace.WithBatcher(spans), sdktrace.WithResource(res))
@@ -94,12 +94,12 @@ func setup() {
 
 func instruments(m metric.Meter) runInstruments {
 	var r runInstruments
-	r.generated, _ = m.Int64Gauge("modelcheck.checker.states.generated", metric.WithDescription("States the checker generated in one run"), metric.WithUnit("{state}"))
-	r.distinct, _ = m.Int64Gauge("modelcheck.checker.states.distinct", metric.WithDescription("Distinct states the checker found in one run"), metric.WithUnit("{state}"))
-	r.depth, _ = m.Int64Gauge("modelcheck.checker.depth", metric.WithDescription("Depth of the state graph one run searched"), metric.WithUnit("{step}"))
-	r.queue, _ = m.Int64Gauge("modelcheck.checker.queue", metric.WithDescription("States left on the queue when one run ended"), metric.WithUnit("{state}"))
-	r.seconds, _ = m.Float64Gauge("modelcheck.checker.duration", metric.WithDescription("Wall time of one checker run"), metric.WithUnit("s"))
-	r.rate, _ = m.Float64Gauge("modelcheck.checker.states.rate", metric.WithDescription("States generated per second of wall time in one run"), metric.WithUnit("{state}/s"))
+	r.generated, _ = m.Int64Gauge("go2tla.checker.states.generated", metric.WithDescription("States the checker generated in one run"), metric.WithUnit("{state}"))
+	r.distinct, _ = m.Int64Gauge("go2tla.checker.states.distinct", metric.WithDescription("Distinct states the checker found in one run"), metric.WithUnit("{state}"))
+	r.depth, _ = m.Int64Gauge("go2tla.checker.depth", metric.WithDescription("Depth of the state graph one run searched"), metric.WithUnit("{step}"))
+	r.queue, _ = m.Int64Gauge("go2tla.checker.queue", metric.WithDescription("States left on the queue when one run ended"), metric.WithUnit("{state}"))
+	r.seconds, _ = m.Float64Gauge("go2tla.checker.duration", metric.WithDescription("Wall time of one checker run"), metric.WithUnit("s"))
+	r.rate, _ = m.Float64Gauge("go2tla.checker.states.rate", metric.WithDescription("States generated per second of wall time in one run"), metric.WithUnit("{state}/s"))
 	return r
 }
 

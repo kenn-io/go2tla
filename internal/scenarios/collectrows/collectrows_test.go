@@ -10,8 +10,8 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func removals(setup func() *database, first, second func(*database)) modelcheck.Scenario[*database] {
-	return modelcheck.Scenario[*database]{
+func removals(setup func() *database, first, second func(*database)) go2tla.Scenario[*database] {
+	return go2tla.Scenario[*database]{
 		Setup:  setup,
 		Actors: map[string]func(*database){"First": first, "Second": second},
 		Rules:  map[string]func(*database) bool{"OwnerRemains": func(db *database) bool { return db.first || db.second }},
@@ -72,8 +72,8 @@ func TestCollectRowsAgreesWithGo(t *testing.T) {
 	}
 }
 
-func one(setup func() *database, run func(*database), name string, rule func(*database) bool) modelcheck.Scenario[*database] {
-	return modelcheck.Scenario[*database]{Setup: setup, Actors: map[string]func(*database){"A": run}, Rules: map[string]func(*database) bool{name: rule}}
+func one(setup func() *database, run func(*database), name string, rule func(*database) bool) go2tla.Scenario[*database] {
+	return go2tla.Scenario[*database]{Setup: setup, Actors: map[string]func(*database){"A": run}, Rules: map[string]func(*database) bool{name: rule}}
 }
 
 func always(db *database) bool { return true }

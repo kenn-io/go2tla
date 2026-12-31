@@ -1,4 +1,4 @@
-package modelcheck
+package go2tla
 
 import (
 	"cmp"
@@ -137,7 +137,7 @@ func file(p *packages.Package, f *ast.File, shape syncshape.Package) *typedFile 
 // LoadTypes type-checks every package under dir with one run of the go
 // command. InspectFile then recognizes the sync types in those files without
 // loading each file's package again, while the files are as they were read.
-// It is for a tool that reads many files, such as modelcheck scan. A file it
+// It is for a tool that reads many files, such as go2tla scan. A file it
 // could not load is still read from syntax. Inspect, Generate and Check load
 // what they read themselves, each call anew.
 func LoadTypes(dir string, patterns ...string) error {

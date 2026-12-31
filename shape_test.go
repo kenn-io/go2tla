@@ -1,4 +1,4 @@
-package modelcheck_test
+package go2tla_test
 
 import (
 	"errors"
@@ -29,14 +29,14 @@ func TestMutexAtAFixedPlaceKeepsCallersApart(t *testing.T) {
 		"param":            "s.mu",
 	} {
 		t.Run(function, func(t *testing.T) {
-			model := modelcheck.Model{
+			model := go2tla.Model{
 				File: shapes, Function: function, Actors: []string{"First", "Second"},
 				Calls:   map[string][]string{"write": {"Write"}},
 				Assigns: map[string][]string{"n": {"Read"}},
-				Sync:    map[string]modelcheck.Primitive{key: {Kind: modelcheck.Mutex}},
+				Sync:    map[string]go2tla.Primitive{key: {Kind: go2tla.Mutex}},
 			}
-			modelcheck.Verify(t, model, path)
-			modelcheck.ExpectViolation(t, without(model, key), path, "NoLostUpdate")
+			go2tla.Verify(t, model, path)
+			go2tla.ExpectViolation(t, without(model, key), path, "NoLostUpdate")
 		})
 	}
 }
@@ -54,12 +54,12 @@ func TestValueNotAtAFixedPlaceIsRefused(t *testing.T) {
 		{"bare", "m", "m is a pointer to a sync.Mutex, so the sync.Mutex it reaches can change"},
 		{"outer.embeddedPointer", "o.mu", "the embedded field state is a pointer, so what it points to can change"},
 	} {
-		model := modelcheck.Model{
+		model := go2tla.Model{
 			File: shapes, Function: test.function, Actors: []string{"Only"},
-			Sync: map[string]modelcheck.Primitive{test.key: {Kind: modelcheck.Mutex, Name: "the lock"}},
+			Sync: map[string]go2tla.Primitive{test.key: {Kind: go2tla.Mutex, Name: "the lock"}},
 		}
-		var place *modelcheck.SyncPlaceError
-		_, err := modelcheck.Generate(model, "Shapes")
+		var place *go2tla.SyncPlaceError
+		_, err := go2tla.Generate(model, "Shapes")
 		if !errors.As(err, &place) || !strings.Contains(err.Error(), test.want) || !strings.Contains(err.Error(), "Bind its calls to actions in Calls instead") {
 			t.Errorf("%s: want %q, got %v", test.function, test.want, err)
 		}
@@ -73,12 +73,12 @@ func TestWriteOfAFollowedMutexIsRefused(t *testing.T) {
 		{"server.reassign", "s is assigned while the function runs, and it points to a value that holds a sync.Mutex"},
 		{"server.overwrite", "s.state is assigned while the function runs, and it holds a sync.Mutex"},
 	} {
-		model := modelcheck.Model{
+		model := go2tla.Model{
 			File: shapes, Function: test.function, Actors: []string{"Only"},
-			Sync: map[string]modelcheck.Primitive{"s.state.mu": {Kind: modelcheck.Mutex, Name: "the lock"}},
+			Sync: map[string]go2tla.Primitive{"s.state.mu": {Kind: go2tla.Mutex, Name: "the lock"}},
 		}
-		var write *modelcheck.SyncWriteError
-		if _, err := modelcheck.Generate(model, "Shapes"); !errors.As(err, &write) || !strings.Contains(err.Error(), test.want) {
+		var write *go2tla.SyncWriteError
+		if _, err := go2tla.Generate(model, "Shapes"); !errors.As(err, &write) || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("%s: want %q, got %v", test.function, test.want, err)
 		}
 	}
@@ -92,13 +92,13 @@ type onceCase struct {
 
 func (tc onceCase) checkRefusal(t *testing.T, file string) {
 	t.Helper()
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: file, Function: tc.function, Actors: []string{"Only"},
 		Follow: tc.follow,
-		Sync:   map[string]modelcheck.Primitive{tc.key: {Kind: modelcheck.Once}},
+		Sync:   map[string]go2tla.Primitive{tc.key: {Kind: go2tla.Once}},
 	}
-	var place *modelcheck.SyncPlaceError
-	if _, err := modelcheck.Generate(model, "Count"); !errors.As(err, &place) || !strings.Contains(err.Error(), tc.want) {
+	var place *go2tla.SyncPlaceError
+	if _, err := go2tla.Generate(model, "Count"); !errors.As(err, &place) || !strings.Contains(err.Error(), tc.want) {
 		t.Errorf("%s: want %q, got %v", tc.function, tc.want, err)
 	}
 }
@@ -118,54 +118,54 @@ func TestReplacingAOnceIsRefused(t *testing.T) {
 		{"onceBox.twice", "b.once", map[string]string{"b.reset": "onceBox.reset"}, "reset.go:6:2: *b is assigned while the function runs, and it holds a sync.Once"},
 	} {
 		t.Run(test.function, func(t *testing.T) {
-			model := modelcheck.Model{
+			model := go2tla.Model{
 				File: shapes, Function: test.function, Actors: []string{"Only"},
 				Calls:  map[string][]string{test.key + ".Do": {"Work"}},
 				Follow: test.follow,
-				Sync:   map[string]modelcheck.Primitive{test.key: {Kind: modelcheck.Once, Name: "the once"}},
+				Sync:   map[string]go2tla.Primitive{test.key: {Kind: go2tla.Once, Name: "the once"}},
 			}
-			if _, err := modelcheck.Generate(model, "Count"); err == nil || !strings.Contains(err.Error(), test.want) {
+			if _, err := go2tla.Generate(model, "Count"); err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Errorf("want %q, got %v", test.want, err)
 			}
 			model.Sync = nil
-			modelcheck.ExpectViolation(t, model, path, "AtMostOnce")
+			go2tla.ExpectViolation(t, model, path, "AtMostOnce")
 		})
 	}
 	// Control: a Once at a fixed place that nothing replaces runs once.
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: shapes, Function: "server.start", Actors: []string{"First", "Second"},
 		Calls: map[string][]string{"s.once.Do": {"Work"}},
-		Sync:  map[string]modelcheck.Primitive{"s.once": {Kind: modelcheck.Once}},
+		Sync:  map[string]go2tla.Primitive{"s.once": {Kind: go2tla.Once}},
 	}
-	modelcheck.Verify(t, model, path)
-	modelcheck.ExpectViolation(t, without(model, "s.once"), path, "AtMostOnce")
+	go2tla.Verify(t, model, path)
+	go2tla.ExpectViolation(t, without(model, "s.once"), path, "AtMostOnce")
 }
 
 // A package variable that holds a function made by sync.OnceFunc and is only
 // called is one Once for every caller. A local is one for each caller.
 func TestOnceFuncHolderRunsOnce(t *testing.T) {
 	path := contract(t, "Count", countWork, "AtMostOnce")
-	shared := modelcheck.Model{
+	shared := go2tla.Model{
 		File: holders, Function: "global", Actors: []string{"First", "Second"},
 		Calls: map[string][]string{"loadOnce": {"Work"}},
-		Sync:  map[string]modelcheck.Primitive{"loadOnce": {Kind: modelcheck.Once}},
+		Sync:  map[string]go2tla.Primitive{"loadOnce": {Kind: go2tla.Once}},
 	}
-	modelcheck.Verify(t, shared, path)
-	modelcheck.ExpectViolation(t, without(shared, "loadOnce"), path, "AtMostOnce")
+	go2tla.Verify(t, shared, path)
+	go2tla.ExpectViolation(t, without(shared, "loadOnce"), path, "AtMostOnce")
 
 	// One caller calls its local twice and runs the work once.
-	own := modelcheck.Model{
+	own := go2tla.Model{
 		File: holders, Function: "local", Actors: []string{"Only"},
 		Calls: map[string][]string{"cleanup": {"Work"}},
-		Sync:  map[string]modelcheck.Primitive{"cleanup": {Kind: modelcheck.Once}},
+		Sync:  map[string]go2tla.Primitive{"cleanup": {Kind: go2tla.Once}},
 	}
-	modelcheck.Verify(t, own, path)
-	modelcheck.ExpectViolation(t, without(own, "cleanup"), path, "AtMostOnce")
+	go2tla.Verify(t, own, path)
+	go2tla.ExpectViolation(t, without(own, "cleanup"), path, "AtMostOnce")
 	// Two callers each make their own, so the work runs twice.
 	own.Actors = []string{"First", "Second"}
-	modelcheck.ExpectViolation(t, own, path, "AtMostOnce")
+	go2tla.ExpectViolation(t, own, path, "AtMostOnce")
 	// A Name would make the two one, which they are not.
-	own.Sync = map[string]modelcheck.Primitive{"cleanup": {Kind: modelcheck.Once, Name: "one"}}
+	own.Sync = map[string]go2tla.Primitive{"cleanup": {Kind: go2tla.Once, Name: "one"}}
 	rejectedBy(t, own, "Count", "it is a local, which each call of its function makes anew")
 }
 
@@ -198,39 +198,39 @@ func TestCheckReadsTheTypesOfTheTestsBuild(t *testing.T) {
 		"feature.go": "//go:build feature\n\npackage lock\n\ntype gate struct{}\n\nfunc (*gate) Lock()   {}\nfunc (*gate) Unlock() {}\n\ntype s struct{ mu gate }\n",
 	})
 	path := contract(t, "OneAtATime", oneAtATime, "OneAtATime")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: filepath.Join(dir, "run.go"), Function: "s.run", Actors: []string{"First", "Second"},
 		Calls: map[string][]string{"x.start": {"Start"}, "x.end": {"End"}},
-		Sync:  map[string]modelcheck.Primitive{"x.mu": {Kind: modelcheck.Mutex}},
+		Sync:  map[string]go2tla.Primitive{"x.mu": {Kind: go2tla.Mutex}},
 	}
 	// Control: the build without the tag has a sync.Mutex, whatever tags
 	// this test runs with.
-	modelcheck.BuildTagsForTest(t, "")
-	modelcheck.Verify(t, model, path)
-	modelcheck.BuildTagsForTest(t, "feature")
+	go2tla.BuildTagsForTest(t, "")
+	go2tla.Verify(t, model, path)
+	go2tla.BuildTagsForTest(t, "feature")
 	const want = "x.mu.Lock is a method of lock.gate, not sync.Mutex"
-	if err := modelcheck.Check(t.Context(), model, path); err == nil || !strings.Contains(err.Error(), want) {
+	if err := go2tla.Check(t.Context(), model, path); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("want %q in the feature build, got %v", want, err)
 	}
-	modelcheck.ExpectViolation(t, without(model, "x.mu"), path, "OneAtATime")
+	go2tla.ExpectViolation(t, without(model, "x.mu"), path, "OneAtATime")
 }
 
 // Two functions that each declare a local holder of one name have one each,
 // and so does each caller: no choice is asked.
 func TestLocalHoldersOfOneNameInTwoFunctionsAreEachCallersOwn(t *testing.T) {
 	path := contract(t, "Count", countWork, "AtMostOnce")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		Actors:    []string{"First", "Second"},
-		Processes: map[string]modelcheck.Process{"First": {File: holders, Function: "first"}, "Second": {File: holders, Function: "second"}},
+		Processes: map[string]go2tla.Process{"First": {File: holders, Function: "first"}, "Second": {File: holders, Function: "second"}},
 		Calls:     map[string][]string{"cleanup": {"Work"}},
-		Sync:      map[string]modelcheck.Primitive{"cleanup": {Kind: modelcheck.Once}},
+		Sync:      map[string]go2tla.Primitive{"cleanup": {Kind: go2tla.Once}},
 	}
 	// Each runs its own once, so the work runs twice in all.
-	modelcheck.ExpectViolation(t, model, path, "AtMostOnce")
+	go2tla.ExpectViolation(t, model, path, "AtMostOnce")
 	// Control: one caller runs its own once.
 	model.Actors = []string{"First"}
 	delete(model.Processes, "Second")
-	modelcheck.Verify(t, model, path)
+	go2tla.Verify(t, model, path)
 }
 
 // Two declarations of one holder name in one function are two values, so a
@@ -238,15 +238,15 @@ func TestLocalHoldersOfOneNameInTwoFunctionsAreEachCallersOwn(t *testing.T) {
 // runs it once.
 func TestTwoDeclarationsOfALocalHolderAreTwoValues(t *testing.T) {
 	path := contract(t, "Count", countWork, "AtMostOnce")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: holders, Function: "blocks", Actors: []string{"Only"},
 		Calls: map[string][]string{"cleanup": {"Work"}},
-		Sync:  map[string]modelcheck.Primitive{"cleanup": {Kind: modelcheck.Once}},
+		Sync:  map[string]go2tla.Primitive{"cleanup": {Kind: go2tla.Once}},
 	}
-	modelcheck.ExpectViolation(t, model, path, "AtMostOnce")
+	go2tla.ExpectViolation(t, model, path, "AtMostOnce")
 	// Control: one declaration called twice.
 	model.Function = "block"
-	modelcheck.Verify(t, model, path)
+	go2tla.Verify(t, model, path)
 }
 
 // Sync gives its meaning in the function an actor runs and in methods called
@@ -259,15 +259,15 @@ func TestSyncInAMethodCalledOnTheActorsReceiver(t *testing.T) {
 		"keeper.add":     {"k.locked": "keeper.locked", "k.update": "keeper.update"},
 		"keeper.addDeep": {"k.outer": "keeper.outer", "k.locked": "keeper.locked", "k.update": "keeper.update"},
 	} {
-		model := modelcheck.Model{
+		model := go2tla.Model{
 			File: shapeHelpers, Function: function, Actors: []string{"First", "Second"},
 			Follow:  follow,
 			Calls:   map[string][]string{"write": {"Write"}},
 			Assigns: map[string][]string{"n": {"Read"}},
-			Sync:    map[string]modelcheck.Primitive{"k.mu": {Kind: modelcheck.Mutex}},
+			Sync:    map[string]go2tla.Primitive{"k.mu": {Kind: go2tla.Mutex}},
 		}
-		modelcheck.Verify(t, model, path)
-		modelcheck.ExpectViolation(t, without(model, "k.mu"), path, "NoLostUpdate")
+		go2tla.Verify(t, model, path)
+		go2tla.ExpectViolation(t, without(model, "k.mu"), path, "NoLostUpdate")
 	}
 }
 
@@ -293,12 +293,12 @@ func TestSyncReachedThroughAnyOtherCallIsRefused(t *testing.T) {
 	// Control: the local each caller passes is its own, so the work runs
 	// once for each.
 	path := contract(t, "Count", countWork, "AtMostOnce")
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: shapeHelpers, Function: "localThroughHelper", Actors: []string{"First", "Second"},
 		Follow: map[string]string{"helpOnce": "helpOnce"},
 		Calls:  map[string][]string{"b.once.Do": {"Work"}},
 	}
-	modelcheck.ExpectViolation(t, model, path, "AtMostOnce")
+	go2tla.ExpectViolation(t, model, path, "AtMostOnce")
 }
 
 // A value receiver is a copy of what the actor shares. A method called on
@@ -317,18 +317,18 @@ func TestValueReachedThroughACopiedReceiverIsRefused(t *testing.T) {
 		{"copyS.runDeep", map[string]string{"s.useDeep": "copyS.useDeep", "s.use": "copyS.use"}, "s.useDeep"},
 	} {
 		t.Run(test.function, func(t *testing.T) {
-			model := modelcheck.Model{
+			model := go2tla.Model{
 				File: shapeHelpers, Function: test.function, Actors: []string{"First", "Second"},
 				Follow: test.follow,
 				Calls:  map[string][]string{"s.once.Do": {"Work"}},
-				Sync:   map[string]modelcheck.Primitive{"s.once": {Kind: modelcheck.Once}},
+				Sync:   map[string]go2tla.Primitive{"s.once": {Kind: go2tla.Once}},
 			}
 			want := "s is the receiver of a method that runs on a copy, made where " + test.call + " is called on a value receiver"
-			var place *modelcheck.SyncPlaceError
-			if _, err := modelcheck.Generate(model, "Count"); !errors.As(err, &place) || !strings.Contains(err.Error(), want) {
+			var place *go2tla.SyncPlaceError
+			if _, err := go2tla.Generate(model, "Count"); !errors.As(err, &place) || !strings.Contains(err.Error(), want) {
 				t.Errorf("want %q, got %v", want, err)
 			}
-			modelcheck.ExpectViolation(t, without(model, "s.once"), path, "AtMostOnce")
+			go2tla.ExpectViolation(t, without(model, "s.once"), path, "AtMostOnce")
 		})
 	}
 }
@@ -344,14 +344,14 @@ func TestPackageVariableThroughAnyReceiverIsShared(t *testing.T) {
 		"copyS.globalDeep": {"s.relay": "copyS.relay", "s.useGlobal": "copyS.useGlobal"},
 	} {
 		t.Run(function, func(t *testing.T) {
-			model := modelcheck.Model{
+			model := go2tla.Model{
 				File: shapeHelpers, Function: function, Actors: []string{"First", "Second"},
 				Follow: follow,
 				Calls:  map[string][]string{"globalOnce.Do": {"Work"}},
-				Sync:   map[string]modelcheck.Primitive{"globalOnce": {Kind: modelcheck.Once}},
+				Sync:   map[string]go2tla.Primitive{"globalOnce": {Kind: go2tla.Once}},
 			}
-			modelcheck.Verify(t, model, path)
-			modelcheck.ExpectViolation(t, without(model, "globalOnce"), path, "AtMostOnce")
+			go2tla.Verify(t, model, path)
+			go2tla.ExpectViolation(t, without(model, "globalOnce"), path, "AtMostOnce")
 		})
 	}
 }

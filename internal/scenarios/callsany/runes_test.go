@@ -20,10 +20,10 @@ func TestARunePredicateReads(t *testing.T) {
 		if !w.found || !w.done {
 			t.Fatalf("Go finds no rune in %q", w.name)
 		}
-		scenariotest.Verify(t, newWords, run, "Done", func(w *words) bool { return !modelcheck.Done("a") || w.done })
+		scenariotest.Verify(t, newWords, run, "Done", func(w *words) bool { return !go2tla.Done("a") || w.done })
 		// Go finds one here, but the check reads no rune of the name.
-		scenariotest.Breaks(t, newWords, run, "NotFound", func(w *words) bool { return !modelcheck.Done("a") || !w.found })
-		scenariotest.Breaks(t, newWords, run, "Found", func(w *words) bool { return !modelcheck.Done("a") || w.found })
+		scenariotest.Breaks(t, newWords, run, "NotFound", func(w *words) bool { return !go2tla.Done("a") || !w.found })
+		scenariotest.Breaks(t, newWords, run, "Found", func(w *words) bool { return !go2tla.Done("a") || w.found })
 	}
 }
 

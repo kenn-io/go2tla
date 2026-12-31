@@ -70,14 +70,14 @@ func TestAMapBesideACallIsReadAsGoReadsIt(t *testing.T) {
 func TestAMapThatIsFilledAndEmptiedComesBackToItsState(t *testing.T) {
 	contract := scenariotest.Contract(t, "Small",
 		"EXTENDS GoData, Integers, FiniteSets\nSmall == Cardinality(DOMAIN goHeap[goHeap[goRoot][\"m\"]]) <= 1\n", "INVARIANT Small")
-	check := func(run func(*ledger)) modelcheck.Scenario[*ledger] {
-		return modelcheck.Scenario[*ledger]{
+	check := func(run func(*ledger)) go2tla.Scenario[*ledger] {
+		return go2tla.Scenario[*ledger]{
 			Setup:  func() *ledger { return &ledger{m: map[string]int{}} },
 			Actors: map[string]func(*ledger){"A": run, "B": run},
 		}
 	}
-	check((*ledger).churn).Verify(t, contract, modelcheck.MaxStates(1000))
+	check((*ledger).churn).Verify(t, contract, go2tla.MaxStates(1000))
 	// Control: a caller that counts its turns never comes back, and the
 	// same limit stops the search.
-	scenariotest.Unfinished(t, check((*ledger).churnAndCount), contract, modelcheck.MaxStates(1000))
+	scenariotest.Unfinished(t, check((*ledger).churnAndCount), contract, go2tla.MaxStates(1000))
 }

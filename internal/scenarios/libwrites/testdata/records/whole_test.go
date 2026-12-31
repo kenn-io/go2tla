@@ -95,8 +95,8 @@ func failing() *failures { return &failures{caching: &caching{}, plain: &plain{}
 func cachingOf(f *failures) error { return f.caching }
 func plainOf(f *failures) error   { return f.plain }
 
-func sameText(f *failures) bool    { return !modelcheck.Done("a") || f.same }
-func changedText(f *failures) bool { return !modelcheck.Done("a") || !f.same }
+func sameText(f *failures) bool    { return !go2tla.Done("a") || f.same }
+func changedText(f *failures) bool { return !go2tla.Done("a") || !f.same }
 
 // A helper in another package of the module calls Error. One that changes the
 // error stops the check, and one that reads does not.

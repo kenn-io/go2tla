@@ -61,7 +61,7 @@ a change from `pull_request` to `pull_request_target`.
 ## Git in tests
 
 Treat as CRITICAL a new or changed test that runs Git without the
-isolation in `isolatedGit` in `cmd/modelcheck/main_test.go`. Drop inherited
+isolation in `isolatedGit` in `cmd/go2tla/main_test.go`. Drop inherited
 `GIT_` variables, use a scratch global config, set `GIT_CONFIG_NOSYSTEM=1`
 and create the repository in `t.TempDir()`. A hook sets `GIT_DIR`, so the
 test could change the repository being committed or pushed.

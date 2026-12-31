@@ -1,4 +1,4 @@
-package modelcheck
+package go2tla
 
 import (
 	"context"
@@ -65,7 +65,7 @@ func Conform(t testing.TB, model Model, contract string, callers func() map[stri
 		return
 	}
 	if earlier := claim(t); earlier != "" {
-		t.Fatalf("modelcheck: Conform was already called in %s. The recording run finds its callers by the test's name, so call Conform once in a test: give each call a subtest of its own with t.Run", earlier)
+		t.Fatalf("go2tla: Conform was already called in %s. The recording run finds its callers by the test's name, so call Conform once in a test: give each call a subtest of its own with t.Run", earlier)
 	}
 	if err := conform(t.Context(), model, contract, ".", t.Name()); err != nil {
 		unchecked(t, err)
@@ -110,7 +110,7 @@ type Mismatch struct {
 
 func (m *Mismatch) Error() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "modelcheck: the model does not allow what the code did in the run %q\n  ", m.Run)
+	fmt.Fprintf(&b, "go2tla: the model does not allow what the code did in the run %q\n  ", m.Run)
 	if m.Actor == "" {
 		// The run's last line: every caller is done, and the model is not.
 		fmt.Fprintf(&b, "at the end of the run, with every caller returned: %s", m.Message)
@@ -129,14 +129,14 @@ func (m *Mismatch) Error() string {
 // A recording run is told where to read its plan and leave its recording,
 // which test is to record, and which of its runs.
 const (
-	recordDir  = "MODELCHECK_RECORD"
-	recordTest = "MODELCHECK_RECORD_TEST"
-	recordRun  = "MODELCHECK_RECORD_RUN"
+	recordDir  = "GO2TLA_RECORD"
+	recordTest = "GO2TLA_RECORD_TEST"
+	recordRun  = "GO2TLA_RECORD_RUN"
 )
 
 // probes is the import the rewritten source gets.
 const (
-	probeAlias = "modelcheckprobe"
+	probeAlias = "go2tlaprobe"
 	probePath  = "go.kenn.io/go2tla/probe"
 )
 
@@ -213,7 +213,7 @@ func prepare(model Model, contract string) (*prepared, error) {
 		}
 	}
 	if len(started) > 0 {
-		return nil, fmt.Errorf("modelcheck: Conform does not record a goroutine that a go statement starts yet, and Model.Go names %s. It runs one actor at a time on a goroutine of its own, so it could not say which actor such a goroutine is", strings.Join(started, ", "))
+		return nil, fmt.Errorf("go2tla: Conform does not record a goroutine that a go statement starts yet, and Model.Go names %s. It runs one actor at a time on a goroutine of its own, so it could not say which actor such a goroutine is", strings.Join(started, ", "))
 	}
 	source, config, err := projected.renderContract(contract)
 	if err != nil {
@@ -280,7 +280,7 @@ func (p *prepared) planFor(programs []program) error {
 		}
 		first[program.routineBody] = i
 		if at, ok := program.unmarkedCycle(); ok {
-			return fmt.Errorf("modelcheck: Conform cannot record %s: the steps at %s can repeat with nothing a probe could show, so no recording could say how often they ran", name, at)
+			return fmt.Errorf("go2tla: Conform cannot record %s: the steps at %s can repeat with nothing a probe could show, so no recording could say how often they ran", name, at)
 		}
 		function := program.process.Function
 		actor := record.Actor{Name: name, Start: 1, Root: site(instrument.Func, program.probes.root, function, false, 0)}
@@ -295,7 +295,7 @@ func (p *prepared) planFor(programs []program) error {
 		}
 		for _, m := range program.probes.marks {
 			if m.refuse != "" {
-				return fmt.Errorf("modelcheck: Conform cannot record %s: %s: %s", name, m.at.pos, m.refuse)
+				return fmt.Errorf("go2tla: Conform cannot record %s: %s: %s", name, m.at.pos, m.refuse)
 			}
 			text := oneLine(program.edges[m.steps[0]].description)
 			// The probe of a case with several values says which matched,
@@ -336,14 +336,14 @@ type recordedRun struct {
 // recordRuns builds the package at dir with the probes in place and runs
 // test there, which records each of its runs. It returns the recordings.
 func (p *prepared) recordRuns(ctx context.Context, dir, test string) ([]record.Recording, error) {
-	scratch, err := os.MkdirTemp("", "modelcheck-record-")
+	scratch, err := os.MkdirTemp("", "go2tla-record-")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(scratch)
 	files, err := instrument.Rewrite(p.sites, probeAlias, probePath)
 	if err != nil {
-		return nil, fmt.Errorf("modelcheck: Conform cannot record this model: %w", err)
+		return nil, fmt.Errorf("go2tla: Conform cannot record this model: %w", err)
 	}
 	overlay, err := instrument.Overlay(scratch, files)
 	if err != nil {
@@ -402,11 +402,11 @@ func (p *prepared) recordRuns(ctx context.Context, dir, test string) ([]record.R
 			if runErr == nil {
 				hint = " The cause may be a call of Conform earlier in the test, as in a test that calls it before a subtest that calls it too: a call that is not the one being recorded ends its test."
 			}
-			return nil, fmt.Errorf("modelcheck: the recording run of %s in %s left no recording (%v).%s It is `go test -overlay` of the same test, with the probes in place, and it printed:\n%s", test, dir, runErr, hint, out)
+			return nil, fmt.Errorf("go2tla: the recording run of %s in %s left no recording (%v).%s It is `go test -overlay` of the same test, with the probes in place, and it printed:\n%s", test, dir, runErr, hint, out)
 		}
 		var one recordedRun
 		if err := json.Unmarshal(data, &one); err != nil {
-			return nil, fmt.Errorf("modelcheck: the recording of %s cannot be read: %w", test, err)
+			return nil, fmt.Errorf("go2tla: the recording of %s cannot be read: %w", test, err)
 		}
 		// The recording run ends its test once it has recorded. A failure
 		// is then something else going wrong in it, such as a race the
@@ -415,7 +415,7 @@ func (p *prepared) recordRuns(ctx context.Context, dir, test string) ([]record.R
 		// is reported for that: it leaves a caller waiting for ever, which
 		// alone fails a test that looks for goroutines left behind.
 		if runErr != nil && one.Recording.Failure == nil {
-			return nil, fmt.Errorf("modelcheck: the recording run of %s in %s failed after it recorded (%v), so nothing was checked. It is `go test -overlay` of the same test, with the probes in place, and it printed:\n%s", test, dir, runErr, out)
+			return nil, fmt.Errorf("go2tla: the recording run of %s in %s failed after it recorded (%v), so nothing was checked. It is `go test -overlay` of the same test, with the probes in place, and it printed:\n%s", test, dir, runErr, out)
 		}
 		// A caller that t.Fatal ended said why in what the run printed.
 		if f := one.Recording.Failure; f != nil && f.Kind == "exited" {
@@ -485,7 +485,7 @@ func recordHere(t testing.TB, dir string, model Model, callers func() map[string
 	// This process records one of the runs, and says how many there are.
 	run, err := strconv.Atoi(os.Getenv(recordRun))
 	if err != nil || run < 0 || run >= len(orders) {
-		t.Fatalf("modelcheck: the recording run was asked for run %q of %d", os.Getenv(recordRun), len(orders))
+		t.Fatalf("go2tla: the recording run was asked for run %q of %d", os.Getenv(recordRun), len(orders))
 	}
 	one := recordedRun{Runs: len(orders)}
 	// With -exec, go test must start the wrapper for every order.
@@ -533,10 +533,10 @@ func (p *prepared) judge(ctx context.Context, source string, rec record.Recordin
 		if f.Kind == "mismatch" {
 			return &Mismatch{Run: rec.Run, Actor: f.Actor, Pos: f.Pos, Step: f.Text, Message: f.Message, Steps: steps(rec.Lines)}
 		}
-		return fmt.Errorf("modelcheck: the run %q was not recorded: %w", rec.Run, f)
+		return fmt.Errorf("go2tla: the run %q was not recorded: %w", rec.Run, f)
 	}
 	if len(rec.Lines) == 0 {
-		return fmt.Errorf("modelcheck: the recording of the run %q has no trace, so nothing was checked", rec.Run)
+		return fmt.Errorf("go2tla: the recording of the run %q has no trace, so nothing was checked", rec.Run)
 	}
 	bin, err := checker()
 	if err != nil {
@@ -544,7 +544,7 @@ func (p *prepared) judge(ctx context.Context, source string, rec record.Recordin
 	}
 	var files modelFiles
 	defer files.remove()
-	if err := files.create("modelcheck-conform-", p.contract, p.sync.companion()); err != nil {
+	if err := files.create("go2tla-conform-", p.contract, p.sync.companion()); err != nil {
 		return err
 	}
 	root, cfg, err := files.writeFlow(source, p.config)
@@ -573,7 +573,7 @@ func (p *prepared) judge(ctx context.Context, source string, rec record.Recordin
 			return err
 		}
 		files.keep = true
-		return fmt.Errorf("modelcheck: everystate gave no verdict on the run %q (exit %d), so nothing was checked: %s%s\nits files are kept in %s", rec.Run, code, out.stdout, out.stderr, files.dir)
+		return fmt.Errorf("go2tla: everystate gave no verdict on the run %q (exit %d), so nothing was checked: %s%s\nits files are kept in %s", rec.Run, code, out.stdout, out.stderr, files.dir)
 	}
 	switch {
 	case code == 0 && report.Status == "conforms":
@@ -581,15 +581,15 @@ func (p *prepared) judge(ctx context.Context, source string, rec record.Recordin
 	case code == 20 && report.Line == 1:
 		// The first line is the state before any step. No caller did
 		// anything the model could refuse, so this is no mismatch.
-		return fmt.Errorf("modelcheck: the model cannot start as the run %q did, with every caller before its first step: %s", rec.Run, report.Message)
+		return fmt.Errorf("go2tla: the model cannot start as the run %q did, with every caller before its first step: %s", rec.Run, report.Message)
 	case code == 20 && report.Line > 1 && report.Line <= len(rec.Lines):
 		at := rec.Lines[report.Line-1]
 		return &Mismatch{Run: rec.Run, Actor: at.Actor, Pos: at.Pos, Step: at.Text, Message: report.Message, Steps: steps(rec.Lines[:report.Line-1])}
 	case code == 12:
 		// Only the counters are observed, so this does not say which is
 		// wrong: the code, a binding, or the translation.
-		return fmt.Errorf("modelcheck: the model's account of the run %q breaks the invariant %s: %s", rec.Run, report.Name, report.Message)
+		return fmt.Errorf("go2tla: the model's account of the run %q breaks the invariant %s: %s", rec.Run, report.Name, report.Message)
 	}
 	files.keep = true
-	return fmt.Errorf("modelcheck: everystate gave no verdict on the run %q (exit %d, %s), so nothing was checked: %s\nits files are kept in %s", rec.Run, code, report.Status, report.Message, files.dir)
+	return fmt.Errorf("go2tla: everystate gave no verdict on the run %q (exit %d, %s), so nothing was checked: %s\nits files are kept in %s", rec.Run, code, report.Status, report.Message, files.dir)
 }

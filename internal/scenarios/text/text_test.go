@@ -9,19 +9,19 @@ import (
 )
 
 func separatedRule(b *box) bool {
-	return !modelcheck.Done("a") || b.out == "hub\x00project" && b.n == 11
+	return !go2tla.Done("a") || b.out == "hub\x00project" && b.n == 11
 }
-func countedRule(b *box) bool     { return !modelcheck.Done("a") || b.n == 6 }
-func toBytesRule(b *box) bool     { return !modelcheck.Done("a") || b.n == 6 && b.b == 169 }
-func roundTripRule(b *box) bool   { return !modelcheck.Done("a") || b.out == "jéllo" && b.host == "hi" }
-func appendedRule(b *box) bool    { return !modelcheck.Done("a") || b.out == "v1:hi" }
-func characterRule(b *box) bool   { return !modelcheck.Done("a") || b.out == "éh" }
-func noCharacterRule(b *box) bool { return !modelcheck.Done("a") || b.n == 3 }
-func loweredRule(b *box) bool     { return !modelcheck.Done("a") || b.out == "hix" }
-func wideBytesRule(b *box) bool   { return !modelcheck.Done("a") || b.n == 195 && b.b == 169 }
-func slicedRule(b *box) bool      { return !modelcheck.Done("a") || b.out == "hé-llo" }
+func countedRule(b *box) bool     { return !go2tla.Done("a") || b.n == 6 }
+func toBytesRule(b *box) bool     { return !go2tla.Done("a") || b.n == 6 && b.b == 169 }
+func roundTripRule(b *box) bool   { return !go2tla.Done("a") || b.out == "jéllo" && b.host == "hi" }
+func appendedRule(b *box) bool    { return !go2tla.Done("a") || b.out == "v1:hi" }
+func characterRule(b *box) bool   { return !go2tla.Done("a") || b.out == "éh" }
+func noCharacterRule(b *box) bool { return !go2tla.Done("a") || b.n == 3 }
+func loweredRule(b *box) bool     { return !go2tla.Done("a") || b.out == "hix" }
+func wideBytesRule(b *box) bool   { return !go2tla.Done("a") || b.n == 195 && b.b == 169 }
+func slicedRule(b *box) bool      { return !go2tla.Done("a") || b.out == "hé-llo" }
 func appendedTextRule(b *box) bool {
-	return !modelcheck.Done("a") || b.out == "{héllo\"}"
+	return !go2tla.Done("a") || b.out == "{héllo\"}"
 }
 
 // Text reads as Go has it: a constant keeps every character, len counts
@@ -46,8 +46,8 @@ func TestTextReadsAsGo(t *testing.T) {
 
 func anything(b *box) bool { return true }
 
-func three(b *box) bool { return !modelcheck.Done("a") || b.n == 3 }
-func two(b *box) bool   { return !modelcheck.Done("a") || b.n == 2 }
+func three(b *box) bool { return !go2tla.Done("a") || b.n == 3 }
+func two(b *box) bool   { return !go2tla.Done("a") || b.n == 2 }
 
 // The same on a Setup whose text is ASCII, where the model's tables hold
 // only what the code under check makes: U+FFFD from string(r), and the
@@ -89,7 +89,7 @@ func TestALoggedIndexPastTheBytesStops(t *testing.T) {
 	check := scenariotest.One(plain, (*box).logged, "Any", anything)
 	scenariotest.PanicWithPrefix(t, check, "", "panic: runtime error: index out of range [2] with length 2")
 	check.Actors = map[string]func(*box){"a": (*box).loggedControl}
-	check.Rules = map[string]func(*box) bool{"Logged": func(b *box) bool { return !modelcheck.Done("a") || b.n == 1 }}
+	check.Rules = map[string]func(*box) bool{"Logged": func(b *box) bool { return !go2tla.Done("a") || b.n == 1 }}
 	check.Verify(t, "")
 }
 
@@ -113,7 +113,7 @@ func TestEachMethodAnInterfaceRunsGetsTheBytes(t *testing.T) {
 	// Each implementation is checked where it is the one the call runs,
 	// with the other as the control, so a method the model reads after
 	// another must get the bytes too.
-	padded := func(b *box) bool { return !modelcheck.Done("a") || b.n == 102 }
+	padded := func(b *box) bool { return !go2tla.Done("a") || b.n == 102 }
 	for _, test := range []struct {
 		setup, control func() *box
 		rule           func(*box) bool
@@ -161,8 +161,8 @@ func TestAnIndexOrASlicePastAStringStops(t *testing.T) {
 // orderedBits is what Go gives ordered: each pair's bits, 4 for each.
 const orderedBits = 3 | 12<<4 | 3<<8 | 12<<12 | 10<<16
 
-func orderedRule(b *box) bool        { return !modelcheck.Done("a") || b.n == orderedBits }
-func orderedControlRule(b *box) bool { return !modelcheck.Done("a") || b.n == orderedBits+1 }
+func orderedRule(b *box) bool        { return !go2tla.Done("a") || b.n == orderedBits }
+func orderedControlRule(b *box) bool { return !go2tla.Done("a") || b.n == orderedBits+1 }
 
 // <, <=, > and >= of two strings compare their bytes, as Go does.
 func TestStringsOrderAsGo(t *testing.T) {

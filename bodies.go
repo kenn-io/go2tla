@@ -1,4 +1,4 @@
-package modelcheck
+package go2tla
 
 import (
 	"context"
@@ -90,7 +90,7 @@ func parseIn(ctx context.Context, path string) (*checked, error) {
 	key := building().key
 	if b := cache.build; b != nil && b.key == key && b.test == strings.HasSuffix(path, "_test.go") && b.current() {
 		if view := b.view(path); view != nil {
-			_, hit := telemetry.StartChild(ctx, "modelcheck.load", attribute.Bool("modelcheck.cached", true))
+			_, hit := telemetry.StartChild(ctx, "go2tla.load", attribute.Bool("go2tla.cached", true))
 			hit.End()
 			return view, nil
 		}
@@ -161,7 +161,7 @@ func (src *checked) withBodies(ctx context.Context, path string) *checked {
 // listScenario asks the go command which packages the build of path's
 // package has, and where their source and export data are.
 func listScenario(ctx context.Context, dir, path string) (*scenarioBuild, error) {
-	ctx, span := telemetry.StartChild(ctx, "modelcheck.load", attribute.String("modelcheck.file", path))
+	ctx, span := telemetry.StartChild(ctx, "go2tla.load", attribute.String("go2tla.file", path))
 	defer span.End()
 	test := strings.HasSuffix(path, "_test.go")
 	cfg := config(dir, test)
@@ -236,7 +236,7 @@ func listScenario(ctx context.Context, dir, path string) (*scenarioBuild, error)
 		}
 		return true
 	}, nil)
-	span.SetAttributes(attribute.Int("modelcheck.packages", count), attribute.Int("modelcheck.files", len(b.root.CompiledGoFiles)))
+	span.SetAttributes(attribute.Int("go2tla.packages", count), attribute.Int("go2tla.files", len(b.root.CompiledGoFiles)))
 	return b, nil
 }
 
@@ -298,7 +298,7 @@ func (b *scenarioBuild) filename(name string) string {
 // too. Export data therefore only ever refers to packages read from export
 // data, all through one map, and no declaration gets two objects.
 func (b *scenarioBuild) check(ctx context.Context) {
-	_, span := telemetry.StartChild(ctx, "modelcheck.typecheck", attribute.String("modelcheck.package", b.root.PkgPath))
+	_, span := telemetry.StartChild(ctx, "go2tla.typecheck", attribute.String("go2tla.package", b.root.PkgPath))
 	defer span.End()
 	graph := make(map[*types.Package]*packages.Package)
 	done := make(map[*packages.Package]*packages.Package)

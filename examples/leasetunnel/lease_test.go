@@ -19,7 +19,7 @@ func connectLater(g *gateway) {
 }
 
 func TestLease(t *testing.T) {
-	check := modelcheck.Scenario[*gateway]{
+	check := go2tla.Scenario[*gateway]{
 		Setup: func() *gateway { return &gateway{current: &lease{}} },
 		Actors: map[string]func(*gateway){
 			"Client": (*gateway).connect,

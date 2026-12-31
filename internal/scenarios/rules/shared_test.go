@@ -8,13 +8,13 @@ import (
 
 // shared holds the rules several checks of a package use, as a package
 // variable holds them: function literals, and one that reads only
-// modelcheck.All and so leaves its parameter unnamed.
+// go2tla.All and so leaves its parameter unnamed.
 var shared = map[string]func(*box) bool{
 	"Counted": func(b *box) bool {
 		return b.n >= 0 && b.n <= 2
 	},
 	"Positive": func(*box) bool {
-		for _, c := range modelcheck.All[*cell]() {
+		for _, c := range go2tla.All[*cell]() {
 			if c.v <= 0 {
 				return false
 			}
@@ -28,8 +28,8 @@ var shared = map[string]func(*box) bool{
 // each holds where the program keeps it, and fails on a variant that breaks
 // it.
 func TestARuleHeldInAPackageVariable(t *testing.T) {
-	check := func(actors map[string]func(*box)) modelcheck.Scenario[*box] {
-		return modelcheck.Scenario[*box]{Setup: fresh, Actors: actors, Rules: shared}
+	check := func(actors map[string]func(*box)) go2tla.Scenario[*box] {
+		return go2tla.Scenario[*box]{Setup: fresh, Actors: actors, Rules: shared}
 	}
 	check(map[string]func(*box){"First": (*box).addOne, "Second": (*box).addTwo}).Verify(t, "")
 	check(map[string]func(*box){"First": (*box).addOne, "Second": (*box).addNegative}).ExpectViolation(t, "", "Positive")
@@ -38,7 +38,7 @@ func TestARuleHeldInAPackageVariable(t *testing.T) {
 
 // held is a whole scenario as package variables hold it: Setup, the
 // callers and a stub are function literals too.
-var held = modelcheck.Scenario[*box]{
+var held = go2tla.Scenario[*box]{
 	Setup: func() *box { return &box{} },
 	Actors: map[string]func(*box){
 		"First": func(b *box) { b.addOne() },

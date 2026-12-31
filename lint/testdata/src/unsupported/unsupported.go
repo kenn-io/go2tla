@@ -1,4 +1,4 @@
-// Package unsupported holds one example of every construct the modelcheck
+// Package unsupported holds one example of every construct the go2tla
 // linter rejects in a //tla:process function.
 package unsupported
 

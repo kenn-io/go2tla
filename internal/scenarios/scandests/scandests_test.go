@@ -129,7 +129,7 @@ func check(t *testing.T, run func(*store), name string, rule func(*store) bool) 
 			t.Fatalf("Go: the rule is %v where blank is %v", rule(s), s.blank)
 		}
 	}
-	of := func(setup func() *store) modelcheck.Scenario[*store] {
+	of := func(setup func() *store) go2tla.Scenario[*store] {
 		return scenariotest.One(setup, run, name, rule)
 	}
 	of(fresh).Verify(t, "")

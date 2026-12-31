@@ -9,7 +9,7 @@ import (
 
 func twoKeys() *roster { return &roster{byKey: map[string]int{"a": 3, "b": 4}} }
 
-func ranging(run func(*roster)) modelcheck.Scenario[*roster] {
+func ranging(run func(*roster)) go2tla.Scenario[*roster] {
 	return scenariotest.Actor(twoKeys, run)
 }
 
@@ -81,7 +81,7 @@ func TestOrdersThatMeetAreOneState(t *testing.T) {
 	ten := func() *roster {
 		return &roster{byKey: map[string]int{"a": 1, "b": 1, "c": 1, "d": 1, "e": 1, "f": 1, "g": 1, "h": 1, "i": 1, "j": 1}}
 	}
-	check := modelcheck.Scenario[*roster]{Setup: ten, Actors: map[string]func(*roster){"A": (*roster).countLocked, "B": (*roster).countLocked}}
+	check := go2tla.Scenario[*roster]{Setup: ten, Actors: map[string]func(*roster){"A": (*roster).countLocked, "B": (*roster).countLocked}}
 	counted := func(n string) string {
 		return scenariotest.Contract(t, "Counted", "EXTENDS GoData, Integers\nCounted == GoDone(\"A\") /\\ GoDone(\"B\") => goHeap[goRoot][\"n\"] = "+n+"\n", "INVARIANT Counted")
 	}

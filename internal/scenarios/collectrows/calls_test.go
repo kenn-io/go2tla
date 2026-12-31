@@ -71,6 +71,6 @@ func TestRowsThatBorrowTheirMethods(t *testing.T) {
 	if l.scans != 2 {
 		t.Fatalf("Go scans %d rows", l.scans)
 	}
-	noScan := modelcheck.Scenario[*ledger]{Setup: twoRows, Actors: map[string]func(*ledger){"A": (*ledger).fromBorrowed}, Rules: map[string]func(*ledger) bool{"NoScan": func(l *ledger) bool { return l.scans == 0 }}}
+	noScan := go2tla.Scenario[*ledger]{Setup: twoRows, Actors: map[string]func(*ledger){"A": (*ledger).fromBorrowed}, Rules: map[string]func(*ledger) bool{"NoScan": func(l *ledger) bool { return l.scans == 0 }}}
 	scenariotest.UnfinishedBecause(t, noScan, "", "whose Next is outside the package the check reads")
 }

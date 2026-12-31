@@ -47,7 +47,7 @@ func TestAKeyThatNamesAPromotedField(t *testing.T) {
 // so the literal is refused at the key. TestAKeyThatNamesAPromotedField is
 // the control, on structs it holds.
 func TestAPromotedFieldTheModelDoesNotHold(t *testing.T) {
-	_, err := modelcheck.Scenario[*promoted]{Setup: unread, Actors: map[string]func(*promoted){"A": (*promoted).pool}}.Generate("X")
+	_, err := go2tla.Scenario[*promoted]{Setup: unread, Actors: map[string]func(*promoted){"A": (*promoted).pool}}.Generate("X")
 	if want := "field Pool: a scenario check does not read sync.Pool yet"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("want %q, got: %v", want, err)
 	}

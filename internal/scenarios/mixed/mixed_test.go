@@ -36,7 +36,7 @@ func (s *shelf) look() {
 	s.v = 1
 }
 
-func looked(s *shelf) bool    { return !modelcheck.Done("a") || s.v == 1 }
+func looked(s *shelf) bool    { return !go2tla.Done("a") || s.v == 1 }
 func notLooked(s *shelf) bool { return s.v == 0 }
 
 // Each of these keeps a number or a text in an interface, and forgets which.
@@ -114,11 +114,11 @@ func (s *valueThenKind) keep() {
 	s.v = 1
 }
 
-func valueRule(s *value) bool                   { return !modelcheck.Done("a") || s.v == 1 }
+func valueRule(s *value) bool                   { return !go2tla.Done("a") || s.v == 1 }
 func valueBroken(s *value) bool                 { return s.v == 0 }
-func kindThenValueRule(s *kindThenValue) bool   { return !modelcheck.Done("a") || s.v == 1 }
+func kindThenValueRule(s *kindThenValue) bool   { return !go2tla.Done("a") || s.v == 1 }
 func kindThenValueBroken(s *kindThenValue) bool { return s.v == 0 }
-func valueThenKindRule(s *valueThenKind) bool   { return !modelcheck.Done("a") || s.v == 1 }
+func valueThenKindRule(s *valueThenKind) bool   { return !go2tla.Done("a") || s.v == 1 }
 func valueThenKindBroken(s *valueThenKind) bool { return s.v == 0 }
 
 func TestAFieldNamedAsThePartsOfAnInterface(t *testing.T) {
@@ -140,7 +140,7 @@ func TestAFieldNamedAsThePartsOfAnInterface(t *testing.T) {
 // of a model that does nothing.
 func held[T any](t *testing.T, setup func() T, run func(T), rule, broken func(T) bool) {
 	t.Helper()
-	check := modelcheck.Scenario[T]{Setup: setup, Actors: map[string]func(T){"a": run}, Rules: map[string]func(T) bool{"Holds": rule}}
+	check := go2tla.Scenario[T]{Setup: setup, Actors: map[string]func(T){"a": run}, Rules: map[string]func(T) bool{"Holds": rule}}
 	check.Verify(t, "")
 	check.Rules = map[string]func(T) bool{"Broken": broken}
 	check.ExpectViolation(t, "", "Broken")
@@ -183,7 +183,7 @@ func (p *page) fill() {
 }
 
 func newPage() *page           { return &page{text: "x"} }
-func filledIn(p *page) bool    { return !modelcheck.Done("a") || p.ok }
+func filledIn(p *page) bool    { return !go2tla.Done("a") || p.ok }
 func neverFilled(p *page) bool { return !p.ok }
 
 func TestHelpersWhoseFramesShareAPlace(t *testing.T) {
@@ -206,7 +206,7 @@ func (k *token) stamp(text string) {
 // can come before it to tell the two apart. The check ends there, and never
 // passes.
 func TestAnUnknownNumberBesideAKnownOne(t *testing.T) {
-	check := modelcheck.Scenario[*token]{
+	check := go2tla.Scenario[*token]{
 		Setup:  newToken,
 		Actors: map[string]func(*token){"a": func(k *token) { k.stamp("x") }},
 		Rules:  map[string]func(*token) bool{"Any": func(*token) bool { return true }},
@@ -222,7 +222,7 @@ type lists struct {
 }
 
 func newLists() *lists          { return &lists{picks: map[int]bool{0: true, 1: true}} }
-func listed(l *lists) bool      { return !modelcheck.Done("a") || l.made == 1 }
+func listed(l *lists) bool      { return !go2tla.Done("a") || l.made == 1 }
 func neverListed(l *lists) bool { return l.made == 0 }
 func list[T any](v T) int       { return len([]T{v}) }
 
@@ -478,7 +478,7 @@ func (k *keeps) ownField()   { k.made = ownField() }
 func (k *keeps) otherField() { k.made = fieldOther() }
 
 func anyHolder(k *keeps) bool {
-	for _, h := range modelcheck.All[*holder[ID]]() {
+	for _, h := range go2tla.All[*holder[ID]]() {
 		if h != nil {
 			return true
 		}
@@ -486,7 +486,7 @@ func anyHolder(k *keeps) bool {
 	return !k.made
 }
 func noHolder(k *keeps) bool {
-	for _, h := range modelcheck.All[*holder[ID]]() {
+	for _, h := range go2tla.All[*holder[ID]]() {
 		if h != nil {
 			return false
 		}
@@ -503,9 +503,9 @@ func TestARuleOverATypeThatPrintsAsAnother(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			held(t, newKeeps, runs[0], anyHolder, noHolder)
-			check := modelcheck.Scenario[*keeps]{Setup: newKeeps, Actors: map[string]func(*keeps){"a": runs[1]}, Rules: map[string]func(*keeps) bool{"Any": anyHolder}}
+			check := go2tla.Scenario[*keeps]{Setup: newKeeps, Actors: map[string]func(*keeps){"a": runs[1]}, Rules: map[string]func(*keeps) bool{"Any": anyHolder}}
 			err := check.Check(t.Context(), "")
-			if err == nil || !strings.Contains(err.Error(), "modelcheck.All[*holder[ID]]() cannot tell the objects of this type from those of another the scenario makes") {
+			if err == nil || !strings.Contains(err.Error(), "go2tla.All[*holder[ID]]() cannot tell the objects of this type from those of another the scenario makes") {
 				t.Errorf("want the rule refused, got: %v", err)
 			}
 		})
@@ -542,7 +542,7 @@ func (b *boxes) makeDirectly() {
 }
 
 func atMostThree(*boxes) bool {
-	for _, x := range modelcheck.All[*Box[struct{ X uint8 }]]() {
+	for _, x := range go2tla.All[*Box[struct{ X uint8 }]]() {
 		if x.N > 3 {
 			return false
 		}
@@ -551,7 +551,7 @@ func atMostThree(*boxes) bool {
 }
 
 func noTwo(*boxes) bool {
-	for _, x := range modelcheck.All[*Box[struct{ X uint8 }]]() {
+	for _, x := range go2tla.All[*Box[struct{ X uint8 }]]() {
 		if x.N == 2 {
 			return false
 		}
@@ -560,7 +560,7 @@ func noTwo(*boxes) bool {
 }
 
 func noTwoByte(*boxes) bool {
-	for _, x := range modelcheck.All[*Box[struct{ X byte }]]() {
+	for _, x := range go2tla.All[*Box[struct{ X byte }]]() {
 		if x.N == 2 {
 			return false
 		}
@@ -575,7 +575,7 @@ func TestARuleFindsATypeWrittenInTwoWays(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			held(t, newBoxes, run, atMostThree, noTwo)
 			held(t, newBoxes, run, atMostThree, noTwoByte)
-			check := modelcheck.Scenario[*boxes]{Setup: newBoxes, Actors: map[string]func(*boxes){"a": run}}
+			check := go2tla.Scenario[*boxes]{Setup: newBoxes, Actors: map[string]func(*boxes){"a": run}}
 			for _, spelled := range []string{"Box[struct{X byte}]", "Box[struct{X uint8}]"} {
 				contract := scenariotest.Contract(t, "Boxes", "EXTENDS GoData, FiniteSets\nThree == GoDone(\"a\") => Cardinality(GoObjects(\""+spelled+"\")) = 3\n", "INVARIANT Three")
 				check.Verify(t, contract)

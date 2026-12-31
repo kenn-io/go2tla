@@ -17,8 +17,8 @@ import (
 // reports whether a state is allowed. It is never run. Its body is read
 // and written as a TLA+ expression over the state the model keeps: the
 // object Setup returned is goRoot, a field read through a pointer is a
-// read of goHeap, modelcheck.All[*T]() is every object of T made so far,
-// and modelcheck.Done(name) is whether that caller has returned.
+// read of goHeap, go2tla.All[*T]() is every object of T made so far,
+// and go2tla.Done(name) is whether that caller has returned.
 //
 // A rule reads only what rules need: comparisons of booleans, integers,
 // strings and pointers, the ordering of integers and strings, &&, ||, !,
@@ -39,7 +39,7 @@ type TranslatedRule struct {
 }
 
 // RuleExprs translates the rules into TLA+ expressions. When prog is non-nil,
-// ranges over modelcheck.All use the program's constant type sets instead of
+// ranges over go2tla.All use the program's constant type sets instead of
 // GoObjects, so the checker compiles the rules without an Assert or INSTANCE.
 func RuleExprs(pkg Package, rules []GoRule, callers []string, prog *Program) ([]TranslatedRule, error) {
 	l := newLowerer(pkg, prog)
@@ -156,7 +156,7 @@ func fallsThrough(stmts []ast.Stmt) bool {
 }
 
 // block writes the rule's return value, or next where the statements
-// fall through. In a search over modelcheck.All, it writes whether the
+// fall through. In a search over go2tla.All, it writes whether the
 // body returns at all. The enclosing range supplies the return value.
 func (t *translator) block(stmts []ast.Stmt, next string, search bool) string {
 	if len(stmts) == 0 {
@@ -226,7 +226,7 @@ func (t *translator) block(stmts []ast.Stmt, next string, search bool) string {
 	case *ast.BlockStmt:
 		return t.block(slices.Concat(s.List, rest), next, search)
 	}
-	t.refuse(stmts[0].Pos(), "a rule does not read this statement: a rule has if, return, := and a range over modelcheck.All")
+	t.refuse(stmts[0].Pos(), "a rule does not read this statement: a rule has if, return, := and a range over go2tla.All")
 	return "FALSE"
 }
 
@@ -241,7 +241,7 @@ func elseOf(s *ast.IfStmt) []ast.Stmt {
 	return nil
 }
 
-// rangeInfo describes a translated `for _, x := range modelcheck.All[*T]()`.
+// rangeInfo describes a translated `for _, x := range go2tla.All[*T]()`.
 type rangeInfo struct {
 	obj     types.Object
 	bound   string
@@ -432,23 +432,23 @@ func (t *translator) fresh(what string) string {
 	return fmt.Sprintf("r%d_%s", t.count, what)
 }
 
-// ranged reads `for _, x := range modelcheck.All[*T]()`: the name of x,
+// ranged reads `for _, x := range go2tla.All[*T]()`: the name of x,
 // and the objects it ranges over.
 func (t *translator) ranged(s *ast.RangeStmt) (rangeInfo, bool) {
 	call, ok := ast.Unparen(s.X).(*ast.CallExpr)
 	if !ok || !t.helper(call, "All") || len(call.Args) != 0 {
-		t.refuse(s.Pos(), "a rule ranges only over modelcheck.All[*T](), every object of a type")
+		t.refuse(s.Pos(), "a rule ranges only over go2tla.All[*T](), every object of a type")
 		return rangeInfo{}, false
 	}
 	if s.Key != nil {
 		if id, ok := s.Key.(*ast.Ident); !ok || id.Name != "_" {
-			t.refuse(s.Pos(), "a range over modelcheck.All in a rule has no index: write for _, x := range")
+			t.refuse(s.Pos(), "a range over go2tla.All in a rule has no index: write for _, x := range")
 			return rangeInfo{}, false
 		}
 	}
 	id, ok := s.Value.(*ast.Ident)
 	if !ok || s.Tok != token.DEFINE {
-		t.refuse(s.Pos(), "a range over modelcheck.All in a rule declares its variable: write for _, x := range")
+		t.refuse(s.Pos(), "a range over go2tla.All in a rule declares its variable: write for _, x := range")
 		return rangeInfo{}, false
 	}
 	var named *types.Named
@@ -458,12 +458,12 @@ func (t *translator) ranged(s *ast.RangeStmt) (rangeInfo, bool) {
 		}
 	}
 	if named == nil {
-		t.refuse(s.Pos(), "modelcheck.All in a rule takes a pointer to a struct type of the package, as All[*candidate]")
+		t.refuse(s.Pos(), "go2tla.All in a rule takes a pointer to a struct type of the package, as All[*candidate]")
 		return rangeInfo{}, false
 	}
 	obj := t.info.Defs[id]
 	if obj == nil {
-		t.refuse(s.Pos(), "a range over modelcheck.All in a rule declares its variable: write for _, x := range")
+		t.refuse(s.Pos(), "a range over go2tla.All in a rule declares its variable: write for _, x := range")
 		return rangeInfo{}, false
 	}
 	tname := typeName(t.model.pkg.Pkg, named)
@@ -471,7 +471,7 @@ func (t *translator) ranged(s *ast.RangeStmt) (rangeInfo, bool) {
 	if t.model.p != nil {
 		name, alike := t.model.p.of(named, tname)
 		if alike {
-			t.refuse(s.Pos(), "modelcheck.All[*%s]() cannot tell the objects of this type from those of another the scenario makes, which prints the same: a type of one name is declared in two places, so rename one", tname)
+			t.refuse(s.Pos(), "go2tla.All[*%s]() cannot tell the objects of this type from those of another the scenario makes, which prints the same: a type of one name is declared in two places, so rename one", tname)
 			return rangeInfo{}, false
 		}
 		tname = name
@@ -482,7 +482,7 @@ func (t *translator) ranged(s *ast.RangeStmt) (rangeInfo, bool) {
 	return rangeInfo{obj: obj, bound: bound, objects: "GoObjects(" + quote(tname) + ")", typeKey: tname}, true
 }
 
-// helper reports a call of modelcheck's function name.
+// helper reports a call of go2tla's function name.
 func (t *translator) helper(call *ast.CallExpr, name string) bool {
 	fun := ast.Unparen(call.Fun)
 	if index, ok := fun.(*ast.IndexExpr); ok {
@@ -600,16 +600,16 @@ func (t *translator) expr(e ast.Expr) string {
 			if v := t.info.Types[x.Args[0]].Value; v != nil && v.Kind() == constant.String {
 				name := constant.StringVal(v)
 				if !slices.Contains(t.callers, name) {
-					t.refuse(x.Pos(), "modelcheck.Done(%q) names no caller of the scenario: its callers are %s", name, strings.Join(t.callers, ", "))
+					t.refuse(x.Pos(), "go2tla.Done(%q) names no caller of the scenario: its callers are %s", name, strings.Join(t.callers, ", "))
 					return "FALSE"
 				}
 				return "GoDone(" + quote(name) + ")"
 			}
-			t.refuse(x.Pos(), "modelcheck.Done in a rule takes the name of a caller as a constant")
+			t.refuse(x.Pos(), "go2tla.Done in a rule takes the name of a caller as a constant")
 			return "FALSE"
 		}
 	}
-	t.refuse(e.Pos(), "a rule does not read %s: a rule has comparisons, &&, ||, !, field reads, modelcheck.Done and a range over modelcheck.All. Arithmetic is not read: compare the values instead", types.ExprString(e))
+	t.refuse(e.Pos(), "a rule does not read %s: a rule has comparisons, &&, ||, !, field reads, go2tla.Done and a range over go2tla.All. Arithmetic is not read: compare the values instead", types.ExprString(e))
 	return "FALSE"
 }
 

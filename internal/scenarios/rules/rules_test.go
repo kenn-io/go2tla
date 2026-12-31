@@ -15,7 +15,7 @@ func counted(b *box) bool {
 
 // positive: every cell's value is above zero.
 func positive(b *box) bool {
-	for _, c := range modelcheck.All[*cell]() {
+	for _, c := range go2tla.All[*cell]() {
 		if c.v <= 0 {
 			return false
 		}
@@ -26,17 +26,17 @@ func positive(b *box) bool {
 // paired: once both callers are done, some cell has the value 2, and no
 // two cells share an owner.
 func paired(b *box) bool {
-	for _, c := range modelcheck.All[*cell]() {
-		for _, d := range modelcheck.All[*cell]() {
+	for _, c := range go2tla.All[*cell]() {
+		for _, d := range go2tla.All[*cell]() {
 			if c != d && c.owner == d.owner {
 				return false
 			}
 		}
 	}
-	if !modelcheck.Done("First") || !modelcheck.Done("Second") {
+	if !go2tla.Done("First") || !go2tla.Done("Second") {
 		return true
 	}
-	for _, c := range modelcheck.All[*cell]() {
+	for _, c := range go2tla.All[*cell]() {
 		if c.v == 2 {
 			return true
 		}
@@ -46,8 +46,8 @@ func paired(b *box) bool {
 
 var all = map[string]func(*box) bool{"Counted": counted, "Positive": positive, "Paired": paired}
 
-func scenario(first, second func(*box)) modelcheck.Scenario[*box] {
-	return modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": first, "Second": second}, Rules: all}
+func scenario(first, second func(*box)) go2tla.Scenario[*box] {
+	return go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": first, "Second": second}, Rules: all}
 }
 
 // Rules written in Go hold where the program keeps them, and each fails on
@@ -59,7 +59,7 @@ func TestARuleInGoIsCheckedOnEveryState(t *testing.T) {
 	// are done: each control breaks one half of the rule.
 	scenario((*box).addTwo, (*box).addTwo).ExpectViolation(t, "", "Paired")
 	scenario((*box).addOne, (*box).addThree).ExpectViolation(t, "", "Paired")
-	three := modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne, "Second": (*box).addTwo, "Third": (*box).addTwo}, Rules: map[string]func(*box) bool{"Counted": counted}}
+	three := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne, "Second": (*box).addTwo, "Third": (*box).addTwo}, Rules: map[string]func(*box) bool{"Counted": counted}}
 	three.ExpectViolation(t, "", "Counted")
 }
 
@@ -76,9 +76,9 @@ func TestWhatARuleDoesNotReadIsRefused(t *testing.T) {
 				_ = c
 			}
 			return true
-		}, "a rule ranges only over modelcheck.All[*T]()"},
+		}, "a rule ranges only over go2tla.All[*T]()"},
 		{func(b *box) bool {
-			for _, c := range modelcheck.All[*cell]() {
+			for _, c := range go2tla.All[*cell]() {
 				if c.v > 0 {
 					return true
 				}
@@ -89,7 +89,7 @@ func TestWhatARuleDoesNotReadIsRefused(t *testing.T) {
 			return true
 		}, "the returns inside a range of a rule give one value"},
 		{func(b *box) bool {
-			for _, c := range modelcheck.All[*cell]() {
+			for _, c := range go2tla.All[*cell]() {
 				_ = c
 			}
 			return true
@@ -109,10 +109,10 @@ func TestWhatARuleDoesNotReadIsRefused(t *testing.T) {
 			r := b.ratio
 			return r == r
 		}, "a rule reads fields of booleans, integers, strings"},
-		{func(b *box) bool { return !modelcheck.Done("Second") || b.n == 1 }, `modelcheck.Done("Second") names no caller of the scenario: its callers are First`},
+		{func(b *box) bool { return !go2tla.Done("Second") || b.n == 1 }, `go2tla.Done("Second") names no caller of the scenario: its callers are First`},
 	} {
 		t.Run(test.want, func(t *testing.T) {
-			check := modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne}, Rules: map[string]func(*box) bool{"Rule": test.rule}}
+			check := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne}, Rules: map[string]func(*box) bool{"Rule": test.rule}}
 			err := check.Check(t.Context(), "")
 			if err == nil || !strings.Contains(err.Error(), test.want) || !strings.Contains(err.Error(), "rules_test.go:") {
 				t.Errorf("want %q with its place, got: %v", test.want, err)
@@ -128,7 +128,7 @@ func TestARuleNeedsAName(t *testing.T) {
 		"No Spaces": "needs a name the checker reads",
 		"GoRule":    "starts with Go or go",
 	} {
-		check := modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne}, Rules: map[string]func(*box) bool{name: counted}}
+		check := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne}, Rules: map[string]func(*box) bool{name: counted}}
 		if err := check.Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("rule %q: want %q, got: %v", name, want, err)
 		}
@@ -137,7 +137,7 @@ func TestARuleNeedsAName(t *testing.T) {
 	if err := both.Check(t.Context(), "testdata/Some.tla"); err == nil || !strings.Contains(err.Error(), "not both") {
 		t.Errorf("want rules in Go and a contract refused, got: %v", err)
 	}
-	none := modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne}}
+	none := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne}}
 	if err := none.Check(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "needs rules") {
 		t.Errorf("want a check with no rules refused, got: %v", err)
 	}
@@ -146,8 +146,8 @@ func TestARuleNeedsAName(t *testing.T) {
 // All and Done are read in a rule and never called.
 func TestTheRuleHelpersAreNeverCalled(t *testing.T) {
 	for name, call := range map[string]func(){
-		"All":  func() { modelcheck.All[*cell]() },
-		"Done": func() { modelcheck.Done("First") },
+		"All":  func() { go2tla.All[*cell]() },
+		"Done": func() { go2tla.Done("First") },
 	} {
 		func() {
 			defer func() {
@@ -162,7 +162,7 @@ func TestTheRuleHelpersAreNeverCalled(t *testing.T) {
 
 // named returns false through its named result on a bare return.
 func named(b *box) (ok bool) {
-	for _, c := range modelcheck.All[*cell]() {
+	for _, c := range go2tla.All[*cell]() {
 		if c.v < 0 {
 			return
 		}
@@ -190,7 +190,7 @@ func tallied(b *box) bool {
 // A rule reads a map's entry. Two counters keep the tally at 2; a third
 // breaks the rule.
 func TestARuleReadsAMapsEntry(t *testing.T) {
-	two := modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).count, "Second": (*box).count}, Rules: map[string]func(*box) bool{"Tallied": tallied}}
+	two := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).count, "Second": (*box).count}, Rules: map[string]func(*box) bool{"Tallied": tallied}}
 	two.Verify(t, "")
 	two.Actors["Third"] = (*box).count
 	two.ExpectViolation(t, "", "Tallied")
@@ -205,8 +205,8 @@ func unmarked(b *box) bool {
 // Each kind of entry reads as its zero value where the map does not hold
 // the key. A caller that sets the key breaks the rule, once for each kind.
 func TestAMissingEntryOfEachKindIsItsZeroValue(t *testing.T) {
-	check := func(run func(*box)) modelcheck.Scenario[*box] {
-		return modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": run}, Rules: map[string]func(*box) bool{"Unmarked": unmarked}}
+	check := func(run func(*box)) go2tla.Scenario[*box] {
+		return go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": run}, Rules: map[string]func(*box) bool{"Unmarked": unmarked}}
 	}
 	check((*box).count).Verify(t, "")
 	check((*box).mark).ExpectViolation(t, "", "Unmarked")
@@ -215,7 +215,7 @@ func TestAMissingEntryOfEachKindIsItsZeroValue(t *testing.T) {
 		"Name":  func(b *box) bool { return b.names["y"] == "" },
 		"Owner": func(b *box) bool { return b.owner["y"] == nil },
 	} {
-		modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).mark}, Rules: map[string]func(*box) bool{name: rule}}.ExpectViolation(t, "", name)
+		go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).mark}, Rules: map[string]func(*box) bool{name: rule}}.ExpectViolation(t, "", name)
 	}
 }
 
@@ -233,19 +233,19 @@ func TestARuleReadsAFieldOfAMapsStruct(t *testing.T) {
 	if !neverFailed(b) || b.rows["a"].state != "succeeded" {
 		t.Fatalf("Go gives %+v", b.rows)
 	}
-	check := func(run func(*box)) modelcheck.Scenario[*box] {
-		return modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": run}, Rules: map[string]func(*box) bool{"NeverFailed": neverFailed}}
+	check := func(run func(*box)) go2tla.Scenario[*box] {
+		return go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": run}, Rules: map[string]func(*box) bool{"NeverFailed": neverFailed}}
 	}
 	check((*box).run).Verify(t, "")
 	check((*box).runFailing).ExpectViolation(t, "", "NeverFailed")
-	running := modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).run}, Rules: map[string]func(*box) bool{"NeverRunning": func(b *box) bool { return b.rows["a"].state != "running" }}}
+	running := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).run}, Rules: map[string]func(*box) bool{"NeverRunning": func(b *box) bool { return b.rows["a"].state != "running" }}}
 	running.ExpectViolation(t, "", "NeverRunning")
 }
 
 // ownersInOrder: every cell's owner orders, by its bytes, between "one"
 // and "u": "one" and "two" do.
 func ownersInOrder(b *box) bool {
-	for _, c := range modelcheck.All[*cell]() {
+	for _, c := range go2tla.All[*cell]() {
 		if c.owner < "one" || c.owner >= "u" {
 			return false
 		}
@@ -255,7 +255,7 @@ func ownersInOrder(b *box) bool {
 
 // ownersBefore: every cell's owner orders before "p", which "two" does not.
 func ownersBefore(b *box) bool {
-	for _, c := range modelcheck.All[*cell]() {
+	for _, c := range go2tla.All[*cell]() {
 		if c.owner > "p" {
 			return false
 		}
@@ -266,8 +266,8 @@ func ownersBefore(b *box) bool {
 // A rule orders strings by their bytes, as Go does, also where the code
 // under check orders none, so the operators come from the rule alone.
 func TestARuleOrdersStrings(t *testing.T) {
-	check := func(name string, rule func(*box) bool) modelcheck.Scenario[*box] {
-		return modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne, "Second": (*box).addTwo}, Rules: map[string]func(*box) bool{name: rule}}
+	check := func(name string, rule func(*box) bool) go2tla.Scenario[*box] {
+		return go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne, "Second": (*box).addTwo}, Rules: map[string]func(*box) bool{name: rule}}
 	}
 	check("InOrder", ownersInOrder).Verify(t, "")
 	check("Before", ownersBefore).ExpectViolation(t, "", "Before")
@@ -279,7 +279,7 @@ func TestARuleOrdersStrings(t *testing.T) {
 
 // ownersBeforeWide: every owner orders before "é", as every ASCII text does.
 func ownersBeforeWide(b *box) bool {
-	for _, c := range modelcheck.All[*cell]() {
+	for _, c := range go2tla.All[*cell]() {
 		if c.owner >= "é" {
 			return false
 		}
@@ -289,7 +289,7 @@ func ownersBeforeWide(b *box) bool {
 
 // ownersAfterWide: every owner orders after "é", which none does.
 func ownersAfterWide(b *box) bool {
-	for _, c := range modelcheck.All[*cell]() {
+	for _, c := range go2tla.All[*cell]() {
 		if c.owner <= "é" {
 			return false
 		}
@@ -301,14 +301,14 @@ func ownersAfterWide(b *box) bool {
 // changed into one that orders elsewhere.
 func TestARuleConstantTheModelCannotHoldIsRefused(t *testing.T) {
 	rule := func(b *box) bool {
-		for _, c := range modelcheck.All[*cell]() {
+		for _, c := range go2tla.All[*cell]() {
 			if c.owner < "\x80" {
 				return false
 			}
 		}
 		return true
 	}
-	s := modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne}, Rules: map[string]func(*box) bool{"Bad": rule}}
+	s := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"First": (*box).addOne}, Rules: map[string]func(*box) bool{"Bad": rule}}
 	err := s.Check(t.Context(), "")
 	if want := `"\x80" holds bytes that are not UTF-8, which the model does not keep`; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("want %q, got: %v", want, err)

@@ -9,7 +9,7 @@ import (
 )
 
 // pair runs two callers of one function on one counter.
-func pair(run func(*counter)) modelcheck.Scenario[*counter] {
+func pair(run func(*counter)) go2tla.Scenario[*counter] {
 	return scenariotest.TwoActors(fresh, run, run)
 }
 

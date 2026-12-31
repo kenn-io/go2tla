@@ -1,4 +1,4 @@
-package modelcheck
+package go2tla
 
 import (
 	"cmp"
@@ -39,12 +39,12 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 	if err != nil {
 		return err
 	}
-	check.span.SetAttributes(attribute.Int("modelcheck.packages", s.src.packages))
+	check.span.SetAttributes(attribute.Int("go2tla.packages", s.src.packages))
 	p, err := s.compile(ctx, contract == "")
 	if err != nil {
 		return err
 	}
-	check.span.SetAttributes(attribute.Int("modelcheck.functions_lowered", p.Lowered()))
+	check.span.SetAttributes(attribute.Int("go2tla.functions_lowered", p.Lowered()))
 	check.emitting(ctx)
 	// The rules are in a contract, or in Go, which are inlined directly into
 	// GoFlow as GoRule1, GoRule2, ... so the checker compiles them natively
@@ -53,9 +53,9 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 	var goRules []extract.TranslatedRule
 	switch {
 	case contract == "" && len(s.rules) == 0:
-		return errors.New("modelcheck: a scenario check needs rules: Rules in Go, or the path of a .tla contract")
+		return errors.New("go2tla: a scenario check needs rules: Rules in Go, or the path of a .tla contract")
 	case contract != "" && len(s.rules) > 0:
-		return errors.New("modelcheck: give the scenario's rules in Rules or in a contract, not both: pass \"\" as the contract")
+		return errors.New("go2tla: give the scenario's rules in Rules or in a contract, not both: pass \"\" as the contract")
 	case contract == "":
 		if goRules, err = s.goRuleExprs(p); err != nil {
 			return err

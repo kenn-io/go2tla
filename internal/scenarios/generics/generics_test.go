@@ -7,11 +7,11 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func check(setup func() *service, name string, rule func(*service) bool) modelcheck.Scenario[*service] {
+func check(setup func() *service, name string, rule func(*service) bool) go2tla.Scenario[*service] {
 	return scenariotest.One(setup, (*service).receive, name, rule)
 }
 
-func gotSeven(s *service) bool { return !modelcheck.Done("a") || (s.got == 7 && !s.missed) }
+func gotSeven(s *service) bool { return !go2tla.Done("a") || (s.got == 7 && !s.missed) }
 
 // A generic function is read with the types of each call: await gives the
 // result and the other that wait, and the zero value where none does, also
@@ -30,7 +30,7 @@ func TestAGenericFunctionIsReadForEachCall(t *testing.T) {
 	}
 	check(ready, "Seven", gotSeven).Verify(t, "")
 	check(empty, "Seven", gotSeven).ExpectViolation(t, "", "Seven")
-	check(empty, "Zero", func(s *service) bool { return !modelcheck.Done("a") || (s.got == 0 && s.missed) }).Verify(t, "")
+	check(empty, "Zero", func(s *service) bool { return !go2tla.Done("a") || (s.got == 0 && s.missed) }).Verify(t, "")
 }
 
 func checkSeven(t *testing.T, run func(*service), want int) {
@@ -98,8 +98,8 @@ func TestAGenericFunctionKeepsWhatNamesNoTypeParameter(t *testing.T) {
 	scenariotest.Breaks(t, empty, (*service).callsMark, "NotDone", markedNotDone)
 }
 
-func markedDone(s *service) bool    { return !modelcheck.Done("a") || s.done }
-func markedNotDone(s *service) bool { return !modelcheck.Done("a") || !s.done }
+func markedDone(s *service) bool    { return !go2tla.Done("a") || s.done }
+func markedNotDone(s *service) bool { return !go2tla.Done("a") || !s.done }
 
 // An instance of a generic type of the package is a type of its own, read
 // as any struct of the package is: made by a generic constructor, locked,
@@ -108,7 +108,7 @@ func TestAnInstanceOfAGenericTypeIsReadAsAStruct(t *testing.T) {
 	checkStored(t, (*keys).remember, (*keys).rememberControl)
 }
 
-func storedKeys(k *keys) bool { return !modelcheck.Done("a") || k.out == 42 }
+func storedKeys(k *keys) bool { return !go2tla.Done("a") || k.out == 42 }
 
 func checkStored(t *testing.T, run, control func(*keys)) {
 	t.Helper()
@@ -152,7 +152,7 @@ func TestAnAliasedTypeArgumentNamesOneInstance(t *testing.T) {
 	named := func(name string) string {
 		return scenariotest.Contract(t, "Named", "EXTENDS GoData\nNamed == GoDone(\"a\") => \\E o \\in DOMAIN goHeap : o = \""+name+"\"\n", "INVARIANT Named")
 	}
-	check := modelcheck.Scenario[*keys]{Setup: freshKeys, Actors: map[string]func(*keys){"a": (*keys).aliased}}
+	check := go2tla.Scenario[*keys]{Setup: freshKeys, Actors: map[string]func(*keys){"a": (*keys).aliased}}
 	check.Verify(t, named("cache[string]@types.go:15#a.1"))
 	check.ExpectViolation(t, named("cache[key]@types.go:15#a.1"), "Named")
 }

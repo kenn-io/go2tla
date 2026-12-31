@@ -17,7 +17,7 @@ func TestSpawnedInstances(t *testing.T) {
 	small := func(c chan int) { c <- 255 }
 	large := func(c chan int) { c <- 65535 }
 	s := reading(map[string]func(*reader){"a": (*reader).maxima}, map[string]any{"sendMax[uint8]": small, "sendMax[uint16]": large})
-	s.Rules = map[string]func(*reader) bool{"Sum": func(r *reader) bool { return !modelcheck.Done("a") || r.got == 65790 }}
+	s.Rules = map[string]func(*reader) bool{"Sum": func(r *reader) bool { return !go2tla.Done("a") || r.got == 65790 }}
 	s.Verify(t, "")
 	s.Stubs["sendMax[uint16]"] = small
 	s.ExpectViolation(t, "", "Sum")
@@ -41,7 +41,7 @@ func TestInferredComparison(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Stubs = nil
-	s.Rules = map[string]func(*reader) bool{"Ascending": func(r *reader) bool { return !modelcheck.Done("a") || r.got == 3 }}
+	s.Rules = map[string]func(*reader) bool{"Ascending": func(r *reader) bool { return !go2tla.Done("a") || r.got == 3 }}
 	s.Verify(t, "")
 	s.Rules = map[string]func(*reader) bool{"Seven": seven}
 	s.ExpectViolation(t, "", "Seven")

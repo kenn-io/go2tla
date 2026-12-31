@@ -7,8 +7,8 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func isThree(p *purse) bool  { return !modelcheck.Done("a") || p.got == 3 }
-func notThree(p *purse) bool { return !modelcheck.Done("a") || p.got != 3 }
+func isThree(p *purse) bool  { return !go2tla.Done("a") || p.got == 3 }
+func notThree(p *purse) bool { return !go2tla.Done("a") || p.got != 3 }
 
 func TestInterfaceReceiverIdentity(t *testing.T) {
 	scenariotest.Verify(t, empty, (*purse).fromPackage, "Three", isThree)

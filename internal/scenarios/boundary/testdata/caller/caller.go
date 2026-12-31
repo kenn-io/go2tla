@@ -55,7 +55,7 @@ func first(b *box)        { b.a = library.Two() }
 func second(b *box)       { b.a = library.Other() }
 func stub() int           { return library.Number() }
 func split(b *box) bool {
-	return !modelcheck.Done("a") || b.b == -1 || b.b == 0 || (b.b == 1 && b.a == 1)
+	return !go2tla.Done("a") || b.b == -1 || b.b == 0 || (b.b == 1 && b.a == 1)
 }
 func readA(b *box) bool { return b.a == 2 }
 func readB(b *box) bool { return b.b == 2 }
@@ -65,7 +65,7 @@ func complete(b *box) {
 	}
 	b.a = 2
 }
-func completed(b *box) bool { return !modelcheck.Done("a") || b.a == 2 }
+func completed(b *box) bool { return !go2tla.Done("a") || b.a == 2 }
 func choose(b *box) {
 	b.a = library.Two()
 	switch library.Other() {
@@ -252,7 +252,7 @@ func allocateCandidate(b *box) {
 	}
 }
 func allCandidates(b *box) bool {
-	for _, item := range modelcheck.All[*candidate]() {
+	for _, item := range go2tla.All[*candidate]() {
 		if item.n == 0 && b.a == 2 {
 			return false
 		}
@@ -260,7 +260,7 @@ func allCandidates(b *box) bool {
 	return true
 }
 func allBoxes(_ *box) bool {
-	for _, item := range modelcheck.All[*box]() {
+	for _, item := range go2tla.All[*box]() {
 		if item.a == item.b {
 			return false
 		}

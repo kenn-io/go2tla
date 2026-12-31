@@ -309,7 +309,7 @@ func (p *sitePool) objects() []string {
 // Compile lowers a scenario's functions. Its error is a *Refused when the
 // scenario holds code the package cannot read.
 func Compile(ctx context.Context, pkg Package, s Scenario) (*Program, error) {
-	ctx, span := telemetry.StartChild(ctx, "modelcheck.lower", otelattribute.Int("modelcheck.actors", len(s.Actors)))
+	ctx, span := telemetry.StartChild(ctx, "go2tla.lower", otelattribute.Int("go2tla.actors", len(s.Actors)))
 	defer span.End()
 	pkg = pkg.indexed()
 	// A later actor, loop iteration or stub may install a receiver for
@@ -320,7 +320,7 @@ func Compile(ctx context.Context, pkg Package, s Scenario) (*Program, error) {
 	for l.retryDispatch {
 		l = lowerScenario(ctx, pkg, s, receivers)
 	}
-	span.SetAttributes(otelattribute.Int("modelcheck.functions_lowered", l.p.lowered))
+	span.SetAttributes(otelattribute.Int("go2tla.functions_lowered", l.p.lowered))
 	l.misnamedStubs()
 	l.checkOrigins()
 	l.judgeKept()

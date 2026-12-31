@@ -12,25 +12,24 @@ The check runs [Everystate](https://github.com/mattzcarey/everystate) as a subpr
 "github:mattzcarey/everystate" = "0.4.6"
 ```
 
-If you are following the walkthrough in this checkout, skip to step 2. In another Go module, point Go at a local checkout before adding the command. Leave the replacement out of commits.
+If you are following the walkthrough in this checkout, skip to step 2. In another Go module, add the command.
 
 ```sh
-go mod edit -replace go.kenn.io/go2tla=/absolute/path/to/go2tla
-go get -tool go.kenn.io/go2tla/cmd/modelcheck
-go tool modelcheck doctor
+go get -tool go.kenn.io/go2tla/cmd/go2tla
+go tool go2tla doctor
 ```
 
 `doctor` prints the checker's version and path, and fails when the version differs from the one this package is tested against.
 
 ## 2. Find a function and inspect it
 
-For this walkthrough, start at the root of a clean go2tla checkout with the mise tools installed. Build the command locally and copy the fixture into a new package so you can run its tests directly. In your own module use `go tool modelcheck` from step 1 in place of `./modelcheck`.
+For this walkthrough, start at the root of a clean go2tla checkout with the mise tools installed. Build the command locally and copy the fixture into a new package so you can run its tests directly. In your own module use `go tool go2tla` from step 1 in place of `./go2tla`.
 
 ```sh
-go build -o ./modelcheck ./cmd/modelcheck
+go build -o ./go2tla ./cmd/go2tla
 mkdir demo
 cp testdata/cache/cache.go demo/
-./modelcheck scan ./demo
+./go2tla scan ./demo
 ```
 
 ```text
@@ -40,7 +39,7 @@ demo/cache.go:14  cache.get  locks c.mu (sync.Mutex)
 There are two methods named `get` in this file. Select the one on `cache`.
 
 ```sh
-./modelcheck inspect demo/cache.go cache.get
+./go2tla inspect demo/cache.go cache.get
 ```
 
 Look for the call to `load` on line 18, the assignment to `c.loaded` on line 19 and the condition `!c.loaded` on line 17. The mutex already has a meaning in the model. You supply the meaning of the call, assignment and condition.
@@ -48,14 +47,14 @@ Look for the call to `load` on line 18, the assignment to `c.loaded` on line 19 
 ## 3. Write the starter files
 
 ```sh
-./modelcheck init -contract LoadCheck demo/cache.go cache.get
-go test -count=1 -run '^TestModelcheckLoadCheck$' ./demo
+./go2tla init -contract LoadCheck demo/cache.go cache.get
+go test -count=1 -run '^TestGo2tlaLoadCheck$' ./demo
 ```
 
 The starter deliberately fails before either caller takes a step.
 
 ```text
-modelcheck: invariant-init RuleNotWrittenYet violated after 0 steps
+go2tla: invariant-init RuleNotWrittenYet violated after 0 steps
 ```
 
 ## 4. Count loads
@@ -81,7 +80,7 @@ AtMostOneLoad == loads <= 1
 ====
 ```
 
-In `demo/LoadCheck.cfg`, change the last line to `INVARIANT AtMostOneLoad`. In `demo/load_check_modelcheck_test.go`, fill in the three maps below and keep the generated `Sync` entry for `c.mu`.
+In `demo/LoadCheck.cfg`, change the last line to `INVARIANT AtMostOneLoad`. In `demo/load_check_go2tla_test.go`, fill in the three maps below and keep the generated `Sync` entry for `c.mu`.
 
 ```go
 Calls:      map[string][]string{"load": {"Load"}},
@@ -97,24 +96,24 @@ Keep the generated call to `Verify`. Add these lines immediately after it, insid
 
 ```go
 model.Sync = nil
-t.Log(modelcheck.ExpectViolation(t, model, "LoadCheck.tla", "AtMostOneLoad"))
+t.Log(go2tla.ExpectViolation(t, model, "LoadCheck.tla", "AtMostOneLoad"))
 ```
 
 ```sh
-go test -count=1 -v -run '^TestModelcheck' ./demo/...
+go test -count=1 -v -run '^TestGo2tla' ./demo/...
 ```
 
 Both callers see an empty cache before either loads the value. The test passes because the control breaks the named rule.
 
 ```text
-    load_check_modelcheck_test.go:42: modelcheck: invariant AtMostOneLoad violated after 4 steps
+    load_check_go2tla_test.go:42: go2tla: invariant AtMostOneLoad violated after 4 steps
            0  Initial state
            1  First  cache.go:17:6  c.loaded
            2  Second  cache.go:17:6  c.loaded
            3  First  cache.go:18:3  load / Load  [loads: 0 -> 1]
            4  Second  cache.go:18:3  load / Load  [loads: 1 -> 2]
         final state: loaded=FALSE loads=2
---- PASS: TestModelcheckLoadCheck (0.14s)
+--- PASS: TestGo2tlaLoadCheck (0.14s)
 ```
 
 [The repository test](../verify_test.go) runs this check as `TestLoadOnce`. To follow calls into helpers, see [Followed calls](reference.md#followed-calls). For a check that reads the data directly from Go, see [the lease example](../examples/leasetunnel).
@@ -123,26 +122,26 @@ Both callers see an empty cache before either loads the value. The test passes b
 
 Commit the test, contract and config alongside the source. The generated model is temporary. The test reads the Go source and builds the model each time it runs, so a refactor that moves a guard changes the model on the next run. A `Calls`, `Assigns` or `Sync` entry that no longer matches any code fails the test, and for a call the error names the call the code makes now. A `Sync` entry also fails when the value's Go type changes, say from `sync.Mutex` to `sync.RWMutex`. A `Conditions` key that no longer matches is ignored, which leaves that branch explored both ways.
 
-The checks are ordinary tests, so `go test ./...` already runs them. Name them `TestModelcheck...`, as `init` does, to run them alone.
+The checks are ordinary tests, so `go test ./...` already runs them. Name them `TestGo2tla...`, as `init` does, to run them alone.
 
 ```sh
-go test -count=1 -run '^TestModelcheck' ./demo/...
+go test -count=1 -run '^TestGo2tla' ./demo/...
 ```
 
 A prek or pre-commit hook can run that command when a Go file, contract or config in a checked package changes.
 
 ```toml
 {
-  id = "modelcheck",
+  id = "go2tla",
   name = "Race checks against TLA+ contracts",
   language = "system",
-  entry = "go test -count=1 -run ^TestModelcheck ./demo/...",
+  entry = "go test -count=1 -run ^TestGo2tla ./demo/...",
   files = "^demo/.*\\.(go|tla|cfg)$",
   pass_filenames = false,
 }
 ```
 
-Without the checker on `PATH`, `Verify` and `ExpectViolation` skip the test on a developer's machine and say how to install it. They fail when the `CI` or `MODELCHECK_REQUIRE_EVERYSTATE` environment variable is set, so a job that gates a merge cannot pass without checking anything. The CI job that runs the Go tests must therefore install the mise tools.
+Without the checker on `PATH`, `Verify` and `ExpectViolation` skip the test on a developer's machine and say how to install it. They fail when the `CI` or `GO2TLA_REQUIRE_EVERYSTATE` environment variable is set, so a job that gates a merge cannot pass without checking anything. The CI job that runs the Go tests must therefore install the mise tools.
 
 ## Channels and goroutines
 

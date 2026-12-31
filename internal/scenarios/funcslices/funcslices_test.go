@@ -10,8 +10,8 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func check(setup func() *store, actors map[string]func(*store), name string, rule func(*store) bool) modelcheck.Scenario[*store] {
-	return modelcheck.Scenario[*store]{Setup: setup, Actors: actors, Rules: map[string]func(*store) bool{name: rule}}
+func check(setup func() *store, actors map[string]func(*store), name string, rule func(*store) bool) go2tla.Scenario[*store] {
+	return go2tla.Scenario[*store]{Setup: setup, Actors: actors, Rules: map[string]func(*store) bool{name: rule}}
 }
 
 func one(run func(*store)) map[string]func(*store) { return map[string]func(*store){"a": run} }
@@ -49,7 +49,7 @@ func TestALoopRunsTheFunctionOfEachTurn(t *testing.T) {
 	}, ends)
 }
 
-func stopsAtSecond(s *store) bool { return !modelcheck.Done("a") || s.trace == 12 }
+func stopsAtSecond(s *store) bool { return !go2tla.Done("a") || s.trace == 12 }
 
 // The loop that stops at the function that handles the work runs no later
 // one, and the loop that does not stop breaks that rule.
@@ -94,7 +94,7 @@ func TestAnotherCallerChangesAnElement(t *testing.T) {
 		t.Fatalf("Go gives %d and %d", before.trace, after.trace)
 	}
 	actors := map[string]func(*store){"a": (*store).runLocked, "b": (*store).swapHook}
-	check(hooked, actors, "Either", func(s *store) bool { return !modelcheck.Done("a") || s.trace == 11 || s.trace == 12 }).Verify(t, "")
+	check(hooked, actors, "Either", func(s *store) bool { return !go2tla.Done("a") || s.trace == 11 || s.trace == 12 }).Verify(t, "")
 	check(hooked, actors, "Not11", func(s *store) bool { return s.trace != 11 }).ExpectViolation(t, "", "Not11")
 	check(hooked, actors, "Not12", func(s *store) bool { return s.trace != 12 }).ExpectViolation(t, "", "Not12")
 }
@@ -102,7 +102,7 @@ func TestAnotherCallerChangesAnElement(t *testing.T) {
 // A stub stands in for a function of the slice, as it does for a direct
 // call.
 func TestAStubStandsInForAnElement(t *testing.T) {
-	stubbed := func(name string, rule func(*store) bool) modelcheck.Scenario[*store] {
+	stubbed := func(name string, rule func(*store) bool) go2tla.Scenario[*store] {
 		c := check(fresh, one((*store).packageFunctions), name, rule)
 		c.Stubs = map[string]any{"handSecond": func(_ context.Context, s *store, work dispatchWork) (bool, error) {
 			s.trace = s.trace*10 + work.id + 6
@@ -110,8 +110,8 @@ func TestAStubStandsInForAnElement(t *testing.T) {
 		}}
 		return c
 	}
-	stubbed("Stubbed", func(s *store) bool { return !modelcheck.Done("a") || s.trace == 173 }).Verify(t, "")
-	stubbed("Unstubbed", func(s *store) bool { return !modelcheck.Done("a") || s.trace == 123 }).ExpectViolation(t, "", "Unstubbed")
+	stubbed("Stubbed", func(s *store) bool { return !go2tla.Done("a") || s.trace == 173 }).Verify(t, "")
+	stubbed("Unstubbed", func(s *store) bool { return !go2tla.Done("a") || s.trace == 123 }).ExpectViolation(t, "", "Unstubbed")
 }
 
 // A nil element, and an index past the end, stop the program where Go's do.
@@ -224,7 +224,7 @@ func TestAnUnseenFunctionIsNotTakenForAListedOne(t *testing.T) {
 func TestAMethodOfALibraryObjectInASliceEndsTheCheck(t *testing.T) {
 	for name, run := range map[string]func(*prober){"made": (*prober).made, "nil": (*prober).madeOfNone, "shared": (*prober).sharedByRange} {
 		t.Run(name, func(t *testing.T) {
-			s := modelcheck.Scenario[*prober]{Setup: newProber, Actors: map[string]func(*prober){"a": run}, Rules: map[string]func(*prober) bool{"Any": func(p *prober) bool { return true }}}
+			s := go2tla.Scenario[*prober]{Setup: newProber, Actors: map[string]func(*prober){"a": run}, Rules: map[string]func(*prober) bool{"Any": func(p *prober) bool { return true }}}
 			stopped := scenariotest.Unfinished(t, s, "")
 			if want := "a method of another package, which a scenario check does not call through a value yet"; !strings.Contains(stopped.Reason, want) {
 				t.Errorf("want %q, got: %s", want, stopped.Reason)

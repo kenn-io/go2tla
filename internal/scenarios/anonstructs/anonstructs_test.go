@@ -7,8 +7,8 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func found(b *box) bool  { return !modelcheck.Done("a") || b.ok }
-func summed(b *box) bool { return !modelcheck.Done("a") || b.n == 3 }
+func found(b *box) bool  { return !go2tla.Done("a") || b.ok }
+func summed(b *box) bool { return !go2tla.Done("a") || b.n == 3 }
 
 // struct{}{} is a value of a set, and &struct{...}{...} is an object whose
 // fields are read and written. Each rule holds where Go ends as it says,
@@ -20,7 +20,7 @@ func TestAStructWithNoName(t *testing.T) {
 	})
 }
 
-func notFound(b *box) bool { return !modelcheck.Done("a") || !b.ok }
+func notFound(b *box) bool { return !go2tla.Done("a") || !b.ok }
 
 // &struct{}{} given to a decoder that drops what it reads is read, and
 // the decoder's error is made up, so the check reaches both ends.
@@ -48,7 +48,7 @@ func filled(e *envelope) bool {
 	return !e.done || e.ok && e.text == `*struct { ID int "json:\"id\""; Name string }`
 }
 
-func enveloped(run func(*envelope)) modelcheck.Scenario[*envelope] {
+func enveloped(run func(*envelope)) go2tla.Scenario[*envelope] {
 	return scenariotest.One(newEnvelope, run, "Filled", filled)
 }
 

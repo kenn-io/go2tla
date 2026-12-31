@@ -9,8 +9,8 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func seven(r *reader) bool { return !modelcheck.Done("a") || r.got == 7 }
-func timed(r *reader) bool { return !modelcheck.Done("b") || r.at == 5 }
+func seven(r *reader) bool { return !go2tla.Done("a") || r.got == 7 }
+func timed(r *reader) bool { return !go2tla.Done("b") || r.at == 5 }
 
 func recvSeven(*feed.Stream[event]) (event, error) { return event{n: 7}, nil }
 func recvEight(*feed.Stream[event]) (event, error) { return event{n: 8}, nil }
@@ -20,7 +20,7 @@ func watchSix(interface{ Now() int }) int          { return 6 }
 
 // reading is a scenario of the reader. The caller named a has the rule
 // Seven, and the one named b the rule Timed.
-func reading(actors map[string]func(*reader), stubs map[string]any) modelcheck.Scenario[*reader] {
+func reading(actors map[string]func(*reader), stubs map[string]any) go2tla.Scenario[*reader] {
 	rules := map[string]func(*reader) bool{}
 	if actors["a"] != nil {
 		rules["Seven"] = seven
@@ -28,7 +28,7 @@ func reading(actors map[string]func(*reader), stubs map[string]any) modelcheck.S
 	if actors["b"] != nil {
 		rules["Timed"] = timed
 	}
-	return modelcheck.Scenario[*reader]{Setup: freshReader, Actors: actors, Stubs: stubs, Rules: rules}
+	return go2tla.Scenario[*reader]{Setup: freshReader, Actors: actors, Stubs: stubs, Rules: rules}
 }
 
 // A stub for a method of a generic type has the call's type arguments in

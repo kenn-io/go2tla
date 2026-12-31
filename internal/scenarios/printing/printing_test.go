@@ -12,48 +12,48 @@ import (
 func TestTheTextIsGos(t *testing.T) {
 	scenariotest.Results(t, fresh, func(b *box) string { return b.text }, "Text", "Other", []scenariotest.ResultCase[*box, string]{
 		{"quoted", (*box).quoted, `name "a\"b\\c", tab "x\ty"`,
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == `name "a\"b\\c", tab "x\ty"` },
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == `name a"b\c, tab x	y` }},
+			func(b *box) bool { return !go2tla.Done("a") || b.text == `name "a\"b\\c", tab "x\ty"` },
+			func(b *box) bool { return !go2tla.Done("a") || b.text == `name a"b\c, tab x	y` }},
 		{"width", (*box).width, "chunk-000003.frag.zst|   -7|-00a|FFF|000",
 			func(b *box) bool {
-				return !modelcheck.Done("a") || b.text == "chunk-000003.frag.zst|   -7|-00a|FFF|000"
+				return !go2tla.Done("a") || b.text == "chunk-000003.frag.zst|   -7|-00a|FFF|000"
 			},
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == "chunk-3.frag.zst|   -7|-00a|FFF|000" }},
+			func(b *box) bool { return !go2tla.Done("a") || b.text == "chunk-3.frag.zst|   -7|-00a|FFF|000" }},
 		{"hex", (*box).hex, "ff-BEE-0--1a",
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == "ff-BEE-0--1a" },
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == "ff-bee-0--1a" }},
+			func(b *box) bool { return !go2tla.Done("a") || b.text == "ff-BEE-0--1a" },
+			func(b *box) bool { return !go2tla.Done("a") || b.text == "ff-bee-0--1a" }},
 		{"char", (*box).char, "ok~",
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == "ok~" },
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == "ok" }},
+			func(b *box) bool { return !go2tla.Done("a") || b.text == "ok~" },
+			func(b *box) bool { return !go2tla.Done("a") || b.text == "ok" }},
 		{"typeOf", (*box).typeOf, "int *printing.box <nil> printing.role",
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == "int *printing.box <nil> printing.role" },
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == "int box <nil> role" }},
+			func(b *box) bool { return !go2tla.Done("a") || b.text == "int *printing.box <nil> printing.role" },
+			func(b *box) bool { return !go2tla.Done("a") || b.text == "int box <nil> role" }},
 		{"runtimeNames", (*box).runtimeNames, "uint8 string <nil> *errors.errorString printing.role",
 			func(b *box) bool {
-				return !modelcheck.Done("a") || b.text == "uint8 string <nil> *errors.errorString printing.role"
+				return !go2tla.Done("a") || b.text == "uint8 string <nil> *errors.errorString printing.role"
 			},
 			func(b *box) bool {
-				return !modelcheck.Done("a") || b.text == "byte label <nil> error role"
+				return !go2tla.Done("a") || b.text == "byte label <nil> error role"
 			}},
 		{"nilErrors", (*box).nilErrors, "%!s(<nil>)|%!q(<nil>)|<nil>",
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == "%!s(<nil>)|%!q(<nil>)|<nil>" },
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == "<nil>|\"<nil>\"|<nil>" }},
+			func(b *box) bool { return !go2tla.Done("a") || b.text == "%!s(<nil>)|%!q(<nil>)|<nil>" },
+			func(b *box) bool { return !go2tla.Done("a") || b.text == "<nil>|\"<nil>\"|<nil>" }},
 		{"errorfText", (*box).errorfText, "lookup: k not found",
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == "lookup: k not found" },
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == "lookup: never" }},
+			func(b *box) bool { return !go2tla.Done("a") || b.text == "lookup: k not found" },
+			func(b *box) bool { return !go2tla.Done("a") || b.text == "lookup: never" }},
 		{"roleText", (*box).roleText, `role owner, owner, "owner", 1, role(7)`,
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == `role owner, owner, "owner", 1, role(7)` },
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == `role 1, 1, "1", 1, 7` }},
+			func(b *box) bool { return !go2tla.Done("a") || b.text == `role owner, owner, "owner", 1, role(7)` },
+			func(b *box) bool { return !go2tla.Done("a") || b.text == `role 1, 1, "1", 1, 7` }},
 		{"connText", (*box).connText, "conn x",
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == "conn x" },
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == "{x}" }},
+			func(b *box) bool { return !go2tla.Done("a") || b.text == "conn x" },
+			func(b *box) bool { return !go2tla.Done("a") || b.text == "{x}" }},
 		{"errorText", (*box).errorText, "k not found; taken; <nil>",
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == "k not found; taken; <nil>" },
-			func(b *box) bool { return !modelcheck.Done("a") || b.text == "never; taken; <nil>" }},
+			func(b *box) bool { return !go2tla.Done("a") || b.text == "k not found; taken; <nil>" },
+			func(b *box) bool { return !go2tla.Done("a") || b.text == "never; taken; <nil>" }},
 	})
 }
 
-func picked(b *box) bool { return !modelcheck.Done("a") || b.n == 1 }
+func picked(b *box) bool { return !go2tla.Done("a") || b.n == 1 }
 
 // A branch on the text a String method of the package gives takes the way
 // Go takes: the check runs the method.
@@ -72,7 +72,7 @@ func TestABranchReadsTheStringMethod(t *testing.T) {
 	scenariotest.Breaks(t, fresh, (*box).pickDaemon, "Picked", picked)
 }
 
-func isOK(b *box) bool { return !modelcheck.Done("a") || b.ok }
+func isOK(b *box) bool { return !go2tla.Done("a") || b.ok }
 
 // The text of a value whose String is of another package, or of an array
 // of bytes, is made up as the outside call policy makes up a string, so a
@@ -83,7 +83,7 @@ func TestAMadeUpTextGoesEitherWay(t *testing.T) {
 	if b.ok {
 		t.Fatal("Go prints the UUID and the hash as one text")
 	}
-	notOK := func(b *box) bool { return !modelcheck.Done("a") || !b.ok }
+	notOK := func(b *box) bool { return !go2tla.Done("a") || !b.ok }
 	scenariotest.Breaks(t, fresh, (*box).madeUp, "OK", isOK)
 	scenariotest.Breaks(t, fresh, (*box).madeUp, "NotOK", notOK)
 	b = fresh()

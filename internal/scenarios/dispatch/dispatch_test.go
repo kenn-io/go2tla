@@ -7,10 +7,10 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func sawOne(c *counter) bool { return !modelcheck.Done("a") || c.seen == 1 }
-func sawTwo(c *counter) bool { return !modelcheck.Done("a") || c.seen == 2 }
+func sawOne(c *counter) bool { return !go2tla.Done("a") || c.seen == 1 }
+func sawTwo(c *counter) bool { return !go2tla.Done("a") || c.seen == 2 }
 
-func one(setup func() *counter, name string, rule func(*counter) bool) modelcheck.Scenario[*counter] {
+func one(setup func() *counter, name string, rule func(*counter) bool) go2tla.Scenario[*counter] {
 	return scenariotest.One(setup, (*counter).add, name, rule)
 }
 
@@ -38,10 +38,10 @@ func TestTwoCallersThroughAnInterfaceCanLoseAnUpdate(t *testing.T) {
 }
 
 func bothAdded(c *counter) bool {
-	if !modelcheck.Done("a") || !modelcheck.Done("b") {
+	if !go2tla.Done("a") || !go2tla.Done("b") {
 		return true
 	}
-	for _, m := range modelcheck.All[*memStore]() {
+	for _, m := range go2tla.All[*memStore]() {
 		if m.n != 2 {
 			return false
 		}
@@ -71,10 +71,10 @@ func TestTheHeldTypesOwnMethodRuns(t *testing.T) {
 }
 
 func memOne(c *counter) bool {
-	if !modelcheck.Done("a") {
+	if !go2tla.Done("a") {
 		return true
 	}
-	for _, m := range modelcheck.All[*memStore]() {
+	for _, m := range go2tla.All[*memStore]() {
 		if m.n == 1 {
 			return true
 		}
@@ -83,10 +83,10 @@ func memOne(c *counter) bool {
 }
 
 func doubledTwo(c *counter) bool {
-	if !modelcheck.Done("a") {
+	if !go2tla.Done("a") {
 		return true
 	}
-	for _, d := range modelcheck.All[*doubled]() {
+	for _, d := range go2tla.All[*doubled]() {
 		if d.n == 2 {
 			return true
 		}
@@ -100,10 +100,10 @@ func TestADeferredInterfaceCallUsesTheInterfaceOfItsDefer(t *testing.T) {
 }
 
 func memFive(c *counter) bool {
-	if !modelcheck.Done("a") {
+	if !go2tla.Done("a") {
 		return true
 	}
-	for _, m := range modelcheck.All[*memStore]() {
+	for _, m := range go2tla.All[*memStore]() {
 		if m.n == 5 {
 			return true
 		}
@@ -126,7 +126,7 @@ func TestAMethodTheCheckDoesNotFollowEndsIt(t *testing.T) {
 // An interface held by value, a nil pointer with a value receiver, and a
 // nil pointer whose method allows it.
 func TestAnInterfaceHoldsAValueOrANilPointer(t *testing.T) {
-	get := func(setup func() *holder, name string, rule func(*holder) bool) modelcheck.Scenario[*holder] {
+	get := func(setup func() *holder, name string, rule func(*holder) bool) go2tla.Scenario[*holder] {
 		return scenariotest.One(setup, (*holder).get, name, rule)
 	}
 	get(heldValue, "Three", gotThree).Verify(t, "")
@@ -136,8 +136,8 @@ func TestAnInterfaceHoldsAValueOrANilPointer(t *testing.T) {
 		"panic: runtime error: invalid memory address or nil pointer dereference")
 }
 
-func gotThree(h *holder) bool { return !modelcheck.Done("a") || h.got == 3 }
-func gotSeven(h *holder) bool { return !modelcheck.Done("a") || h.got == 7 }
+func gotThree(h *holder) bool { return !go2tla.Done("a") || h.got == 3 }
+func gotSeven(h *holder) bool { return !go2tla.Done("a") || h.got == 7 }
 
 // An interface that holds a type of another package runs no code of it:
 // the outside call policy gives any text, so a rule on the text can fail
@@ -156,9 +156,9 @@ func TestAnInterfaceHoldingAMonthGivesATextTheCheckDoesNotKnow(t *testing.T) {
 	}
 }
 
-func isLocal(n *named) bool { return !modelcheck.Done("a") || n.got == "local" }
-func isEmpty(n *named) bool { return !modelcheck.Done("a") || n.got == "" }
-func hasText(n *named) bool { return !modelcheck.Done("a") || n.got != "" }
+func isLocal(n *named) bool { return !go2tla.Done("a") || n.got == "local" }
+func isEmpty(n *named) bool { return !go2tla.Done("a") || n.got == "" }
+func hasText(n *named) bool { return !go2tla.Done("a") || n.got != "" }
 
 // A method the check cannot read, such as clockStore's Set, which calls
 // time.After, does not keep the fakes beside it from running. Where the
@@ -178,8 +178,8 @@ func TestAnArgumentTheCheckCannotReadIsRefused(t *testing.T) {
 		"does not read the built-in cap of a []int yet")
 }
 
-func gotZero(s *sized) bool { return !modelcheck.Done("a") || s.got == 0 }
-func gotNine(s *sized) bool { return !modelcheck.Done("a") || s.got == 9 }
+func gotZero(s *sized) bool { return !go2tla.Done("a") || s.got == 0 }
+func gotNine(s *sized) bool { return !go2tla.Done("a") || s.got == 9 }
 
 // A method taken back leaves nothing behind: the fake's result is its own
 // zero, though the production method read first had a text of that name.

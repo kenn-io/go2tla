@@ -71,7 +71,7 @@ import (
 )
 
 func TestRefused(t *testing.T) {
-	_, err := modelcheck.Scenario[*state]{
+	_, err := go2tla.Scenario[*state]{
 		Setup:  func() *state { return &state{b: keys.NewBatch()} },
 		Actors: map[string]func(*state){"a": (*state).mark},
 		Rules:  map[string]func(*state) bool{"Any": func(*state) bool { return true }},

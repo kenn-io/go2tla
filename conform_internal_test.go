@@ -1,4 +1,4 @@
-package modelcheck
+package go2tla
 
 import (
 	"errors"
@@ -599,7 +599,7 @@ func TestEveryRunIsRecordedOnceHoweverTheRunsAreBuilt(t *testing.T) {
 
 func TestRecordingUsesTheExecutionWrapperForEveryOrder(t *testing.T) {
 	wrapper := filepath.Join(t.TempDir(), "wrapper")
-	WriteTestFile(t, wrapper, "#!/bin/sh\necho \"$MODELCHECK_RECORD_RUN\" >> \"$0.log\"\nexec \"$@\"\n", 0o700)
+	WriteTestFile(t, wrapper, "#!/bin/sh\necho \"$GO2TLA_RECORD_RUN\" >> \"$0.log\"\nexec \"$@\"\n", 0o700)
 	t.Setenv("GOFLAGS", "-exec="+wrapper)
 	recordings(t, counterModel(), conformance+"counter/StaleWrite.tla", "TestAddConforms")
 	if got, err := os.ReadFile(wrapper + ".log"); err != nil || string(got) != "0\n1\n" {

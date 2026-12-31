@@ -1,4 +1,4 @@
-package modelcheck
+package go2tla
 
 import (
 	"context"
@@ -32,8 +32,8 @@ func (s *search) close(err error) {
 // need not keep both modules in memory at once.
 func (s *search) stage(config checkerConfig, companion companionModule) error {
 	s.config = config
-	s.span.SetAttributes(attribute.StringSlice("modelcheck.rules", config.names))
-	return s.create("modelcheck-", s.contract, companion)
+	s.span.SetAttributes(attribute.StringSlice("go2tla.rules", config.names))
+	return s.create("go2tla-", s.contract, companion)
 }
 
 func (s *search) run(ctx context.Context, source string) (verdict, error) {
@@ -68,7 +68,7 @@ func (s *search) result(r *verdict) error {
 		// left on its queue. Without that count a stopped search would read as
 		// a finished one, so a verdict that lacks it fails the check.
 		if r.Queue == nil && s.limited != "" {
-			return fmt.Errorf("everystate's verdict for %s has no queue count, so a search the limit stopped cannot be told from one that finished; run `modelcheck doctor` to check its version", s.contract)
+			return fmt.Errorf("everystate's verdict for %s has no queue count, so a search the limit stopped cannot be told from one that finished; run `go2tla doctor` to check its version", s.contract)
 		}
 		if r.Queue == nil || *r.Queue <= 0 {
 			return nil

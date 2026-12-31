@@ -83,11 +83,11 @@ func TestFieldCellsAreObjectsOfTheirOwnTypes(t *testing.T) {
 // A whole struct that holds such a field is not equal to a record that
 // has it.
 func TestAContractReadsAKeptFieldFromItsCell(t *testing.T) {
-	field := modelcheck.Scenario[*Keeper]{Setup: NewKeeper, Actors: map[string]func(*Keeper){"a": (*Keeper).Field}}
+	field := go2tla.Scenario[*Keeper]{Setup: NewKeeper, Actors: map[string]func(*Keeper){"a": (*Keeper).Field}}
 	for _, read := range []string{`goHeap[goRoot]["Box"]["N"]`, `goHeap[goRoot].Box.N`, "goHeap[goRoot][ \"Box\" ]\n  [\"N\"]"} {
 		stale := scenariotest.Contract(t, "Stale", "EXTENDS GoData, Integers\nStale == GoDone(\"a\") => "+read+" = 0\n", "INVARIANT Stale")
 		err := field.Check(t.Context(), stale)
-		if errors.Is(err, modelcheck.ErrNoChecker) {
+		if errors.Is(err, go2tla.ErrNoChecker) {
 			field.Verify(t, stale)
 		}
 		// The checker says so in its words for a function, or a record.
@@ -104,6 +104,6 @@ func TestAContractReadsAKeptFieldFromItsCell(t *testing.T) {
 		field.ExpectViolation(t, scenariotest.Contract(t, name+"Zero", "EXTENDS GoData, Integers, Sequences\n"+name+"Zero == GoDone(\"a\") => "+read+" = 0\n", "INVARIANT "+name+"Zero"), name+"Zero")
 	}
 	// Go's A is {B: 22, C: ""}, but its record leaves B out.
-	table := modelcheck.Scenario[*Keeper]{Setup: NewKeeper, Actors: map[string]func(*Keeper){"a": (*Keeper).Table}}
+	table := go2tla.Scenario[*Keeper]{Setup: NewKeeper, Actors: map[string]func(*Keeper){"a": (*Keeper).Table}}
 	table.ExpectViolation(t, scenariotest.Contract(t, "Whole", "EXTENDS GoData, Integers\nWhole == GoDone(\"a\") => goHeap[goRoot][\"Box\"][\"A\"] = [B |-> 22, C |-> \"\"]\n", "INVARIANT Whole"), "Whole")
 }

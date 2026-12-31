@@ -65,8 +65,8 @@ func fresh() *box {
 	return &box{n: 3, d: 10 * time.Minute, config: config{"poll", 90 * time.Second}}
 }
 
-func observed(b *box) bool { return !modelcheck.Done("a") || b.ok }
-func opposite(b *box) bool { return !modelcheck.Done("a") || !b.ok }
+func observed(b *box) bool { return !go2tla.Done("a") || b.ok }
+func opposite(b *box) bool { return !go2tla.Done("a") || !b.ok }
 
 // limit is a package variable the code reads, longer than 32 bits hold.
 var limit = 36 * time.Hour
@@ -241,7 +241,7 @@ func TestSortedDurationsAgreeWithGo(t *testing.T) {
 func TestARuleComparesDurations(t *testing.T) {
 	run := func(b *box) { b.d *= 6 }
 	scenariotest.Verify(t, fresh, run, "Hour", func(b *box) bool {
-		return !modelcheck.Done("a") || b.d == time.Hour && b.d > 59*time.Minute && b.d <= 3600*time.Second
+		return !go2tla.Done("a") || b.d == time.Hour && b.d > 59*time.Minute && b.d <= 3600*time.Second
 	})
 	scenariotest.Breaks(t, fresh, run, "Shorter", func(b *box) bool { return b.d < time.Hour })
 }
@@ -368,8 +368,8 @@ func TestNoZeroHidesInWhatALibraryGives(t *testing.T) {
 		}
 	}
 	found := func(b *box) bool {
-		for _, m := range modelcheck.All[*made]() {
-			if modelcheck.Done("a") && !m.found {
+		for _, m := range go2tla.All[*made]() {
+			if go2tla.Done("a") && !m.found {
 				return false
 			}
 		}

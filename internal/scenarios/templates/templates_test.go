@@ -29,7 +29,7 @@ func TestATemplateWritesThroughAnEmbeddedWriter(t *testing.T) {
 // A template declared another way is refused, and so is a read of its
 // fields.
 func TestATemplateTheCheckCannotReadIsRefused(t *testing.T) {
-	files := modelcheck.SourceScenario{File: "testdata/files/files.go", Setup: "fresh", Actors: map[string]string{"a": "renderFiles"}}
+	files := go2tla.SourceScenario{File: "testdata/files/files.go", Setup: "fresh", Actors: map[string]string{"a": "renderFiles"}}
 	scenariotest.Refused(t, files,
 		"fromFiles is a package variable of type *template.Template, which a scenario check reads only where it is declared as template.Must(template.New(name).Parse(text)) with text a constant")
 	scenariotest.Refusals(t, fresh, "OK", neverFails, []scenariotest.Refusal[*page]{

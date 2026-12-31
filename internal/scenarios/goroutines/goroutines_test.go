@@ -8,9 +8,9 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func two(b *box) bool   { return !modelcheck.Done("a") || b.n == 2 }
-func six(b *box) bool   { return !modelcheck.Done("a") || b.total == 6 }
-func three(b *box) bool { return !modelcheck.Done("a") || b.total == 3 }
+func two(b *box) bool   { return !go2tla.Done("a") || b.n == 2 }
+func six(b *box) bool   { return !go2tla.Done("a") || b.total == 6 }
+func three(b *box) bool { return !go2tla.Done("a") || b.total == 3 }
 
 // Two goroutines a caller starts run beside it and beside each other, and
 // it waits for both on a channel.
@@ -23,17 +23,17 @@ func TestGoroutinesRunBesideTheirCaller(t *testing.T) {
 // they get.
 func TestAWorkerPool(t *testing.T) {
 	scenariotest.Verify(t, fresh, (*box).pool, "Six", six)
-	scenariotest.Breaks(t, fresh, (*box).pool, "Five", func(b *box) bool { return !modelcheck.Done("a") || b.total == 5 })
+	scenariotest.Breaks(t, fresh, (*box).pool, "Five", func(b *box) bool { return !go2tla.Done("a") || b.total == 5 })
 }
 
 // A goroutine started in a loop gets that turn's variable.
 func TestAGoroutineGetsItsTurnsVariable(t *testing.T) {
 	scenariotest.Verify(t, fresh, (*box).given, "Three", three)
-	scenariotest.Breaks(t, fresh, (*box).given, "Four", func(b *box) bool { return !modelcheck.Done("a") || b.total == 4 })
+	scenariotest.Breaks(t, fresh, (*box).given, "Four", func(b *box) bool { return !go2tla.Done("a") || b.total == 4 })
 }
 
-func isReady(b *box) bool  { return !modelcheck.Done("a") || b.ready }
-func notReady(b *box) bool { return !modelcheck.Done("a") || !b.ready }
+func isReady(b *box) bool  { return !go2tla.Done("a") || b.ready }
+func notReady(b *box) bool { return !go2tla.Done("a") || !b.ready }
 
 // A goroutine Setup starts runs once the callers can.
 func TestSetupStartsAGoroutine(t *testing.T) {
@@ -53,14 +53,14 @@ func TestTooManyGoroutinesEndTheCheck(t *testing.T) {
 // reads, also into a struct, through an atomic function, and through each
 // turn's own loop variable.
 func TestACapturedVariableIsShared(t *testing.T) {
-	zero := func(b *box) bool { return !modelcheck.Done("a") || b.n == 0 }
+	zero := func(b *box) bool { return !go2tla.Done("a") || b.n == 0 }
 	for _, run := range []func(*box){(*box).writesBack, (*box).fieldWrite, (*box).stored} {
 		scenariotest.Verify(t, fresh, run, "One", one1)
 		scenariotest.Breaks(t, fresh, run, "Zero", zero)
 	}
 	scenariotest.Verify(t, fresh, (*box).ranged, "Three", three)
-	scenariotest.Breaks(t, fresh, (*box).ranged, "Four", func(b *box) bool { return !modelcheck.Done("a") || b.total == 4 })
-	five := func(b *box) bool { return !modelcheck.Done("a") || b.n == 5 }
+	scenariotest.Breaks(t, fresh, (*box).ranged, "Four", func(b *box) bool { return !go2tla.Done("a") || b.total == 4 })
+	five := func(b *box) bool { return !go2tla.Done("a") || b.n == 5 }
 	scenariotest.Verify(t, fresh, (*box).nested, "Five", five)
 	scenariotest.Breaks(t, fresh, (*box).nested, "Zero", zero)
 	scenariotest.Refusals(t, fresh, "Any", func(b *box) bool { return true }, []scenariotest.Refusal[*box]{
@@ -70,8 +70,8 @@ func TestACapturedVariableIsShared(t *testing.T) {
 	})
 }
 
-func one1(b *box) bool { return !modelcheck.Done("a") || b.n == 1 }
-func two1(b *box) bool { return !modelcheck.Done("a") || b.n == 2 }
+func one1(b *box) bool { return !go2tla.Done("a") || b.n == 1 }
+func two1(b *box) bool { return !go2tla.Done("a") || b.n == 2 }
 
 // A goroutine still waiting when every caller has returned is no deadlock:
 // the run ends there.
@@ -90,18 +90,18 @@ func TestAGoroutineRunsAPackageFunction(t *testing.T) {
 // Broadcast wakes both, and one Signal wakes one, so the caller that waits
 // for both waits for good.
 func TestGoroutinesWaitOnACondEachOnTheirOwn(t *testing.T) {
-	both := func(g *gate) bool { return !modelcheck.Done("a") || g.passed == 2 }
+	both := func(g *gate) bool { return !go2tla.Done("a") || g.passed == 2 }
 	scenariotest.Verify(t, closedGate, (*gate).openAll, "Both", both)
-	scenariotest.Breaks(t, closedGate, (*gate).openAll, "One", func(g *gate) bool { return !modelcheck.Done("a") || g.passed == 1 })
+	scenariotest.Breaks(t, closedGate, (*gate).openAll, "One", func(g *gate) bool { return !go2tla.Done("a") || g.passed == 1 })
 	scenariotest.One(closedGate, (*gate).openOne, "Any", func(g *gate) bool { return true }).ExpectViolation(t, "", "")
 }
 
 // Go reads what a goroutine's method is called on at the go statement,
 // once.
 func TestAGoroutinesReceiverIsReadOnce(t *testing.T) {
-	once := func(b *box) bool { return !modelcheck.Done("a") || b.total == 1 && b.n == 1 }
+	once := func(b *box) bool { return !go2tla.Done("a") || b.total == 1 && b.n == 1 }
 	scenariotest.Verify(t, fresh, (*box).throughChild, "Once", once)
-	scenariotest.Breaks(t, fresh, (*box).throughChild, "Twice", func(b *box) bool { return !modelcheck.Done("a") || b.total == 2 })
+	scenariotest.Breaks(t, fresh, (*box).throughChild, "Twice", func(b *box) bool { return !go2tla.Done("a") || b.total == 2 })
 }
 
 // stubWork stands in for box.work: it says it is done and adds nothing.
@@ -109,9 +109,9 @@ func stubWork(b *box) { b.done <- true }
 
 // A stub stands in for the function a goroutine runs.
 func TestAStubStandsInForAGoroutine(t *testing.T) {
-	zero := func(b *box) bool { return !modelcheck.Done("a") || b.n == 0 }
-	check := func(stubs map[string]any, name string, rule func(*box) bool) modelcheck.Scenario[*box] {
-		return modelcheck.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"a": (*box).stubbedWork}, Rules: map[string]func(*box) bool{name: rule}, Stubs: stubs}
+	zero := func(b *box) bool { return !go2tla.Done("a") || b.n == 0 }
+	check := func(stubs map[string]any, name string, rule func(*box) bool) go2tla.Scenario[*box] {
+		return go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"a": (*box).stubbedWork}, Rules: map[string]func(*box) bool{name: rule}, Stubs: stubs}
 	}
 	check(map[string]any{"box.work": stubWork}, "Zero", zero).Verify(t, "")
 	check(nil, "Zero", zero).ExpectViolation(t, "", "Zero")
@@ -127,7 +127,7 @@ func TestGoroutinesMakeObjectsOfTheirOwn(t *testing.T) {
 // for the method is given, and so is one that assigns a variable of
 // another package.
 func TestWhatAGoroutineCannotStart(t *testing.T) {
-	_, err := modelcheck.Scenario[*holderOf]{
+	_, err := go2tla.Scenario[*holderOf]{
 		Setup:  func() *holderOf { return &holderOf{} },
 		Actors: map[string]func(*holderOf){"a": (*holderOf).startGet},
 		Rules:  map[string]func(*holderOf) bool{"Any": func(h *holderOf) bool { return true }},
@@ -156,12 +156,12 @@ func TestACapturedLockIsShared(t *testing.T) {
 // check cannot read still runs. Where the scenario holds the production
 // type, the check ends where its method starts that goroutine.
 func TestAFakeRunsBesideAGoroutineTheCheckCannotRead(t *testing.T) {
-	flush := func(setup func() *flushing, name string, rule func(*flushing) bool) modelcheck.Scenario[*flushing] {
+	flush := func(setup func() *flushing, name string, rule func(*flushing) bool) go2tla.Scenario[*flushing] {
 		return scenariotest.One(setup, (*flushing).flush, name, rule)
 	}
-	counted := func(f *flushing) bool { return !modelcheck.Done("a") || f.b.n == 1 }
+	counted := func(f *flushing) bool { return !go2tla.Done("a") || f.b.n == 1 }
 	flush(withFake, "Counted", counted).Verify(t, "")
-	flush(withFake, "None", func(f *flushing) bool { return !modelcheck.Done("a") || f.b.n == 0 }).ExpectViolation(t, "", "None")
+	flush(withFake, "None", func(f *flushing) bool { return !go2tla.Done("a") || f.b.n == 0 }).ExpectViolation(t, "", "None")
 	// The goroutine the production type's goroutine starts halts too,
 	// where that goroutine starts it.
 	always := func(f *flushing) bool { return true }
@@ -184,22 +184,22 @@ func TestAnActorLiteralSharesItsParameter(t *testing.T) {
 		<-b.done
 	}
 	scenariotest.Verify(t, fresh, actor, "One", one1)
-	scenariotest.Breaks(t, fresh, actor, "Zero", func(b *box) bool { return !modelcheck.Done("a") || b.n == 0 })
+	scenariotest.Breaks(t, fresh, actor, "Zero", func(b *box) bool { return !go2tla.Done("a") || b.n == 0 })
 }
 
 // Two callers run one function whose last statement is a go statement that
 // passes a condition read through && and a call. Each goroutine gets the
 // condition its caller read.
 func TestTwoCallersPassAConditionToTheirGoroutines(t *testing.T) {
-	check := func(name string, rule func(*box) bool) modelcheck.Scenario[*box] {
-		return modelcheck.Scenario[*box]{Setup: readyBox, Actors: map[string]func(*box){"a": (*box).gated, "b": (*box).gated, "c": (*box).collect}, Rules: map[string]func(*box) bool{name: rule}}
+	check := func(name string, rule func(*box) bool) go2tla.Scenario[*box] {
+		return go2tla.Scenario[*box]{Setup: readyBox, Actors: map[string]func(*box){"a": (*box).gated, "b": (*box).gated, "c": (*box).collect}, Rules: map[string]func(*box) bool{name: rule}}
 	}
 	check("Both", collectedTwo).Verify(t, "")
 	check("One", collectedOne).ExpectViolation(t, "", "One")
 }
 
-func collectedTwo(b *box) bool { return !modelcheck.Done("c") || b.total == 2 }
-func collectedOne(b *box) bool { return !modelcheck.Done("c") || b.total == 1 }
+func collectedTwo(b *box) bool { return !go2tla.Done("c") || b.total == 2 }
+func collectedOne(b *box) bool { return !go2tla.Done("c") || b.total == 1 }
 
 // Two go statements on one line start two goroutines, each with locals of its
 // own.

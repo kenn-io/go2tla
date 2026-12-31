@@ -9,14 +9,14 @@ import (
 
 type actors = map[string]func(*cache)
 
-func check(setup func() *cache, a actors, rules map[string]func(*cache) bool) modelcheck.Scenario[*cache] {
-	return modelcheck.Scenario[*cache]{Setup: setup, Actors: a, Rules: rules}
+func check(setup func() *cache, a actors, rules map[string]func(*cache) bool) go2tla.Scenario[*cache] {
+	return go2tla.Scenario[*cache]{Setup: setup, Actors: a, Rules: rules}
 }
 
 func loadedOnce(c *cache) bool { return c.loads <= 1 }
 func neverStale(c *cache) bool { return c.stale == 0 }
 func loadedOnceDone(c *cache) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || c.loads == 1
+	return !go2tla.Done("a") || !go2tla.Done("b") || c.loads == 1
 }
 
 // Exactly one caller runs the function, and a caller that comes while it
@@ -60,8 +60,8 @@ func TestALocalOnceIsShared(t *testing.T) {
 
 type pactors = map[string]func(*pool)
 
-func pcheck(setup func() *pool, a pactors, name string, rule func(*pool) bool) modelcheck.Scenario[*pool] {
-	return modelcheck.Scenario[*pool]{Setup: setup, Actors: a, Rules: map[string]func(*pool) bool{name: rule}}
+func pcheck(setup func() *pool, a pactors, name string, rule func(*pool) bool) go2tla.Scenario[*pool] {
+	return go2tla.Scenario[*pool]{Setup: setup, Actors: a, Rules: map[string]func(*pool) bool{name: rule}}
 }
 
 func releasedOnce(p *pool) bool { return p.held >= 0 && p.released <= 1 }
@@ -93,9 +93,9 @@ func TestOnceValueLoadsOnce(t *testing.T) {
 
 // Each function sync.OnceFunc makes has its own Once.
 func TestEachOnceFuncHasItsOwnOnce(t *testing.T) {
-	both := func(p *pool) bool { return !modelcheck.Done("a") || p.released == 2 && p.held == 0 }
+	both := func(p *pool) bool { return !go2tla.Done("a") || p.released == 2 && p.held == 0 }
 	pcheck(newPool, pactors{"a": (*pool).twoReleases}, "Both", both).Verify(t, "")
-	pcheck(newPool, pactors{"a": (*pool).twoReleases}, "One", func(p *pool) bool { return !modelcheck.Done("a") || p.released == 1 }).ExpectViolation(t, "", "One")
+	pcheck(newPool, pactors{"a": (*pool).twoReleases}, "One", func(p *pool) bool { return !go2tla.Done("a") || p.released == 1 }).ExpectViolation(t, "", "One")
 }
 
 // A panic in the function Do runs stops the program.
@@ -115,8 +115,8 @@ func TestExplicitTypeArguments(t *testing.T) {
 func TestOnceFuncCallersWait(t *testing.T) {
 	onTime := map[string]func(*gate) bool{"OnTime": func(g *gate) bool { return g.early == 0 }}
 	two := map[string]func(*gate){"a": (*gate).pass, "b": (*gate).pass}
-	modelcheck.Scenario[*gate]{Setup: gated, Actors: two, Rules: onTime}.Verify(t, "")
-	modelcheck.Scenario[*gate]{Setup: claimedGate, Actors: two, Rules: onTime}.ExpectViolation(t, "", "OnTime")
+	go2tla.Scenario[*gate]{Setup: gated, Actors: two, Rules: onTime}.Verify(t, "")
+	go2tla.Scenario[*gate]{Setup: claimedGate, Actors: two, Rules: onTime}.ExpectViolation(t, "", "OnTime")
 }
 
 // Do promoted from an embedded *sync.Once is refused, naming the Once.

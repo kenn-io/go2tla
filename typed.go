@@ -1,4 +1,4 @@
-package modelcheck
+package go2tla
 
 import (
 	"cmp"
@@ -109,7 +109,7 @@ type built struct {
 // tags, the tags -race, -msan or -asan add, its target and its cgo setting.
 // A test binary records the build it runs in, GOFLAGS at build time
 // included, so go test -tags=feature reads the files that build includes and
-// no others. The modelcheck command, built for itself, takes -tags from
+// no others. The go2tla command, built for itself, takes -tags from
 // GOFLAGS instead.
 func building() built {
 	b := built{ctx: build.Default}
@@ -227,7 +227,7 @@ func (b *built) exports(dir string) (map[string]string, string, error) {
 	// go asking for go mod tidy is the error whatever else it listed.
 	found, root, said := list()
 	if untidy(said) {
-		return nil, "", fmt.Errorf("modelcheck: go list in %s says its module's go.mod or go.sum is out of date, so the check cannot read the package's types: run go mod tidy in that module, then run the test again (go said: %s)", dir, strings.TrimSpace(said))
+		return nil, "", fmt.Errorf("go2tla: go list in %s says its module's go.mod or go.sum is out of date, so the check cannot read the package's types: run go mod tidy in that module, then run the test again (go said: %s)", dir, strings.TrimSpace(said))
 	}
 	// Outside any module, go list in module mode lists nothing. GOPATH mode
 	// still reads the directory as a package and finds the standard library.
@@ -274,7 +274,7 @@ func parse(path string) (*checked, error) {
 // parseFresh checks a private copy of path with the files in its build.
 // A nil project is a Scenario, which needs all bodies and generic instances.
 func parseFresh(ctx context.Context, path string, project *sources) (*checked, error) {
-	_, load := telemetry.StartChild(ctx, "modelcheck.load", attribute.String("modelcheck.file", path))
+	_, load := telemetry.StartChild(ctx, "go2tla.load", attribute.String("go2tla.file", path))
 	defer load.End()
 	fset := token.NewFileSet()
 	// The parser also resolves local names, which the linter and the
@@ -425,9 +425,9 @@ func parseFresh(ctx context.Context, path string, project *sources) (*checked, e
 	if strings.HasSuffix(file.Name.Name, "_test") {
 		as += "_test"
 	}
-	load.SetAttributes(attribute.Int("modelcheck.packages", imports.packages), attribute.Int("modelcheck.files", len(files)))
+	load.SetAttributes(attribute.Int("go2tla.packages", imports.packages), attribute.Int("go2tla.files", len(files)))
 	load.End()
-	_, check := telemetry.StartChild(ctx, "modelcheck.typecheck", attribute.String("modelcheck.package", as))
+	_, check := telemetry.StartChild(ctx, "go2tla.typecheck", attribute.String("go2tla.package", as))
 	conf := types.Config{Importer: imports.importer, FakeImportC: true, Error: func(error) {}}
 	pkg, _ := conf.Check(as, fset, ordered, info)
 	check.End()

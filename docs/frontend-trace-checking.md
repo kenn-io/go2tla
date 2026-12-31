@@ -66,7 +66,7 @@ done
 
 ## Capture fresh traces against a Forge checkout
 
-[`examples/forge/review-draft/check.sh`](../examples/forge/review-draft/check.sh) copies `ReviewDraft.browser.svelte.ts` into a temporary directory under `$FORGE_DIR/frontend/src/modelcheck-review-XXXXXX` (removed on exit), runs Vitest Browser to record fresh traces, and validates each generated `.jsonl` file with `everystate conform`:
+[`examples/forge/review-draft/check.sh`](../examples/forge/review-draft/check.sh) copies `ReviewDraft.browser.svelte.ts` into a temporary directory under `$FORGE_DIR/frontend/src/go2tla-review-XXXXXX` (removed on exit), runs Vitest Browser to record fresh traces, and validates each generated `.jsonl` file with `everystate conform`:
 
 ```sh
 FORGE_DIR=/absolute/path/to/forge \

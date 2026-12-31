@@ -69,8 +69,8 @@ Next, here's the check in [`examples/leaderelection/election_test.go`](../exampl
 func newElection() *election { return &election{} }
 
 func noSplitBrain(e *election) bool {
-	for _, a := range modelcheck.All[*candidate]() {
-		for _, b := range modelcheck.All[*candidate]() {
+	for _, a := range go2tla.All[*candidate]() {
+		for _, b := range go2tla.All[*candidate]() {
 			if a != b && a.leading && b.leading && a.term == b.term {
 				return false
 			}
@@ -80,10 +80,10 @@ func noSplitBrain(e *election) bool {
 }
 
 func someoneLeads(e *election) bool {
-	if !(modelcheck.Done("a") && modelcheck.Done("b") && modelcheck.Done("c")) {
+	if !(go2tla.Done("a") && go2tla.Done("b") && go2tla.Done("c")) {
 		return true
 	}
-	for _, c := range modelcheck.All[*candidate]() {
+	for _, c := range go2tla.All[*candidate]() {
 		if c.leading {
 			return true
 		}
@@ -97,7 +97,7 @@ var rules = map[string]func(*election) bool{
 }
 
 func TestNoSplitBrain(t *testing.T) {
-	modelcheck.Scenario[*election]{
+	go2tla.Scenario[*election]{
 		Setup: newElection,
 		Actors: map[string]func(*election){
 			"a": func(e *election) { newCandidate("a", e).campaign() },
@@ -115,8 +115,8 @@ Here's what each piece does:
 - `Actors` are the concurrent callers (`a`, `b`, and `c`), each running your real Go code.
 - `Rules` are named Go functions (`NoSplitBrain` and `SomeoneLeads`) that must return `true` in every state the checker reaches.
 - `Verify(t, "")` runs the check. The second argument is only for an optional contract file; leave it empty when your rules are in Go.
-- `modelcheck.All[*candidate]()` returns every `*candidate` created so far in the run. The rules use it because `election` doesn't hold pointers back to the candidates, so `noSplitBrain` and `someoneLeads` need a way to inspect each candidate's `leading` and `term`.
-- `modelcheck.Done("a")` is `true` once caller `a` has returned. Without `SomeoneLeads`, an election that nobody ever wins would still pass `NoSplitBrain`.
+- `go2tla.All[*candidate]()` returns every `*candidate` created so far in the run. The rules use it because `election` doesn't hold pointers back to the candidates, so `noSplitBrain` and `someoneLeads` need a way to inspect each candidate's `leading` and `term`.
+- `go2tla.Done("a")` is `true` once caller `a` has returned. Without `SomeoneLeads`, an election that nobody ever wins would still pass `NoSplitBrain`.
 
 To prove the check actually catches a bug, [`examples/leaderelection/election_test.go`](../examples/leaderelection/election_test.go) also defines a control: `campaignWithoutRecheck` calls `claimAnyway`, which drops the `if e.term != read` recheck while still locking `e.mu`. `TestSplitBrainWithoutRecheck` runs three callers on it, uses `ExpectViolation(t, "", "NoSplitBrain")` to require a failure on `NoSplitBrain`, and logs the returned trace with a small `logSteps` helper in the same file.
 
@@ -141,7 +141,7 @@ func (c *candidate) campaignWithoutRecheck() {
 }
 
 func TestSplitBrainWithoutRecheck(t *testing.T) {
-	failure := modelcheck.Scenario[*election]{
+	failure := go2tla.Scenario[*election]{
 		Setup: newElection,
 		Actors: map[string]func(*election){
 			"a": func(e *election) { newCandidate("a", e).campaignWithoutRecheck() },
@@ -236,6 +236,6 @@ If a function is too large or too tangled for a `Scenario`, there's a lower-leve
 ## Where to go next
 
 - **[Write your first check](getting-started.md):** install Everystate, walk through a counterexample trace, and set up the optional `golangci-lint` plugin.
-- **[Add a check to a repository you already have](adopting.md):** run `modelcheck scan`, `inspect`, and `init` to find lock-taking functions, generate starter files, and wire checks into pre-commit hooks and CI.
+- **[Add a check to a repository you already have](adopting.md):** run `go2tla scan`, `inspect`, and `init` to find lock-taking functions, generate starter files, and wire checks into pre-commit hooks and CI.
 - **[When a scenario refuses a function](refusals.md):** read refusal messages and see how to handle calls the checker won't follow.
 - **[API and supported Go syntax](reference.md):** look up every option for `Scenario`, sync types, and what a passing check does not prove.

@@ -22,7 +22,7 @@ type Refused struct{ Items []Refusal }
 
 func (r *Refused) Error() string {
 	var b strings.Builder
-	b.WriteString("modelcheck: the scenario cannot be read:")
+	b.WriteString("go2tla: the scenario cannot be read:")
 	for _, item := range r.Items {
 		fmt.Fprintf(&b, "\n  %s: %s", item.Pos, item.Message)
 	}

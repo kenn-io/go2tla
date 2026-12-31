@@ -8,8 +8,8 @@ import (
 )
 
 func noTwoReaders(s *store) bool {
-	for _, a := range modelcheck.All[*user]() {
-		for _, b := range modelcheck.All[*user]() {
+	for _, a := range go2tla.All[*user]() {
+		for _, b := range go2tla.All[*user]() {
 			if a != b && a.reading && b.reading {
 				return false
 			}
@@ -19,8 +19,8 @@ func noTwoReaders(s *store) bool {
 }
 
 func noReaderBesideAWriter(s *store) bool {
-	for _, a := range modelcheck.All[*user]() {
-		for _, b := range modelcheck.All[*user]() {
+	for _, a := range go2tla.All[*user]() {
+		for _, b := range go2tla.All[*user]() {
 			if a.writing && (b.reading || (a != b && b.writing)) {
 				return false
 			}
@@ -30,14 +30,14 @@ func noReaderBesideAWriter(s *store) bool {
 }
 
 func bothWrote(s *store) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || s.n == 2
+	return !go2tla.Done("a") || !go2tla.Done("b") || s.n == 2
 }
 
 func tookIt(s *store) bool {
-	if !modelcheck.Done("a") {
+	if !go2tla.Done("a") {
 		return true
 	}
-	for _, u := range modelcheck.All[*user]() {
+	for _, u := range go2tla.All[*user]() {
 		if u.took {
 			return true
 		}
@@ -51,8 +51,8 @@ func always(s *store) bool { return true }
 
 var anything = map[string]func(*store) bool{"Any": always}
 
-func check(a, b func(*store), rules map[string]func(*store) bool) modelcheck.Scenario[*store] {
-	return modelcheck.Scenario[*store]{Setup: fresh, Actors: map[string]func(*store){"a": a, "b": b}, Rules: rules}
+func check(a, b func(*store), rules map[string]func(*store) bool) go2tla.Scenario[*store] {
+	return go2tla.Scenario[*store]{Setup: fresh, Actors: map[string]func(*store){"a": a, "b": b}, Rules: rules}
 }
 
 // Two readers hold the lock at once; a writer holds it alone.
@@ -103,7 +103,7 @@ func TestUnlockingAnRWMutexNobodyHoldsStops(t *testing.T) {
 
 // neverTookIt is the rule that no caller took the lock with a Try call.
 func neverTookIt(s *store) bool {
-	for _, u := range modelcheck.All[*user]() {
+	for _, u := range go2tla.All[*user]() {
 		if u.took {
 			return false
 		}

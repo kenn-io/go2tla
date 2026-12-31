@@ -10,8 +10,8 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func shelved(setup func() *shelf, run func(*shelf), name string, rule func(*shelf) bool) modelcheck.Scenario[*shelf] {
-	return modelcheck.Scenario[*shelf]{Setup: setup, Actors: map[string]func(*shelf){"A": run}, Rules: map[string]func(*shelf) bool{name: rule}}
+func shelved(setup func() *shelf, run func(*shelf), name string, rule func(*shelf) bool) go2tla.Scenario[*shelf] {
+	return go2tla.Scenario[*shelf]{Setup: setup, Actors: map[string]func(*shelf){"A": run}, Rules: map[string]func(*shelf) bool{name: rule}}
 }
 
 func always(*shelf) bool { return true }
@@ -48,7 +48,7 @@ const outside = " is given rows of a type outside the package, whose Next, Scan,
 // fake another package declares, whose methods count in a counter the shelf
 // holds.
 func TestRowsOfAnotherPackage(t *testing.T) {
-	for _, check := range []modelcheck.Scenario[*shelf]{
+	for _, check := range []go2tla.Scenario[*shelf]{
 		shelved(stocked, (*shelf).list, "Any", always),
 		shelved(stocked, (*shelf).listScanned, "Any", always),
 		shelved(stocked, (*shelf).listEach, "Any", always),
@@ -71,7 +71,7 @@ func TestRowsFromFactory(t *testing.T) {
 		if s.counter.Scans != 2 || s.counter.Closed != 1 {
 			t.Fatalf("Go made %d scans and %d closes", s.counter.Scans, s.counter.Closed)
 		}
-		for _, check := range []modelcheck.Scenario[*shelf]{
+		for _, check := range []go2tla.Scenario[*shelf]{
 			shelved(fromFactory, run, "ZeroScans", func(s *shelf) bool { return s.counter.Scans == 0 }),
 			shelved(independent, run, "Any", always),
 		} {

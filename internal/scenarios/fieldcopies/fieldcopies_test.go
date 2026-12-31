@@ -15,8 +15,8 @@ func TestKeptFieldAddress(t *testing.T) {
 	if b.n != 7 {
 		t.Fatalf("Go reads %d", b.n)
 	}
-	scenariotest.Verify(t, fresh, (*box).keep, "Seven", func(b *box) bool { return !modelcheck.Done("a") || b.n == 7 })
-	scenariotest.Breaks(t, fresh, (*box).keep, "NotSeven", func(b *box) bool { return !modelcheck.Done("a") || b.n != 7 })
+	scenariotest.Verify(t, fresh, (*box).keep, "Seven", func(b *box) bool { return !go2tla.Done("a") || b.n == 7 })
+	scenariotest.Breaks(t, fresh, (*box).keep, "NotSeven", func(b *box) bool { return !go2tla.Done("a") || b.n != 7 })
 }
 
 // The struct may be read before the &, in an earlier statement and in the
@@ -27,8 +27,8 @@ func TestFieldReadBeforeTakingAddress(t *testing.T) {
 	if b.n != 7 || b.m != 9 {
 		t.Fatalf("Go reads %d and %d", b.n, b.m)
 	}
-	scenariotest.Verify(t, fresh, (*box).readFirst, "Both", func(b *box) bool { return !modelcheck.Done("a") || b.n == 7 && b.m == 9 })
-	scenariotest.Breaks(t, fresh, (*box).readFirst, "NotBoth", func(b *box) bool { return !modelcheck.Done("a") || b.n != 7 || b.m != 9 })
+	scenariotest.Verify(t, fresh, (*box).readFirst, "Both", func(b *box) bool { return !go2tla.Done("a") || b.n == 7 && b.m == 9 })
+	scenariotest.Breaks(t, fresh, (*box).readFirst, "NotBoth", func(b *box) bool { return !go2tla.Done("a") || b.n != 7 || b.m != 9 })
 }
 
 // Go reads an operand after a call to its right in one statement, a
@@ -59,13 +59,13 @@ func TestAFieldReadAgainSharesStorage(t *testing.T) {
 		}
 	}
 	for _, run := range []func(*box){(*box).readBack, (*box).captured, (*box).aliased, (*box).namedRun, (*box).sameStore, (*box).switchCase, (*box).deferred, (*box).switched} {
-		scenariotest.Verify(t, fresh, run, "Nine", func(b *box) bool { return !modelcheck.Done("a") || b.n == 9 })
-		scenariotest.Breaks(t, fresh, run, "Old", func(b *box) bool { return !modelcheck.Done("a") || b.n == 7 })
+		scenariotest.Verify(t, fresh, run, "Nine", func(b *box) bool { return !go2tla.Done("a") || b.n == 9 })
+		scenariotest.Breaks(t, fresh, run, "Old", func(b *box) bool { return !go2tla.Done("a") || b.n == 7 })
 	}
-	scenariotest.Verify(t, fresh, (*box).looped, "One", func(b *box) bool { return !modelcheck.Done("a") || b.n == 1 })
-	scenariotest.Breaks(t, fresh, (*box).looped, "Zero", func(b *box) bool { return !modelcheck.Done("a") || b.n == 0 })
-	scenariotest.Verify(t, fresh, (*box).sameExpression, "Sum", func(b *box) bool { return !modelcheck.Done("a") || b.n == 18 })
-	scenariotest.Breaks(t, fresh, (*box).sameExpression, "Old", func(b *box) bool { return !modelcheck.Done("a") || b.n == 16 })
+	scenariotest.Verify(t, fresh, (*box).looped, "One", func(b *box) bool { return !go2tla.Done("a") || b.n == 1 })
+	scenariotest.Breaks(t, fresh, (*box).looped, "Zero", func(b *box) bool { return !go2tla.Done("a") || b.n == 0 })
+	scenariotest.Verify(t, fresh, (*box).sameExpression, "Sum", func(b *box) bool { return !go2tla.Done("a") || b.n == 18 })
+	scenariotest.Breaks(t, fresh, (*box).sameExpression, "Old", func(b *box) bool { return !go2tla.Done("a") || b.n == 16 })
 }
 
 // A variable declared in a loop header still has no object.

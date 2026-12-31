@@ -36,8 +36,8 @@ func apart() *parts {
 	return &parts{row: &dep.Row{}, cursor: &dep.Cursor{}, noisy: &caching{}, meter: &dep.Meter{}, ticks: &ticks{}, dials: &dials{&dial{}}, gauges: &dep.Gauges{&dep.Hand{}}, data: make([]byte, 64)}
 }
 
-func samePart(p *parts) bool    { return !modelcheck.Done("a") || p.same }
-func changedPart(p *parts) bool { return !modelcheck.Done("a") || !p.same }
+func samePart(p *parts) bool    { return !go2tla.Done("a") || p.same }
+func changedPart(p *parts) bool { return !go2tla.Done("a") || !p.same }
 
 // dials embeds a pointer to a struct that embeds an atomic, and hands it to a
 // library.

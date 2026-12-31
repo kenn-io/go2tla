@@ -1,4 +1,4 @@
-package modelcheck
+package go2tla
 
 import (
 	"errors"
@@ -385,7 +385,7 @@ func capturesPassed(literal *ast.FuncLit, outer *frame, key string) error {
 }
 
 // ErrUnboundGo marks the error for a go statement that is not bound in
-// Model.Go although its callee may run code of the package. modelcheck init
+// Model.Go although its callee may run code of the package. go2tla init
 // writes a starter that stops on it, so the author decides what it starts.
 var ErrUnboundGo = errors.New("go statement not bound")
 
@@ -628,7 +628,7 @@ func (m Model) unmatched(seen usage, routines map[routine]*routineBody) error {
 				return fmt.Errorf("modeled receive from %q (Model.Receives) matches no receive; the function ranges over it, and a range loop is bound by its own key, %q", key, "range "+key)
 			}
 		}
-		return fmt.Errorf("modeled %s %q (Model.%s) not found in any selected function; `modelcheck inspect` lists the channel operations and go statements of a function", kind.what, key, kind.field)
+		return fmt.Errorf("modeled %s %q (Model.%s) not found in any selected function; `go2tla inspect` lists the channel operations and go statements of a function", kind.what, key, kind.field)
 	}
 	return nil
 }

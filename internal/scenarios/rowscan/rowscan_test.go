@@ -7,7 +7,7 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func one(name string, rule func(*store) bool) modelcheck.Scenario[*store] {
+func one(name string, rule func(*store) bool) go2tla.Scenario[*store] {
 	return scenariotest.One(fresh, (*store).load, name, rule)
 }
 

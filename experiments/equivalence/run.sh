@@ -224,7 +224,7 @@ import (
 )
 
 func TestFiveCandidates(t *testing.T) {
-	modelcheck.Scenario[*election]{
+	go2tla.Scenario[*election]{
 		Setup: newElection,
 		Actors: map[string]func(*election){
 			"a": func(e *election) { newCandidate("a", e).campaign() },

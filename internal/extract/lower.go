@@ -262,8 +262,8 @@ type frame struct {
 func (l *lowerer) lowering(name string) func() {
 	l.p.lowered++
 	outer := l.ctx
-	ctx, span := telemetry.StartChild(outer, "modelcheck.lower.function",
-		otelattribute.String("modelcheck.function", name), otelattribute.String("modelcheck.actor", l.r.actor))
+	ctx, span := telemetry.StartChild(outer, "go2tla.lower.function",
+		otelattribute.String("go2tla.function", name), otelattribute.String("go2tla.actor", l.r.actor))
 	l.ctx = ctx
 	return func() {
 		l.ctx = outer

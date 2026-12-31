@@ -1,4 +1,4 @@
-package modelcheck_test
+package go2tla_test
 
 import (
 	"bytes"
@@ -29,18 +29,18 @@ Release(self) == lock = self /\ lock' = "" /\ UNCHANGED unlockedWrite
 WriteCur(self) == unlockedWrite' = (unlockedWrite \/ lock # self) /\ UNCHANGED lock
 AlwaysLockedWrite == ~unlockedWrite
 `
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: unlocked, Function: "state.each", Actors: []string{"First", "Second"},
 		Calls:   map[string][]string{"s.mu.Lock": {"Acquire"}, "s.mu.Unlock": {"Release"}},
 		Assigns: map[string][]string{"s.cur": {"WriteCur"}},
 	}
-	failure := modelcheck.ExpectViolation(t, model, contract(t, "Writes", writes, "AlwaysLockedWrite"), "AlwaysLockedWrite")
+	failure := go2tla.ExpectViolation(t, model, contract(t, "Writes", writes, "AlwaysLockedWrite"), "AlwaysLockedWrite")
 	wantLastStep(t, failure, "the write in the range statement", "unlocked.go:19:")
 
 	// No element, no write: with the loop bound to never run, only the
 	// locked write is left.
 	model.Conditions = map[string]string{"range items": "FALSE"}
-	modelcheck.Verify(t, model, contract(t, "Writes", writes, "AlwaysLockedWrite"))
+	go2tla.Verify(t, model, contract(t, "Writes", writes, "AlwaysLockedWrite"))
 }
 
 // A var declaration with a value assigns it. Here it is the read of shared
@@ -56,9 +56,9 @@ Close(self) == closed' = TRUE /\ UNCHANGED <<lock, sawClosed, bad>>
 Work(self) == bad' = (bad \/ closed) /\ UNCHANGED <<lock, closed, sawClosed>>
 NoWorkAfterClose == ~bad
 `
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		Actors: []string{"User", "Closer"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"User":   {File: unlocked, Function: "state.use"},
 			"Closer": {File: unlocked, Function: "state.close"},
 		},
@@ -66,7 +66,7 @@ NoWorkAfterClose == ~bad
 		Assigns:    map[string][]string{"closed": {"Snap"}, "s.closed": {"Close"}},
 		Conditions: map[string]string{"retry": "FALSE", "closed": "sawClosed"},
 	}
-	modelcheck.ExpectViolation(t, model, contract(t, "Closing", closing, "NoWorkAfterClose"), "NoWorkAfterClose")
+	go2tla.ExpectViolation(t, model, contract(t, "Closing", closing, "NoWorkAfterClose"), "NoWorkAfterClose")
 }
 
 // Go evaluates a && b and a || b one operand at a time, and another caller
@@ -81,10 +81,10 @@ ClearB(self) == b' = FALSE /\ UNCHANGED <<a, reachedBad>>
 Bad(self) == reachedBad' = TRUE /\ UNCHANGED <<a, b>>
 NeverBad == ~reachedBad
 `
-	bindings := func(reader, writer string, assigns map[string][]string) modelcheck.Model {
-		return modelcheck.Model{
+	bindings := func(reader, writer string, assigns map[string][]string) go2tla.Model {
+		return go2tla.Model{
 			Actors: []string{"Reader", "Writer"},
-			Processes: map[string]modelcheck.Process{
+			Processes: map[string]go2tla.Process{
 				"Reader": {File: unlocked, Function: reader},
 				"Writer": {File: unlocked, Function: writer},
 			},
@@ -96,7 +96,7 @@ NeverBad == ~reachedBad
 	// a and b are never true together, but the reader can see a before the
 	// writer clears it and b after the writer sets it.
 	and := bindings("state.reader", "state.writer", map[string][]string{"s.a": {"ClearA"}, "s.b": {"SetB"}})
-	seen := modelcheck.ExpectViolation(t, and, contract(t, "Flags", "Init == a = TRUE /\\ b = FALSE /\\ reachedBad = FALSE\n"+flags, "NeverBad"), "NeverBad")
+	seen := go2tla.ExpectViolation(t, and, contract(t, "Flags", "Init == a = TRUE /\\ b = FALSE /\\ reachedBad = FALSE\n"+flags, "NeverBad"), "NeverBad")
 	trace := strings.Join(seen.Steps, "\n")
 	if readA, clearA := strings.Index(trace, "Reader  testdata/unlocked/unlocked.go:49:5  s.a"), strings.Index(trace, "ClearA"); readA < 0 || clearA < readA {
 		t.Errorf("want the reader's read of s.a before the writer clears it:\n%s", trace)
@@ -105,11 +105,11 @@ NeverBad == ~reachedBad
 	// One of a and b is always true, but the reader can see a false before
 	// the writer sets it and b false after the writer clears it.
 	or := bindings("state.either", "state.swap", map[string][]string{"s.a": {"SetA"}, "s.b": {"ClearB"}})
-	modelcheck.ExpectViolation(t, or, contract(t, "Flags", "Init == a = FALSE /\\ b = TRUE /\\ reachedBad = FALSE\n"+flags, "NeverBad"), "NeverBad")
+	go2tla.ExpectViolation(t, or, contract(t, "Flags", "Init == a = FALSE /\\ b = TRUE /\\ reachedBad = FALSE\n"+flags, "NeverBad"), "NeverBad")
 
 	// A key for the whole condition is the author saying it is one read.
 	and.Conditions = map[string]string{"s.a && s.b": `a /\ b`}
-	modelcheck.Verify(t, and, contract(t, "Flags", "Init == a = TRUE /\\ b = FALSE /\\ reachedBad = FALSE\n"+flags, "NeverBad"))
+	go2tla.Verify(t, and, contract(t, "Flags", "Init == a = TRUE /\\ b = FALSE /\\ reachedBad = FALSE\n"+flags, "NeverBad"))
 }
 
 // A function literal called in place runs where it is called, in parentheses
@@ -117,20 +117,20 @@ NeverBad == ~reachedBad
 // has no place in the order of steps, and is rejected.
 func TestParenthesizedCalledFunctionLiteralRunsItsBody(t *testing.T) {
 	file := writeSource(t, "run.go", "package run\n\nfunc run(f func()) {\n\t(func() { f() })()\n}\n")
-	model := modelcheck.Model{File: file, Function: "run", Actors: []string{"First"}, Calls: map[string][]string{"f": {"Run"}}}
-	generated, err := modelcheck.Generate(model, "Run")
+	model := go2tla.Model{File: file, Function: "run", Actors: []string{"First"}, Calls: map[string][]string{"f": {"Run"}}}
+	generated, err := go2tla.Generate(model, "Run")
 	if err != nil || !strings.Contains(generated, "run.go:4:12 f / Run") {
 		t.Fatalf("want the call inside the literal as a step, got %v:\n%s", err, generated)
 	}
 
-	modelcheck.WriteTestFile(t, file, "package run\n\nfunc run(f func() bool) bool {\n\treturn !(func() bool { return f() })() || f()\n}\n", 0o600)
+	go2tla.WriteTestFile(t, file, "package run\n\nfunc run(f func() bool) bool {\n\treturn !(func() bool { return f() })() || f()\n}\n", 0o600)
 	rejectedBy(t, model, "Run", "run.go:4:10: a function literal called inside a larger expression is not supported")
 
 	// What a called literal holds is checked like the rest of the function,
 	// and so is the body of a literal a go statement starts. That literal is
 	// not a literal called in place.
-	modelcheck.WriteTestFile(t, file, "package run\n\nfunc run(f func()) {\n\tdefer func() {\n\t\tif r := recover(); r != nil {\n\t\t\tf()\n\t\t}\n\t}()\n\tgo func() { goto end\n\tend:\n\t}()\n}\n", 0o600)
-	_, err = modelcheck.Generate(model, "Run")
+	go2tla.WriteTestFile(t, file, "package run\n\nfunc run(f func()) {\n\tdefer func() {\n\t\tif r := recover(); r != nil {\n\t\t\tf()\n\t\t}\n\t}()\n\tgo func() { goto end\n\tend:\n\t}()\n}\n", 0o600)
+	_, err = go2tla.Generate(model, "Run")
 	if err == nil || !strings.Contains(err.Error(), "run.go:5:11: call to recover is not supported") || !strings.Contains(err.Error(), "run.go:9:14: goto is not supported") || strings.Contains(err.Error(), "function literal") {
 		t.Fatalf("want recover in the deferred literal and the goto in the goroutine reported, got %v", err)
 	}
@@ -142,7 +142,7 @@ func TestBareNameSelectsTheFunctionOverAMethod(t *testing.T) {
 	if outline.Function != "get" || outline.Pos.Line != 72 {
 		t.Errorf("want the package-level get at line 72, got %s at line %d", outline.Function, outline.Pos.Line)
 	}
-	if method, err := modelcheck.Inspect(unlocked, "state.get"); err != nil || method.Pos.Line != 74 {
+	if method, err := go2tla.Inspect(unlocked, "state.get"); err != nil || method.Pos.Line != 74 {
 		t.Errorf("want the method at line 74, got line %d, %v", method.Pos.Line, err)
 	}
 }
@@ -150,13 +150,13 @@ func TestBareNameSelectsTheFunctionOverAMethod(t *testing.T) {
 // An empty key matched every branch that has no initializer, so one stray
 // entry could close off most of a function.
 func TestEmptyBindingKeyIsRejected(t *testing.T) {
-	for name, model := range map[string]modelcheck.Model{
+	for name, model := range map[string]go2tla.Model{
 		"Conditions": {Conditions: map[string]string{"": "FALSE"}},
 		"Calls":      {Calls: map[string][]string{"": {"Bad"}}},
 		"Assigns":    {Assigns: map[string][]string{"": {"Bad"}}},
 	} {
 		model.File, model.Function, model.Actors = unlocked, "state.reader", []string{"Reader"}
-		if _, err := modelcheck.Generate(model, "Flags"); err == nil || !strings.Contains(err.Error(), "empty key in "+name) {
+		if _, err := go2tla.Generate(model, "Flags"); err == nil || !strings.Contains(err.Error(), "empty key in "+name) {
 			t.Errorf("%s: want an empty key rejected, got %v", name, err)
 		}
 	}
@@ -213,29 +213,29 @@ AfterSwitchOnlyAfterOther == \A i \in 1..Len(ran) : ran[i] = "afterSwitch" => (i
 NeverAfterCols == \A i \in 1..Len(ran) : ran[i] # "afterCols"
 NeverDone == \A i \in 1..Len(ran) : ran[i] # "done"
 `
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: source, Function: "walk", Actors: []string{"Walker"},
 		Calls: map[string][]string{
 			"s.one": {"One"}, "s.two": {"Two"}, "s.other": {"Other"},
 			"s.afterSwitch": {"AfterSwitch"}, "s.afterCols": {"AfterCols"}, "s.done": {"Done"},
 		},
 	}
-	modelcheck.Verify(t, model, contract(t, "Steps", steps, "OneThenTwo", "OtherThenAfterSwitch", "AfterSwitchOnlyAfterOther"))
+	go2tla.Verify(t, model, contract(t, "Steps", steps, "OneThenTwo", "OtherThenAfterSwitch", "AfterSwitchOnlyAfterOther"))
 
 	// With an inner loop that never runs out, the statement after it is
 	// reached by no path: continue outer and break outer both jump past it.
 	model.Conditions = map[string]string{"range s.cols()": "TRUE"}
-	modelcheck.Verify(t, model, contract(t, "Steps", steps, "NeverAfterCols"))
+	go2tla.Verify(t, model, contract(t, "Steps", steps, "NeverAfterCols"))
 
 	// With neither loop running out, only break outer reaches the end.
 	model.Conditions["range s.rows()"] = "TRUE"
-	left := modelcheck.ExpectViolation(t, model, contract(t, "Steps", steps, "NeverDone"), "NeverDone")
+	left := go2tla.ExpectViolation(t, model, contract(t, "Steps", steps, "NeverDone"), "NeverDone")
 	if trace := strings.Join(left.Steps, "\n"); !strings.Contains(trace, "s.kind() == 3") {
 		t.Errorf("want case 3 on the way to done:\n%s", trace)
 	}
 	// Control: take case 3 away and the end is out of reach.
 	model.Conditions["s.kind() == 3"] = "FALSE"
-	modelcheck.Verify(t, model, contract(t, "Steps", steps, "NeverDone"))
+	go2tla.Verify(t, model, contract(t, "Steps", steps, "NeverDone"))
 }
 
 // Inspect lists the assignments a var declaration and a range statement make,
@@ -279,7 +279,7 @@ func f(s *state, a, b func()) {
 	if len(outline.Calls) != 1 || outline.Calls[0].Key != "a" || len(outline.Assigns) != 0 || len(outline.Conditions) != 0 {
 		t.Errorf("want only the call to a listed, got calls %v, assignments %v, conditions %v", outline.Calls, outline.Assigns, outline.Conditions)
 	}
-	model := modelcheck.Model{File: file, Function: "f", Actors: []string{"First"}, Calls: map[string][]string{"b": {"B"}}}
+	model := go2tla.Model{File: file, Function: "f", Actors: []string{"First"}, Calls: map[string][]string{"b": {"B"}}}
 	rejectedBy(t, model, "Dead", `"b" is only in code that never runs`)
 }
 
@@ -306,9 +306,9 @@ Revoke(self) == revoked' = TRUE /\ UNCHANGED <<lock, saw, stale>>
 Count(self) == stale' = (stale \/ revoked) /\ UNCHANGED <<lock, revoked, saw>>
 NoStaleConnection == ~stale
 `
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		Actors: []string{"Opener", "Revoker"},
-		Processes: map[string]modelcheck.Process{
+		Processes: map[string]go2tla.Process{
 			"Opener":  {File: unlocked, Function: "proxy.open"},
 			"Revoker": {File: unlocked, Function: "proxy.revoke"},
 		},
@@ -317,7 +317,7 @@ NoStaleConnection == ~stale
 		Conditions: map[string]string{"!ok": "~saw[self]", "_, ok := p.labels[id]; ok": "FALSE"},
 	}
 	path := contract(t, "Leases", leases, "NoStaleConnection")
-	err := modelcheck.Check(t.Context(), model, path)
+	err := go2tla.Check(t.Context(), model, path)
 	if err == nil || !strings.Contains(err.Error(), `"ok" names 2 variables`) || !strings.Contains(err.Error(), `"l, ok := p.leases[id]"`) {
 		t.Fatalf("want the shared name rejected with the statement to bind instead, got %v", err)
 	}
@@ -326,7 +326,7 @@ NoStaleConnection == ~stale
 	// the count on a lease revoked in between is found.
 	delete(model.Assigns, "ok")
 	model.Assigns["l, ok := p.leases[id]"] = []string{"Lookup"}
-	failure := modelcheck.ExpectViolation(t, model, path, "NoStaleConnection")
+	failure := go2tla.ExpectViolation(t, model, path, "NoStaleConnection")
 	wantLastStep(t, failure, "the count", "l.tunnels = ... / Count")
 }
 
@@ -348,10 +348,10 @@ Named == AlwaysAtMostOneLoad
 	model := loadModel("First", "Second")
 	write := func(config string) string {
 		path := contract(t, "Loads", body, "AtMostOneLoad")
-		modelcheck.WriteTestFile(t, strings.TrimSuffix(path, ".tla")+".cfg", config, 0o600)
+		go2tla.WriteTestFile(t, strings.TrimSuffix(path, ".tla")+".cfg", config, 0o600)
 		return path
 	}
-	err := modelcheck.Check(t.Context(), model, write("INIT GoInit\nNEXT GoNext\nPROPERTY AtMostOneLoad\n"))
+	err := go2tla.Check(t.Context(), model, write("INIT GoInit\nNEXT GoNext\nPROPERTY AtMostOneLoad\n"))
 	if err == nil || !strings.Contains(err.Error(), "PROPERTY AtMostOneLoad is a state predicate") {
 		t.Fatalf("want the state predicate under PROPERTY rejected, got %v", err)
 	}
@@ -365,10 +365,10 @@ Named == AlwaysAtMostOneLoad
 		"Always.tla": "---- MODULE Always ----\nEXTENDS Naturals\nAlwaysUnderTwo(n) == [](n <= 1)\n====\n",
 		"Loads.cfg":  "INIT GoInit\nNEXT GoNext\nPROPERTY FromModule\n",
 	} {
-		modelcheck.WriteTestFile(t, filepath.Join(filepath.Dir(path), name), content, 0o600)
+		go2tla.WriteTestFile(t, filepath.Join(filepath.Dir(path), name), content, 0o600)
 	}
-	var fromModule *modelcheck.Violation
-	if err := modelcheck.Check(t.Context(), model, path); !errors.As(err, &fromModule) {
+	var fromModule *go2tla.Violation
+	if err := go2tla.Check(t.Context(), model, path); !errors.As(err, &fromModule) {
 		t.Fatalf("want a counterexample for a property defined through another module, got %v", err)
 	}
 
@@ -379,9 +379,9 @@ Named == AlwaysAtMostOneLoad
 		"Other.tla": "---- MODULE Other ----\nAtMostOneLoad == []TRUE\n====\n",
 		"Loads.cfg": "INIT GoInit\nNEXT GoNext\nPROPERTY AtMostOneLoad\n",
 	} {
-		modelcheck.WriteTestFile(t, filepath.Join(filepath.Dir(unrelated), name), content, 0o600)
+		go2tla.WriteTestFile(t, filepath.Join(filepath.Dir(unrelated), name), content, 0o600)
 	}
-	if err := modelcheck.Check(t.Context(), model, unrelated); err == nil || !strings.Contains(err.Error(), "is a state predicate") {
+	if err := go2tla.Check(t.Context(), model, unrelated); err == nil || !strings.Contains(err.Error(), "is a state predicate") {
 		t.Fatalf("want the state predicate rejected despite an unrelated module, got %v", err)
 	}
 
@@ -394,9 +394,9 @@ Named == AlwaysAtMostOneLoad
 		"Loads.tla": "---- MODULE Loads ----\n" + body + "====\n",
 		"Loads.cfg": "INIT GoInit\nNEXT GoNext\nPROPERTY AtMostOneLoad\n",
 	} {
-		modelcheck.WriteTestFile(t, filepath.Join(odd, name), content, 0o600)
+		go2tla.WriteTestFile(t, filepath.Join(odd, name), content, 0o600)
 	}
-	if err := modelcheck.Check(t.Context(), model, filepath.Join(odd, "Loads.tla")); err == nil || !strings.Contains(err.Error(), "is a state predicate") {
+	if err := go2tla.Check(t.Context(), model, filepath.Join(odd, "Loads.tla")); err == nil || !strings.Contains(err.Error(), "is a state predicate") {
 		t.Fatalf("want the state predicate rejected in a directory named like a pattern, got %v", err)
 	}
 
@@ -405,27 +405,27 @@ Named == AlwaysAtMostOneLoad
 	probeAnswers := func(answer string) {
 		fake := filepath.Join(t.TempDir(), "everystate")
 		script := "#!/bin/sh\ncase \"$*\" in *-simulate*) " + answer + ";; esac\nexec " + real + " \"$@\"\n"
-		modelcheck.WriteTestFile(t, fake, script, 0o700)
+		go2tla.WriteTestFile(t, fake, script, 0o700)
 		t.Setenv("EVERYSTATE_BIN", fake)
 	}
 	stateOnly := write("INIT GoInit\nNEXT GoNext\nPROPERTY AtMostOneLoad\n")
 	// An evaluation error means the checker read the property as a state
 	// predicate, as for `1 \div x = 1` once x is 0.
 	probeAnswers(`echo '{"status":"error","message":"Evaluating invariant AtMostOneLoad failed."}'; exit 0`)
-	if err := modelcheck.Check(t.Context(), model, stateOnly); err == nil || !strings.Contains(err.Error(), "PROPERTY AtMostOneLoad is a state predicate") {
+	if err := go2tla.Check(t.Context(), model, stateOnly); err == nil || !strings.Contains(err.Error(), "PROPERTY AtMostOneLoad is a state predicate") {
 		t.Fatalf("want a probe evaluation error to mark a state predicate, got %v", err)
 	}
 	// A probe with no verdict leaves the property unclassified. The check
 	// must fail, not go on.
 	probeAnswers("exit 1")
-	if err := modelcheck.Check(t.Context(), model, stateOnly); err == nil || !strings.Contains(err.Error(), "could not tell whether PROPERTY AtMostOneLoad is temporal") {
+	if err := go2tla.Check(t.Context(), model, stateOnly); err == nil || !strings.Contains(err.Error(), "could not tell whether PROPERTY AtMostOneLoad is temporal") {
 		t.Fatalf("want an unclassified property to fail the check, got %v", err)
 	}
 	t.Setenv("EVERYSTATE_BIN", real)
 
 	for _, property := range []string{"AlwaysAtMostOneLoad", "Named"} {
-		var failure *modelcheck.Violation
-		if err := modelcheck.Check(t.Context(), model, write("INIT GoInit\nNEXT GoNext\nPROPERTY "+property+"\n")); !errors.As(err, &failure) {
+		var failure *go2tla.Violation
+		if err := go2tla.Check(t.Context(), model, write("INIT GoInit\nNEXT GoNext\nPROPERTY "+property+"\n")); !errors.As(err, &failure) {
 			t.Fatalf("want a counterexample for the temporal property %s, got %v", property, err)
 		}
 	}
@@ -435,14 +435,14 @@ Named == AlwaysAtMostOneLoad
 // version manager's shim with no version chosen, is a missing checker.
 func TestExecutableThatIsNotTheCheckerCountsAsMissing(t *testing.T) {
 	shim := filepath.Join(t.TempDir(), "everystate")
-	modelcheck.WriteTestFile(t, shim, "#!/bin/sh\necho 'shim ERROR no version is set' >&2\nexit 1\n", 0o700)
+	go2tla.WriteTestFile(t, shim, "#!/bin/sh\necho 'shim ERROR no version is set' >&2\nexit 1\n", 0o700)
 	t.Setenv("EVERYSTATE_BIN", shim)
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "testdata/cache/cache.go", Function: "cache.get", Actors: []string{"First"},
 		Calls: map[string][]string{"load": {"Load"}},
 	}
-	err := modelcheck.Check(t.Context(), model, "testdata/cache/LoadOnce.tla")
-	if !errors.Is(err, modelcheck.ErrNoChecker) || !strings.Contains(err.Error(), "no version is set") {
+	err := go2tla.Check(t.Context(), model, "testdata/cache/LoadOnce.tla")
+	if !errors.Is(err, go2tla.ErrNoChecker) || !strings.Contains(err.Error(), "no version is set") {
 		t.Fatalf("want ErrNoChecker with the shim's message, got %v", err)
 	}
 	// A config with a PROPERTY asks the checker about it first. That run
@@ -453,8 +453,8 @@ func TestExecutableThatIsNotTheCheckerCountsAsMissing(t *testing.T) {
 	}
 	module := strings.TrimSuffix(strings.TrimPrefix(string(body), "---- MODULE LoadOnce ----\n"), "====\n") + "Always == [](loads <= 1)\n"
 	path := contract(t, "LoadOnce", module, "AtMostOneLoad")
-	modelcheck.WriteTestFile(t, strings.TrimSuffix(path, ".tla")+".cfg", "INIT GoInit\nNEXT GoNext\nPROPERTY Always\n", 0o600)
-	if err := modelcheck.Check(t.Context(), model, path); !errors.Is(err, modelcheck.ErrNoChecker) || !strings.Contains(err.Error(), "no version is set") {
+	go2tla.WriteTestFile(t, strings.TrimSuffix(path, ".tla")+".cfg", "INIT GoInit\nNEXT GoNext\nPROPERTY Always\n", 0o600)
+	if err := go2tla.Check(t.Context(), model, path); !errors.Is(err, go2tla.ErrNoChecker) || !strings.Contains(err.Error(), "no version is set") {
 		t.Fatalf("want ErrNoChecker with the shim's message for a PROPERTY, got %v", err)
 	}
 }
@@ -474,15 +474,15 @@ Close(self) == /\ closedWhileBusy' = (closedWhileBusy \/ busy)
 NeverClosesABusyOne == ~closedWhileBusy
 NeverClosesAfterABusyOne == ~closedAfterBusy
 `
-	model := modelcheck.Model{
+	model := go2tla.Model{
 		File: "testdata/loops/loops.go", Function: "pool.closeAll", Actors: []string{"Closer"},
 		Calls:      map[string][]string{"c.busy": {"Probe"}, "c.close": {"Close"}},
 		Conditions: map[string]string{"c.busy()": "busy"},
 	}
 	// Without the continue, a busy connection would be closed.
-	modelcheck.Verify(t, model, contract(t, "Closing", closing, "NeverClosesABusyOne"))
+	go2tla.Verify(t, model, contract(t, "Closing", closing, "NeverClosesABusyOne"))
 	// With a break in its place, nothing would be closed after a busy one.
-	modelcheck.ExpectViolation(t, model, contract(t, "Closing", closing, "NeverClosesAfterABusyOne"), "NeverClosesAfterABusyOne")
+	go2tla.ExpectViolation(t, model, contract(t, "Closing", closing, "NeverClosesAfterABusyOne"), "NeverClosesAfterABusyOne")
 }
 
 // true and false are read as themselves. Inspect must not offer them as keys,
@@ -514,17 +514,17 @@ AtMostOneLoad == loads <= 1
 `
 	model := loadModel("First")
 	path := contract(t, "Huge", body, "AtMostOneLoad")
-	modelcheck.WriteTestFile(t, strings.TrimSuffix(path, ".tla")+".cfg", "INIT GoInit\nNEXT GoNext\nPROPERTY AtMostOneLoad\n", 0o600)
+	go2tla.WriteTestFile(t, strings.TrimSuffix(path, ".tla")+".cfg", "INIT GoInit\nNEXT GoNext\nPROPERTY AtMostOneLoad\n", 0o600)
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	if err := modelcheck.Check(ctx, model, path); err == nil || !strings.Contains(err.Error(), "PROPERTY AtMostOneLoad is a state predicate") {
+	if err := go2tla.Check(ctx, model, path); err == nil || !strings.Contains(err.Error(), "PROPERTY AtMostOneLoad is a state predicate") {
 		t.Fatalf("want the state predicate rejected quickly, got %v", err)
 	}
 }
 
 // needChecker returns the checker for a test that calls Check and reads its
 // error. Without one it skips, as Verify does, or fails where CI or
-// MODELCHECK_REQUIRE_EVERYSTATE is set.
+// GO2TLA_REQUIRE_EVERYSTATE is set.
 func needChecker(t *testing.T) string {
 	t.Helper()
 	path, err := exec.LookPath(cmp.Or(os.Getenv("EVERYSTATE_BIN"), "everystate"))
@@ -536,7 +536,7 @@ func needChecker(t *testing.T) string {
 		}
 	}
 	if err != nil {
-		if os.Getenv("CI") != "" || os.Getenv("MODELCHECK_REQUIRE_EVERYSTATE") != "" {
+		if os.Getenv("CI") != "" || os.Getenv("GO2TLA_REQUIRE_EVERYSTATE") != "" {
 			t.Fatal(err)
 		}
 		t.Skipf("everystate is not installed (%v); run mise install", err)

@@ -47,7 +47,7 @@ var (
 
 // refusesMixing wants a refusal that names what is approximate and the
 // followed call.
-func refusesMixing[T any](t *testing.T, s modelcheck.Scenario[T], approximate string) {
+func refusesMixing[T any](t *testing.T, s go2tla.Scenario[T], approximate string) {
 	t.Helper()
 	s.FollowLibrarySource = true
 	err := s.Check(t.Context(), "")
@@ -225,7 +225,7 @@ type pair struct{ followed, sampled int }
 func newPair() *pair     { return &pair{} }
 func (p *pair) follow()  { p.followed = library.Two() }
 func (p *pair) sample()  { p.sampled = library.Other() }
-func isTwo(p *pair) bool { return !modelcheck.Done("a") || p.followed == 2 }
+func isTwo(p *pair) bool { return !go2tla.Done("a") || p.followed == 2 }
 
 // This refusal is conservative. Go agrees with the rule, which reads only the
 // field the followed call sets, and the other actor never touches that field.

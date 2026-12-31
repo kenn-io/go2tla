@@ -18,11 +18,11 @@ type event struct {
 }
 
 func TestTimesComparedThroughOtherValues(t *testing.T) {
-	check := func(run func(*tracer)) modelcheck.Scenario[*tracer] {
-		return modelcheck.Scenario[*tracer]{
+	check := func(run func(*tracer)) go2tla.Scenario[*tracer] {
+		return go2tla.Scenario[*tracer]{
 			Setup:  newTracer,
 			Actors: map[string]func(*tracer){"A": run},
-			Rules:  map[string]func(*tracer) bool{"Distinct": func(b *tracer) bool { return !modelcheck.Done("A") || b.ok }},
+			Rules:  map[string]func(*tracer) bool{"Distinct": func(b *tracer) bool { return !go2tla.Done("A") || b.ok }},
 		}
 	}
 	for name, run := range map[string]func(*tracer){

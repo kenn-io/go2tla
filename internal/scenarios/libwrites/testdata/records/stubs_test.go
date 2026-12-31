@@ -193,4 +193,4 @@ type holdsOwn struct{ own *dep.Own }
 func keepOwn(h *holdsOwn) { h.own = nil }
 
 var _ = bytes.NewBuffer
-var _ modelcheck.Scenario[*box]
+var _ go2tla.Scenario[*box]

@@ -1,4 +1,4 @@
-// Package probe holds the calls that modelcheck.Conform writes into a copy
+// Package probe holds the calls that go2tla.Conform writes into a copy
 // of the source it checks. They report what the code did to the recording
 // in progress, and do nothing when there is none.
 //

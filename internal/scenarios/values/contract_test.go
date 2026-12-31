@@ -109,7 +109,7 @@ func TestAContractsRuleWithTheNameOfTheModelsRule(t *testing.T) {
 	none := scenariotest.Contract(t, "None", "EXTENDS GoData\nOther == FALSE\n", "INVARIANT GoFollows")
 	err := scenariotest.Actor(fresh, (*box).ifElse).Check(t.Context(), none)
 	if err == nil || !strings.Contains(err.Error(), "GoContract!GoFollows") {
-		if !errors.Is(err, modelcheck.ErrNoChecker) {
+		if !errors.Is(err, go2tla.ErrNoChecker) {
 			t.Errorf("want an error for a rule the contract does not define, got: %v", err)
 		}
 	} else if _, kept, ok := strings.Cut(err.Error(), "the generated model is kept in "); ok {
@@ -149,7 +149,7 @@ func TestACheckNamesARuleAsTheContractDoes(t *testing.T) {
 	// A rule about one state says nothing about time, and is refused under
 	// PROPERTY by its name.
 	err := scenariotest.Actor(fresh, (*box).ifElse).Check(t.Context(), scenariotest.Contract(t, "Named", body, "INVARIANT Other", "PROPERTY Stored"))
-	if errors.Is(err, modelcheck.ErrNoChecker) {
+	if errors.Is(err, go2tla.ErrNoChecker) {
 		scenariotest.Actor(fresh, (*box).ifElse).Verify(t, scenariotest.Contract(t, "Named", body, "INVARIANT Other"))
 	}
 	if err == nil || !strings.Contains(err.Error(), "PROPERTY Stored is a state predicate") {

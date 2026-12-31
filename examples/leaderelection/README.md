@@ -2,10 +2,10 @@
 
 [`election.go`](election.go) is a small leader election in plain Go. Candidates share one `election` record guarded by a `sync.Mutex`. Two helpers hold the lock with `e.mu.Lock(); defer e.mu.Unlock()`: `read` returns the term and the leader, and `claim` takes the next term only when the term has not moved since the candidate read it. Each candidate reads, lets go of the lock, and decides. If nobody leads, it claims the next term. Then it records that it believes it leads that term.
 
-[`election_test.go`](election_test.go) checks the code with a `modelcheck.Scenario`. Three candidates, `a`, `b` and `c`, campaign at once, and the checker tries every order of their steps. The rules are Go functions in the test, read and never run, with no TLA+ file:
+[`election_test.go`](election_test.go) checks the code with a `go2tla.Scenario`. Three candidates, `a`, `b` and `c`, campaign at once, and the checker tries every order of their steps. The rules are Go functions in the test, read and never run, with no TLA+ file:
 
-- **`NoSplitBrain`** (`noSplitBrain`): two candidates never both believe they lead the same term. It ranges over every candidate the program made, with `modelcheck.All[*candidate]()`, though no candidate is reachable from the election.
-- **`SomeoneLeads`** (`someoneLeads`): once all three have campaigned (`modelcheck.Done`), one of them leads. Without it, an election nobody wins would pass too.
+- **`NoSplitBrain`** (`noSplitBrain`): two candidates never both believe they lead the same term. It ranges over every candidate the program made, with `go2tla.All[*candidate]()`, though no candidate is reachable from the election.
+- **`SomeoneLeads`** (`someoneLeads`): once all three have campaigned (`go2tla.Done`), one of them leads. Without it, an election nobody wins would pass too.
 
 Each rule has a control, a broken variant of `campaign` that must fail on that rule:
 

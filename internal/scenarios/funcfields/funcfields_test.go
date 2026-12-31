@@ -10,7 +10,7 @@ import (
 )
 
 func counted(b *box) bool {
-	return !modelcheck.Done("a") || !modelcheck.Done("b") || b.n == 2
+	return !go2tla.Done("a") || !go2tla.Done("b") || b.n == 2
 }
 
 // A function of the module given a value whose method calls a function

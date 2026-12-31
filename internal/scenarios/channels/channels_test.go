@@ -10,12 +10,12 @@ import (
 type actors = map[string]func(*pipe)
 type rules = map[string]func(*pipe) bool
 
-func check(setup func() *pipe, a actors, r rules) modelcheck.Scenario[*pipe] {
-	return modelcheck.Scenario[*pipe]{Setup: setup, Actors: a, Rules: r}
+func check(setup func() *pipe, a actors, r rules) go2tla.Scenario[*pipe] {
+	return go2tla.Scenario[*pipe]{Setup: setup, Actors: a, Rules: r}
 }
 
-func gotSeven(p *pipe) bool { return !modelcheck.Done("b") || p.got == 7 }
-func gotEight(p *pipe) bool { return !modelcheck.Done("b") || p.got == 8 }
+func gotSeven(p *pipe) bool { return !go2tla.Done("b") || p.got == 7 }
+func gotEight(p *pipe) bool { return !go2tla.Done("b") || p.got == 8 }
 
 // A send on an unbuffered channel meets a receive, whichever comes first.
 func TestASendMeetsAReceive(t *testing.T) {
@@ -28,8 +28,8 @@ func TestASendMeetsAReceive(t *testing.T) {
 	}
 }
 
-func sumSix(p *pipe) bool  { return !modelcheck.Done("b") || p.sum == 6 }
-func sumFive(p *pipe) bool { return !modelcheck.Done("b") || p.sum == 5 }
+func sumSix(p *pipe) bool  { return !go2tla.Done("b") || p.sum == 6 }
+func sumFive(p *pipe) bool { return !go2tla.Done("b") || p.sum == 5 }
 
 // A range over a channel receives until the channel is closed, through a
 // buffer or not, and from a channel Setup filled and closed.
@@ -48,8 +48,8 @@ func TestARangeReceivesUntilClose(t *testing.T) {
 	})
 }
 
-func zeroAndClosed(p *pipe) bool { return !modelcheck.Done("b") || p.got == 0 && !p.ok }
-func stillOpen(p *pipe) bool     { return !modelcheck.Done("b") || p.ok }
+func zeroAndClosed(p *pipe) bool { return !go2tla.Done("b") || p.got == 0 && !p.ok }
+func stillOpen(p *pipe) bool     { return !go2tla.Done("b") || p.ok }
 
 // A receive from a closed, empty channel gives the zero value and false.
 func TestAClosedChannelGivesZero(t *testing.T) {
@@ -58,7 +58,7 @@ func TestAClosedChannelGivesZero(t *testing.T) {
 	check(filled, a, rules{"Open": stillOpen}).ExpectViolation(t, "", "Open")
 }
 
-func sawIt(p *pipe) bool { return !modelcheck.Done("b") || p.seen }
+func sawIt(p *pipe) bool { return !go2tla.Done("b") || p.seen }
 
 // What a sender wrote before an unbuffered send is there for the receiver.
 // What it writes after may not be.
@@ -67,8 +67,8 @@ func TestAnUnbufferedSendHandsOver(t *testing.T) {
 	check(unbuffered, actors{"a": (*pipe).handOffLate, "b": (*pipe).look}, rules{"Saw": sawIt}).ExpectViolation(t, "", "Saw")
 }
 
-func sentOne(p *pipe) bool { return !modelcheck.Done("a") || p.ok }
-func gaveUp(p *pipe) bool  { return !modelcheck.Done("a") || !p.ok }
+func sentOne(p *pipe) bool { return !go2tla.Done("a") || p.ok }
+func gaveUp(p *pipe) bool  { return !go2tla.Done("a") || !p.ok }
 
 // A select with a default does not wait: a send with no room and no
 // receiver takes the default.
@@ -78,9 +78,9 @@ func TestASelectWithADefaultDoesNotWait(t *testing.T) {
 	check(buffered, actors{"a": (*pipe).trySend}, rules{"Sent": sentOne}).Verify(t, "")
 }
 
-func pickedSeven(p *pipe) bool { return !modelcheck.Done("b") || p.picked == 7 }
-func pickedDone(p *pipe) bool  { return !modelcheck.Done("b") || p.picked == -1 }
-func pickedOne(p *pipe) bool   { return !modelcheck.Done("b") || p.picked == 7 || p.picked == -1 }
+func pickedSeven(p *pipe) bool { return !go2tla.Done("b") || p.picked == 7 }
+func pickedDone(p *pipe) bool  { return !go2tla.Done("b") || p.picked == -1 }
+func pickedOne(p *pipe) bool   { return !go2tla.Done("b") || p.picked == 7 || p.picked == -1 }
 
 // A select takes whichever case can go ahead, and each can.
 func TestASelectTakesEitherCase(t *testing.T) {
@@ -120,14 +120,14 @@ func TestWhatStopsAProgram(t *testing.T) {
 	}
 }
 
-func workSeen(s *signal) bool   { return !modelcheck.Done("b") || s.closed }
-func workUnseen(s *signal) bool { return !modelcheck.Done("b") || !s.closed }
+func workSeen(s *signal) bool   { return !go2tla.Done("b") || s.closed }
+func workUnseen(s *signal) bool { return !go2tla.Done("b") || !s.closed }
 
 // A done channel of empty structs, closed by a deferred call, wakes the
 // caller that waits on it, and what the worker wrote before is there.
 func TestADoneChannel(t *testing.T) {
-	sig := func(a map[string]func(*signal), name string, rule func(*signal) bool) modelcheck.Scenario[*signal] {
-		return modelcheck.Scenario[*signal]{Setup: signalled, Actors: a, Rules: map[string]func(*signal) bool{name: rule}}
+	sig := func(a map[string]func(*signal), name string, rule func(*signal) bool) go2tla.Scenario[*signal] {
+		return go2tla.Scenario[*signal]{Setup: signalled, Actors: a, Rules: map[string]func(*signal) bool{name: rule}}
 	}
 	sig(map[string]func(*signal){"a": (*signal).work, "b": (*signal).wait}, "Seen", workSeen).Verify(t, "")
 	sig(map[string]func(*signal){"a": (*signal).work, "b": (*signal).wait}, "Unseen", workUnseen).ExpectViolation(t, "", "Unseen")
@@ -136,8 +136,8 @@ func TestADoneChannel(t *testing.T) {
 		"does not read the built-in len of a chan struct{} yet")
 }
 
-func twelve(p *pipe) bool { return !modelcheck.Done("b") || p.got == 12 }
-func eleven(p *pipe) bool { return !modelcheck.Done("b") || p.got == 11 }
+func twelve(p *pipe) bool { return !go2tla.Done("b") || p.got == 12 }
+func eleven(p *pipe) bool { return !go2tla.Done("b") || p.got == 11 }
 
 // A helper that receives receives each time it is called.
 func TestAHelperReceivesEachTime(t *testing.T) {
@@ -145,8 +145,8 @@ func TestAHelperReceivesEachTime(t *testing.T) {
 	check(filled, actors{"b": (*pipe).nextTwice}, rules{"Eleven": eleven}).ExpectViolation(t, "", "Eleven")
 }
 
-func askedOnce(p *pipe) bool  { return !modelcheck.Done("b") || p.picked == 1 && p.got == 1 }
-func askedTwice(p *pipe) bool { return !modelcheck.Done("b") || p.picked == 2 }
+func askedOnce(p *pipe) bool  { return !go2tla.Done("b") || p.picked == 1 && p.got == 1 }
+func askedTwice(p *pipe) bool { return !go2tla.Done("b") || p.picked == 2 }
 
 // A select reads its channel once, through a call, and close reads one
 // through a call.
@@ -158,8 +158,8 @@ func TestAChannelThroughACall(t *testing.T) {
 		"p.self() is a call on the left of an assignment from a receive")
 }
 
-func inOrder(p *pipe) bool    { return !modelcheck.Done("b") || p.got == 123 }
-func outOfOrder(p *pipe) bool { return !modelcheck.Done("b") || p.got == 132 }
+func inOrder(p *pipe) bool    { return !go2tla.Done("b") || p.got == 123 }
+func outOfOrder(p *pipe) bool { return !go2tla.Done("b") || p.got == 132 }
 
 // A channel gives its values in the order they were sent, also where a
 // sender waited for room.

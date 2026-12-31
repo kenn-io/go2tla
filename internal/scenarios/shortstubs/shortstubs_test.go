@@ -14,7 +14,7 @@ import (
 type box struct{ ok bool }
 
 func fresh() *box         { return &box{} }
-func counted(b *box) bool { return !modelcheck.Done("a") || b.ok }
+func counted(b *box) bool { return !go2tla.Done("a") || b.ok }
 func run(b *box)          { b.ok = strings.Count("xx", "x") == 2 }
 
 const path = "go.kenn.io/go2tla/internal/scenarios/boundary/testdata/"
