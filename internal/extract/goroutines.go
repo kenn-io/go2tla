@@ -307,6 +307,7 @@ func (l *lowerer) goroutine(sp *spawn) {
 	f := l.enter(name, sp.node)
 	if stmt, ok := sp.stmt.(*ast.GoStmt); ok {
 		f.call = stmt.Call
+		l.runsBody(stmt.Call, sp.node)
 	}
 	params, captured, ok := l.parameters(sp.stmt.Pos(), sig)
 	if !ok {

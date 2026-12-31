@@ -13,7 +13,7 @@ func one(name string, rule func(*store) bool) go2tla.Scenario[*store] {
 
 // Scan fills the generation with a made-up value, or leaves it as it was.
 func TestAScanOfAnInterfaceFills(t *testing.T) {
-	one("Sample", func(s *store) bool { return s.gen == 5 || s.gen == 0 || s.gen == 1 }).Verify(t)
+	one("Small", func(s *store) bool { return s.gen == 5 || s.gen == 0 || s.gen == 1 }).ExpectViolation(t, "Small")
 	one("Kept", func(s *store) bool { return !s.done || s.gen == 5 }).ExpectViolation(t, "Kept")
 }
 
@@ -39,6 +39,6 @@ func TestAScanFillsANilPointer(t *testing.T) {
 // Scan fills a named result it is given the address of, and the caller
 // gets what it wrote: a made-up value, or the zero value it started with.
 func TestAScanFillsANamedResult(t *testing.T) {
-	scenariotest.Verify(t, fresh, (*store).loadNamed, "Sample", func(s *store) bool { return !s.done || s.gen == 0 || s.gen == 1 })
+	scenariotest.Breaks(t, fresh, (*store).loadNamed, "Small", func(s *store) bool { return !s.done || s.gen == 0 || s.gen == 1 })
 	scenariotest.Breaks(t, fresh, (*store).loadNamed, "Kept", func(s *store) bool { return !s.done || s.gen == 0 })
 }

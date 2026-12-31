@@ -91,7 +91,7 @@ var recvNumber = feed.NewStream(-1).Recv
 
 func (r *reader) storedMethod() {
 	n, _ := recvNumber()
-	if n >= -1 {
+	if n < 0 || n >= 0 {
 		r.got = 7
 	}
 }

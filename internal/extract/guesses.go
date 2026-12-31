@@ -52,13 +52,17 @@ func (l *lowerer) makesNumbers(call *ast.CallExpr, t types.Type) {
 	if !gives {
 		return
 	}
-	name := types.ExprString(call.Fun)
+	l.madeBy(l.supplierName(call))
+}
+
+// supplierName names the function whose results the policy makes up at a call.
+func (l *lowerer) supplierName(call *ast.CallExpr) string {
 	if l.supplier != nil {
-		name = l.calleeName(l.supplier)
+		return l.calleeName(l.supplier)
 	} else if fn := l.functionOf(call.Fun); fn != nil {
-		name = l.calleeName(fn)
+		return l.calleeName(fn)
 	}
-	l.madeBy(name)
+	return types.ExprString(call.Fun)
 }
 
 // givesNumbers reports a type the code may get a made-up number or text from

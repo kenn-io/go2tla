@@ -774,7 +774,7 @@ With one item (`left: 1`), the same check passes, because Bob can come second.
 A `Scenario` can pass even when the same rule fails in Go. Check these assumptions before relying on the result.
 
 - **Writes.** The [outside-call policy](#writes-to-shared-memory) recognizes the common writers of the standard library. For any other call the check reads the library's source for [what it may write](#what-a-library-call-may-write), and refuses a call that may write memory your code reads.
-- **Results.** The check explores [a sample of results](#sampled-results). A branch that needs a signed integer greater than 5 can go untested.
+- **Results.** The check explores [a sample of results](#sampled-results). It tries the numbers and texts your code compares a result with. A branch that needs another one, as `n*10 > 25` does, can go untested.
 - **Branches.** A branch no order of the callers takes is not checked. Where the rules hold, `Verify` logs the [conditions that only went one way](#conditions-that-only-went-one-way).
 - **States never reached.** A check also passes when the callers never get to the interesting state, for example because `Setup` leaves enough for everyone, so the pass says nothing about that state. Name those states in `Reached`; see [States a check must reach](#states-a-check-must-reach).
 - **Stored callbacks.** A library can keep a callback in a [private field](#callbacks-and-channels-in-helpers) and run it later. The check can miss the writes it makes.
@@ -808,17 +808,39 @@ A call of a function or method of another package is read in this order:
 The policy tries combinations of the following results, subject to the rules for paired results below.
 
 - Booleans take both values.
-- Signed integers take −1, 0 or 1. Unsigned integers take 0 or 1.
-- Strings take the empty string or one other text. A value held whole takes its zero value or one other value. An array takes its zero value, or one with another first element, or with every element made up where they hold a time or a duration. A `time.Duration` [may have any length](#durations), and a `time.Time` is zero or [compares either way](#times-and-the-clock).
+- Signed integers take −1, 0 or 1. Unsigned integers take 0 or 1. Both also take [values from your code](#values-from-your-code).
+- Strings take the empty string, one other text, or a text from your code. A value held whole takes its zero value or one other value. An array takes its zero value, or one with another first element, or with every element made up where they hold a time or a duration. A `time.Duration` [may have any length](#durations), and a `time.Time` is zero or [compares either way](#times-and-the-clock).
 - An `error` is `nil` or an error of another package.
-- A struct is one of two values: its zero value, or one whose every field takes the set's other value, as `{"{text}", 1, ...}`; a pointer to such a struct is `nil` or a new object made that way. Two values, however many fields, keep the states few. A field of a type the check cannot make up, such as a slice, a map or a pointer, keeps its zero value in both. Its fields do not vary on their own, so a rule such as `cfg.TTL <= 0 || cfg.Enabled` passes for a decoded `cfg`, where Go breaks it.
+- A struct is one of two values: its zero value, or one whose every field takes the set's other value, as `{"{text}", 1, ...}`; a pointer to such a struct is `nil` or a new object made that way. Two values, however many fields, keep the states few. The numbers and texts your code compares [vary on their own](#values-from-your-code). A field of a type the check cannot make up, such as a slice, a map or a pointer, keeps its zero value in both. Its other fields do not vary on their own, so a rule such as `cfg.Enabled || cfg.Verbose` passes for a decoded `cfg`, where Go breaks it.
 - A slice is `nil` or a new slice of one element, made up as the set makes a value of its element type; a slice of pointers or of slices is `nil` only.
-- A map is `nil` or has one entry. The key and value take the nonzero sample, so a lookup of any other key misses. Where the values hold a time or a duration, reading such a key as `m[k]` ends the check, since the zero it gives would be exact, and that holds for every map of the type in the scenario. `v, ok := m[k]` reads it, with `ok` false. A slice value has one element. An empty interface value holds a value of another package. The check refuses maps with a key or value it cannot make up.
-- A pointer to a boolean, an integer, a string or a value held whole other than a `time.Time`, as the `*int64` `proto.Int64` gives, is `nil` or a new cell that holds the set's value other than the zero one: -1 for a signed integer.
+- A map is `nil` or has one entry. The key and value take the nonzero sample or a value from your code, so a lookup of any other key misses. Where the values hold a time or a duration, reading such a key as `m[k]` ends the check, since the zero it gives would be exact, and that holds for every map of the type in the scenario. `v, ok := m[k]` reads it, with `ok` false. A slice value has one element. An empty interface value holds a value of another package. The check refuses maps with a key or value it cannot make up.
+- A pointer to a boolean, an integer, a string or a value held whole other than a `time.Time`, as the `*int64` `proto.Int64` gives, is `nil` or a new cell that holds the set's value other than the zero one, -1 for a signed integer, or a value from your code.
 - Where a call gives `nil`, or a decoder leaves a pointer, a slice or a map `nil`, the model makes no object, as in Go. `go2tla.All` and `GoObjects` then list none.
 - A `context.Context` is a context that is never done. It may hold values the check does not know, since `r.Context()` gives back the context a request was made with. `Value` finds what your package added to it afterwards. For any other key it ends the check with an `*Unfinished`, which asks for a stub for the call that gave the context. Another interface, as an `os.FileInfo`, is `nil` or a value of another package whose methods follow the policy, `nil` only beside a non-`nil` error, as a library object is.
 - A returned function that gives nothing back, or only booleans, integers, strings, durations and errors, such as a release function, does nothing when called. A call that gives it memory your package reads, a function, or a value in an interface other than a context is refused, since nothing says what it does with that: give the call that returned it a stub that returns a function. Where it is given a function, call it from a function of the package instead, and give that one a stub. The cancel function of `context.WithCancelCause` is taken to keep its cause. Calling a method on a nil library object ends the check with an `*Unfinished`.
 - A generic function of another package that the check does not read exactly follows the policy too, and a stub for a generic function takes the call's types: a stub for `cmp.Compare(1, 2)`, which runs in place of the exact comparison, is a `func(a, b int) int`.
+
+##### Values from your code
+
+A number or a text a library call gives also takes the values your code compares it with. Here the check tries -1, 0, 1 and 10, and finds that `asked` changes:
+
+```go
+func (b *bulk) order(quantity string) {
+	n, err := strconv.Atoi(quantity)
+	if err == nil && n >= 10 {
+		b.asked = n
+	}
+}
+```
+
+- The constants part the numbers into ranges, and each range that -1, 0 and 1 leave out gets one value. For `n > 10 && n < 20` those are 11 and 20. A constant the code tests with `==` or `!=` is tried itself.
+- A text takes each constant it is compared with: `"ready"` and `"done"` for a `switch` with those cases.
+- A comparison counts in the code the callers run and in a rule in Go. So do a `case`, `slices.Contains`, and a lookup `m[k]` in a map whose keys are constants.
+- The check follows the value through variables, fields, elements, arguments, results, channels, atomics, conversions between integers, and a constant added to it. What it is compared with may be a constant, or a variable or a field that your code gives one.
+- One variable stands for all of its values, and one field for that field of every object. So the check may try a value no comparison needs. That costs states and hides nothing.
+- Fields of a struct that your code compares take their values in every combination, up to 64 for one struct. Past that they take them together.
+
+Each value is a result the check explores beside the others, so it costs states. Two callers that each store such a number took 265 states with -1, 0 and 1, and 1,493 with four thresholds more. A stub for the call gives the one value it returns.
 
 **Fields a decoder leaves out**
 
@@ -876,7 +898,8 @@ The following rules apply to comparisons and map keys.
 
 **Branches the sample misses**
 
-- A check that passes covers the values listed above, not every result the call could give in Go: a branch that needs another value, as `n > 5`, `s == "ready"`, or a struct with one field set and another not, is not taken.
+- A check that passes covers the values listed above, not every result the call could give in Go: a branch that needs another value is not taken. The check does not look for the value that `n*10 > 25`, `len(s) > 40` or `n%8 == 5` needs, nor for one in a comparison with a number the code computes, as `n > used` after `used += 2`, or with one only a TLA+ contract names.
+- An integer past 32 bits is not tried, so `n > 1<<40` stays false.
 - A field of a made-up struct that the check cannot make up is always its zero value, so code that ranges over its slice never sees an element.
 - A made-up slice never has more than one element, so code that needs two never runs.
 

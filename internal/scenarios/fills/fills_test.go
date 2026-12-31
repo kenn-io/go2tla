@@ -7,29 +7,26 @@ import (
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
-func zeroPort(s *store) bool   { return !s.done || s.conf.Port == 0 }
-func samplePort(s *store) bool { return !s.done || s.conf.Port == 0 || s.conf.Port == -1 }
-func zeroN(s *store) bool      { return !s.done || s.n == 0 }
-func sampleN(s *store) bool    { return !s.done || s.n == 0 || s.n == 1 || s.n == -1 }
-func isOK(s *store) bool       { return !s.done || s.ok }
-func always(s *store) bool     { return true }
+func zeroPort(s *store) bool  { return !s.done || s.conf.Port == 0 }
+func smallPort(s *store) bool { return !s.done || s.conf.Port == 0 || s.conf.Port == -1 }
+func zeroN(s *store) bool     { return !s.done || s.n == 0 }
+func smallN(s *store) bool    { return !s.done || s.n == 0 || s.n == 1 || s.n == -1 }
+func isOK(s *store) bool      { return !s.done || s.ok }
+func always(s *store) bool    { return true }
 
 // json.Unmarshal fills the value its pointer points to with a made-up
-// value: the zero value, or one whose every field takes the sample's
-// other value.
+// value: the zero value, or one whose fields may hold any number.
 func TestADecoderWritesAMadeUpValue(t *testing.T) {
-	scenariotest.Verify(t, fresh, (*store).decode, "Sample", samplePort)
+	scenariotest.Breaks(t, fresh, (*store).decode, "Small", smallPort)
 	scenariotest.Breaks(t, fresh, (*store).decode, "Zero", zeroPort)
-	scenariotest.Verify(t, fresh, (*store).decodeLocal, "Sample", sampleN)
+	scenariotest.Breaks(t, fresh, (*store).decodeLocal, "Small", smallN)
 	scenariotest.Breaks(t, fresh, (*store).decodeLocal, "Zero", zeroN)
 	targetZero := func(s *store) bool { return !s.done || s.target.Port == 0 }
-	targetSample := func(s *store) bool { return !s.done || s.target.Port == 0 || s.target.Port == -1 }
-	scenariotest.Verify(t, fresh, (*store).decodeThrough, "Sample", targetSample)
+	targetSmall := func(s *store) bool { return !s.done || s.target.Port == 0 || s.target.Port == -1 }
+	scenariotest.Breaks(t, fresh, (*store).decodeThrough, "Small", targetSmall)
 	scenariotest.Breaks(t, fresh, (*store).decodeThrough, "Zero", targetZero)
 	// What the decoder does not set keeps its value.
 	kept := go2tla.Scenario[*store]{Setup: configured, Actors: map[string]func(*store){"a": (*store).decode}}
-	kept.Rules = map[string]func(*store) bool{"Sample": func(s *store) bool { return s.conf.Port == 5 || s.conf.Port == 0 || s.conf.Port == -1 }}
-	kept.Verify(t)
 	kept.Rules = map[string]func(*store) bool{"Changed": func(s *store) bool { return !s.done || s.conf.Port != 5 }}
 	kept.ExpectViolation(t, "Changed")
 	// A nil pointer is reported as an error, and nothing is written.
@@ -44,16 +41,16 @@ func TestAReaderFillsTheBuffer(t *testing.T) {
 	scenariotest.Breaks(t, fresh, (*store).readOnce, "Zero", zeroN)
 	// A buffer that append gives may be an array the store holds.
 	scenariotest.Breaks(t, fresh, (*store).readAppended, "Zero", zeroN)
-	scenariotest.Verify(t, fresh, (*store).readAppended, "Sample", sampleN)
+	scenariotest.Breaks(t, fresh, (*store).readAppended, "Small", smallN)
 	// A reader fills only the slice it is given, not the array before it.
 	scenariotest.Verify(t, fresh, (*store).readTail, "Kept", isOK)
 	scenariotest.Breaks(t, fresh, (*store).readWhole, "Kept", isOK)
 	// A buffer made for the call is made once.
 	finished := func(s *store) bool { return s.done || !go2tla.Done("a") }
 	scenariotest.Verify(t, fresh, (*store).readFresh, "Finished", finished)
-	scenariotest.Verify(t, fresh, (*store).scan, "Sample", sampleN)
+	scenariotest.Breaks(t, fresh, (*store).scan, "Small", smallN)
 	scenariotest.Breaks(t, fresh, (*store).scan, "Zero", zeroN)
-	scenariotest.Verify(t, fresh, (*store).query, "Sample", sampleN)
+	scenariotest.Breaks(t, fresh, (*store).query, "Small", smallN)
 	scenariotest.Breaks(t, fresh, (*store).query, "Zero", zeroN)
 }
 

@@ -25,17 +25,18 @@ func TestAnArrayReadsAsGo(t *testing.T) {
 	})
 }
 
-func sampled(b *box) bool { return !go2tla.Done("a") || b.n == 0 || b.n == 1 }
-func stayed(b *box) bool  { return !go2tla.Done("a") || b.n == 0 }
-func both(b *box) bool    { return !go2tla.Done("a") || !go2tla.Done("b") || b.n == 2 }
+func small(b *box) bool  { return !go2tla.Done("a") || b.n == 0 || b.n == 1 }
+func stayed(b *box) bool { return !go2tla.Done("a") || b.n == 0 }
+func both(b *box) bool   { return !go2tla.Done("a") || !go2tla.Done("b") || b.n == 2 }
 
 // A call that fills a slice of a local array writes into the array, as
 // io.ReadFull and binary.BigEndian.PutUint32 do: the byte read is one the
-// policy makes up, so it is not always the zero the array started with.
+// policy makes up, so it may be any, and is not always the zero the array
+// started with.
 func TestAFillThroughASliceReachesTheArray(t *testing.T) {
-	scenariotest.Verify(t, fresh, (*box).filled, "Sampled", sampled)
+	scenariotest.Breaks(t, fresh, (*box).filled, "Small", small)
 	scenariotest.Breaks(t, fresh, (*box).filled, "Stayed", stayed)
-	scenariotest.Verify(t, fresh, (*box).encoded, "Sampled", sampled)
+	scenariotest.Breaks(t, fresh, (*box).encoded, "Small", small)
 	scenariotest.Breaks(t, fresh, (*box).encoded, "Stayed", stayed)
 }
 

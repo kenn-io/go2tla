@@ -26,15 +26,16 @@ func TestAMadeUpMapHoldsOneEntry(t *testing.T) {
 	scenariotest.Breaks(t, fresh, (*box).query, "EmptyKey", emptyKey)
 	scenariotest.Verify(t, fresh, (*box).params, "AtMostOne", atMostOne)
 	scenariotest.Breaks(t, fresh, (*box).params, "Zero", zero)
-	// Its key is a made-up text, so a lookup of one the code names misses.
+	// Its key is a made-up text, which may be the one the code looks up.
 	notFound := func(b *box) bool { return !b.found }
-	scenariotest.Verify(t, fresh, (*box).params, "NotFound", notFound)
+	scenariotest.Breaks(t, fresh, (*box).params, "NotFound", notFound)
+	scenariotest.Breaks(t, fresh, (*box).params, "Found", func(b *box) bool { return !b.done || b.found })
 }
 
 // A pointer to an integer the policy makes up is nil, or a new cell of a
-// value other than zero the policy makes up: -1 for a signed integer.
+// value the policy makes up, which may be any number.
 func TestAMadeUpPointerToAValue(t *testing.T) {
-	scenariotest.Verify(t, fresh, (*box).pointed, "Sample", sample)
+	scenariotest.Breaks(t, fresh, (*box).pointed, "Small", sample)
 	scenariotest.Breaks(t, fresh, (*box).pointed, "NotNil", notNil)
 	scenariotest.Breaks(t, fresh, (*box).pointed, "IsNil", isNil)
 	// A pointer to an array is nil, or a new array of made-up elements.

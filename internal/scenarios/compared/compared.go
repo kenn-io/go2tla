@@ -1,0 +1,204 @@
+// Package compared holds code with a branch that only some results of a library
+// call take. The tests run each function in Go with an input that takes the
+// branch, and hold the check to finding it.
+package compared
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+)
+
+type box struct {
+	mu     sync.Mutex
+	in     string
+	limit  int
+	n      int
+	known  map[string]bool
+	names  []string
+	accept func(int) bool
+	level  leveled
+	last   atomic.Int64
+	hit    bool
+}
+
+func (b *box) setHit(hit bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.hit = hit
+}
+
+func number(s string) int {
+	n, _ := strconv.Atoi(s)
+	return n
+}
+
+func (b *box) above()   { b.setHit(number(b.in) > 5) }
+func (b *box) equals()  { b.setHit(number(b.in) == 404) }
+func (b *box) between() { n := number(b.in); b.setHit(n > 3 && n < 5) }
+func (b *box) below()   { b.setHit(number(b.in) < -7) }
+func (b *box) text()    { b.setHit(strings.TrimSpace(b.in) == "ready") }
+func (b *box) after()   { b.setHit(strings.TrimSpace(b.in) > "~") }
+
+// middle needs a number between two thresholds that are not in one condition.
+func (b *box) middle() {
+	switch n := number(b.in); {
+	case n > 40:
+	case n > 10:
+		b.setHit(true)
+	}
+}
+
+func (b *box) cases() {
+	switch strings.ToLower(b.in) {
+	case "ready", "done":
+		b.setHit(true)
+	}
+}
+
+func big(n int) bool { return n >= 100 }
+
+func (b *box) argument() { b.setHit(big(number(b.in))) }
+func (b *box) shifted()  { b.setHit(number(b.in)+1 > 5) }
+func (b *box) field()    { b.setHit(number(b.in) > b.limit) }
+
+// stored compares the number after the lock was let go and taken again.
+func (b *box) stored() {
+	n := number(b.in)
+	b.mu.Lock()
+	b.n = n
+	b.mu.Unlock()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.hit = b.n > 5
+}
+
+// value calls the function a field holds.
+func (b *box) value() { b.setHit(b.accept(number(b.in))) }
+
+type leveled interface{ over(n int) bool }
+
+type high struct{ at int }
+
+func (h high) over(n int) bool { return n > h.at }
+
+func (b *box) method() { b.setHit(b.level.over(number(b.in))) }
+
+func same[T comparable](x, y T) bool { return x == y }
+
+func (b *box) generic() { b.setHit(same(number(b.in), 12)) }
+
+func (b *box) literal() {
+	n := number(b.in)
+	over := func(least int) bool { return n >= least }
+	b.setHit(over(9))
+}
+
+func (b *box) deferred() {
+	n := number(b.in)
+	defer func(n int) { b.setHit(n > 5) }(n)
+}
+
+func (b *box) sent() {
+	c := make(chan int, 1)
+	c <- number(b.in)
+	n := <-c
+	b.setHit(n > 5)
+}
+
+func (b *box) started() {
+	n := number(b.in)
+	var wg sync.WaitGroup
+	wg.Go(func() { b.setHit(n > 5) })
+	wg.Wait()
+}
+
+func (b *box) atomic() {
+	b.last.Store(int64(number(b.in)))
+	b.setHit(b.last.Load() > 5)
+}
+
+func (b *box) looked()   { b.setHit(b.known[strings.TrimSpace(b.in)]) }
+func (b *box) listed()   { b.setHit(slices.Contains(b.names, strings.TrimSpace(b.in))) }
+func (b *box) unsigned() { n, _ := strconv.ParseUint(b.in, 10, 64); b.setHit(n > 5) }
+
+type message struct {
+	Kind string `json:"kind"`
+	Size int    `json:"size"`
+}
+
+func (b *box) decoded() {
+	var m message
+	if json.Unmarshal([]byte(b.in), &m) == nil {
+		b.setHit(m.Kind == "stop")
+	}
+}
+
+// two needs two fields of one struct at values of their own.
+func (b *box) two() {
+	var m message
+	if json.Unmarshal([]byte(b.in), &m) == nil {
+		b.setHit(m.Kind == "stop" && m.Size == -1)
+	}
+}
+
+// into decodes through a pointer it is given.
+func into(s string, n *int) error { return json.Unmarshal([]byte(s), n) }
+
+func (b *box) through() {
+	var n int
+	if into(b.in, &n) == nil {
+		b.setHit(n > 5)
+	}
+}
+
+func (b *box) status() {
+	resp, err := http.Get(b.in)
+	if err != nil {
+		return
+	}
+	b.setHit(resp.StatusCode == http.StatusTooManyRequests)
+}
+
+func (b *box) failure() {
+	_, err := os.Stat(b.in)
+	if path, ok := errors.AsType[*os.PathError](err); ok {
+		b.setHit(path.Op == "stat")
+	}
+}
+
+func (b *box) parts() {
+	_, after, _ := strings.Cut(b.in, "=")
+	b.setHit(after == "on")
+}
+
+// crowded compares five numbers with five constants each before it takes the
+// lock, which is more ways through one step than the check follows.
+func (b *box) crowded() {
+	hits := 0
+	for _, n := range []int{number(b.in), number(b.in), number(b.in), number(b.in), number(b.in)} {
+		switch n {
+		case 10, 20, 30, 40, 50:
+			hits++
+		}
+	}
+	b.setHit(hits > 4)
+}
+
+// never has a condition no number meets.
+func (b *box) never() { n := number(b.in); b.setHit(n > 5 && n < 3) }
+
+// kept holds a rule for every number, so no value the check tries may break it.
+func (b *box) kept() {
+	n := number(b.in)
+	if n < 10 {
+		n = 10
+	}
+	b.setHit(n < 10)
+}

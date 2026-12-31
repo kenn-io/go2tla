@@ -9,17 +9,23 @@ import (
 
 // outsideValues gives the choices for a result of a call outside the
 // package or a value a decoder writes. It makes the objects a choice
-// needs, unless Go drops the result (see mayGive).
-func (l *lowerer) outsideValues(call *ast.CallExpr, t types.Type, dropped bool) []string {
+// needs, unless Go drops the result (see mayGive). at is the place of the value
+// (see madeUp).
+func (l *lowerer) outsideValues(call *ast.CallExpr, at int, t types.Type, dropped bool) []string {
 	l.approximate(call)
 	if !dropped {
 		l.makesNumbers(call, t)
+		l.makesUp(madeUp{call: idOf(call), at: at}, t)
 	}
 	if values := l.anyValues(t); values != nil {
+		var more []string
+		if !dropped {
+			more = l.moreOf(call, at, t, values...)
+		}
 		for i, v := range values {
 			values[i] = l.ownLengths(v)
 		}
-		return values
+		return append(values, more...)
 	}
 	if dropped {
 		return []string{l.zero(t)}
@@ -27,15 +33,15 @@ func (l *lowerer) outsideValues(call *ast.CallExpr, t types.Type, dropped bool) 
 	if l.madeMap(t) || l.madeCell(t) {
 		// nil, or a new map of one made-up entry, or a new cell of a
 		// made-up value.
-		return []string{l.zero(t), l.freshHeld(call, t, "")}
+		return []string{l.zero(t), l.freshHeld(call, at, t, "")}
 	}
 	if l.freshPointer(t) {
-		return []string{`""`, l.freshObject(call, t)}
+		return []string{`""`, l.freshObject(call, at, t)}
 	}
 	if l.madeSlice(t) {
 		values := []string{nilSlice}
 		if element, ok := l.sliceElement(t); ok {
-			values = append(values, l.freshSlice(call, t, element))
+			values = append(values, l.freshSlice(call, at, t, element))
 		}
 		return values
 	}
@@ -82,7 +88,7 @@ func (l *lowerer) choose(call *ast.CallExpr, results *types.Tuple, keys, kept []
 		if kept != nil {
 			l.keeping = kept[i]
 		}
-		domains[i] = l.outsideValues(call, t, l.discards(call, i))
+		domains[i] = l.outsideValues(call, i, t, l.discards(call, i))
 		l.keeping = ""
 		if isError(t) {
 			errAt = i

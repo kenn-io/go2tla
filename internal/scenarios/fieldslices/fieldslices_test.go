@@ -137,14 +137,14 @@ func TestASliceOfAFieldsArraySharesIt(t *testing.T) {
 	})
 }
 
-func sampled(l *ledger) bool { return !go2tla.Done("a") || l.seen == 0 || l.seen == 1 }
-func stayed(l *ledger) bool  { return !go2tla.Done("a") || l.seen == 0 }
+func small(l *ledger) bool  { return !go2tla.Done("a") || l.seen == 0 || l.seen == 1 }
+func stayed(l *ledger) bool { return !go2tla.Done("a") || l.seen == 0 }
 
 // A call outside the package that fills the slice writes into the field's
-// array: the byte read is one the policy makes up, so it is not always the
-// zero the array started with.
+// array: the byte read is one the policy makes up, so it may be any, and is
+// not always the zero the array started with.
 func TestAFillThroughTheSliceReachesTheField(t *testing.T) {
-	one((*ledger).filled, "Sampled", sampled).Verify(t)
+	one((*ledger).filled, "Small", small).ExpectViolation(t, "Small")
 	one((*ledger).filled, "Stayed", stayed).ExpectViolation(t, "Stayed")
 }
 

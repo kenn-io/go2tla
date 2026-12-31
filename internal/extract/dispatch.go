@@ -62,7 +62,12 @@ type receiverSet struct {
 	// of a time or a duration, and guessing is set once a call of an
 	// interface may run a library's method.
 	timeBoxes map[string]types.Type
-	guessing  bool
+	// facts is what the scenario runs and makes up, demands what it compares that
+	// with, and tried the calls whose results take a value from it (see samples.go).
+	facts    flowFacts
+	demands  map[madeUp]demand
+	tried    map[string]bool
+	guessing bool
 }
 
 // The set of method bodies is independent of the receiver tags each
