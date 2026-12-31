@@ -341,6 +341,47 @@ func TestAnUnknownTextLeavesFlagsWatched(t *testing.T) {
 	}
 }
 
+type tagged struct{ name string }
+
+type tags struct {
+	mu   sync.Mutex
+	made int
+}
+
+func (s *tags) add() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.made++
+	_ = &tagged{name: time.Now().Format(time.RFC3339)}
+}
+
+func noTwoOfOneName(*tags) bool {
+	for _, a := range go2tla.All[*tagged]() {
+		for _, b := range go2tla.All[*tagged]() {
+			if a != b && a.name != "" && a.name == b.name {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// The check does not know the text of a moment, and ends where a rule compares
+// it. With one object the rule comes to no text, so the check passes.
+func TestALoopReadsNoUnknownTextInFrontOfItsGuard(t *testing.T) {
+	check := go2tla.Scenario[*tags]{
+		Setup:  func() *tags { return &tags{} },
+		Actors: map[string]func(*tags){"a": (*tags).add},
+		Rules:  map[string]func(*tags) bool{"R": noTwoOfOneName},
+	}
+	check.Verify(t)
+	// Control: with two the rule compares them.
+	check.Actors["b"] = (*tags).add
+	if err := check.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "does not know") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func byVariables(p *pool) bool {
 	n := p.running
 	limit := p.limit

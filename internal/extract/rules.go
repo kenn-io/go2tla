@@ -341,7 +341,7 @@ func (t *translator) rangeExists(outer rangeInfo, s *ast.RangeStmt) string {
 		}
 		part := n.(ast.Expr)
 		expr := t.expr(part)
-		if !t.model.info.references(part, inner.obj) && (len(inside) == 0 || safeToHoist(t.info, part, outer.obj)) {
+		if !t.model.info.references(part, inner.obj) && (len(inside) == 0 || t.hoists(part, outer.obj)) {
 			before = append(before, expr)
 		} else {
 			inside = append(inside, expr)
@@ -368,11 +368,33 @@ func (t *translator) moves(condition ast.Expr, outer, inner types.Object) bool {
 		switch {
 		case t.model.info.references(x, inner):
 			stays = true
-		case stays && safeToHoist(t.info, x, outer):
+		case stays && t.hoists(x, outer):
 			return true
 		}
 	}
 	return false
+}
+
+// hoists reports an operand that rangeExists may read before the ones in front
+// of it. One that compares a value the check may not know ends the check there,
+// so it stays behind them.
+func (t *translator) hoists(expr ast.Expr, outer types.Object) bool {
+	known := true
+	operands(expr, func(e ast.Expr) {
+		if x, ok := ast.Unparen(e).(*ast.BinaryExpr); ok {
+			known = known && !t.mayStop(x.X) && !t.mayStop(x.Y)
+		}
+	})
+	return known && safeToHoist(t.info, expr, outer)
+}
+
+// mayStop reports a side of a comparison at which compared may end the check.
+func (t *translator) mayStop(e ast.Expr) bool {
+	if t.info.Types[e].Value != nil {
+		return false
+	}
+	k, _ := t.model.kindOf(t.info.TypeOf(e))
+	return k == duration && t.model.elapses() || (k == integer || k == text) && t.model.unknowns()
 }
 
 // safeToHoist reports whether expr can be evaluated ahead of earlier conjuncts
