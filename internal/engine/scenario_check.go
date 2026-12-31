@@ -216,22 +216,22 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		// The checker is that of the search, whatever the environment names when
 		// somebody prints the text.
 		bin, missing := checker(ctx)
-		tell := func(ctx context.Context, r *steptext.Reader) (told []string, final []string) {
-			if missing != nil {
-				r.Paths(nil, oneLine(missing.Error()))
-			} else {
-				r.Paths(retrace(ctx, bin, p, actions, states))
+		follow := func(ctx context.Context) func() (map[int][]extract.Ran, string) {
+			return func() (map[int][]extract.Ran, string) {
+				if missing != nil {
+					return nil, oneLine(missing.Error())
+				}
+				return retrace(ctx, bin, p, actions, states)
 			}
-			return r.Text(labels)
 		}
 		if check.unprinted {
 			// The test may be over by the time somebody prints it.
 			later := context.WithoutCancel(ctx)
-			v.Printed = &Printed{tell: func() ([]string, []string) { return tell(later, reader()) }}
+			v.Printed = &Printed{tell: func() ([]string, []string, bool) { return told(labels, reader, follow(later)) }}
 			steps.Unprinted()
 			v.Steps, v.Final = steps.Text(labels)
 		} else {
-			v.Steps, v.Final = tell(ctx, steps)
+			v.Steps, v.Final, _ = told(labels, reader, follow(ctx))
 		}
 		v.State = visible(p, final)
 		// Go stops the whole program, so no caller takes another step. The

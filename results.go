@@ -37,13 +37,16 @@ type Violation struct {
 	// In a Violation that ExpectViolation of a scenario returns, they only compare
 	// the states around each step. They leave out the Go line of each change, reads
 	// of false, 0 and "", and calls that a step entered again. Error has the checker
-	// look for those the first time it is called, and its text has them.
+	// look for those the first time it is called, and its text has them. If the
+	// checker could not, that text says so, and the next call of Error tries once
+	// more.
 	Steps []string
 	// State holds the final variable values. For "panic" (and fatal sync
 	// errors in a Model), it holds Go's message under "fatal error".
 	State map[string]string
 	// Final holds, for a Scenario check, one line for each object that a step
 	// made or changed, as the final state has it, in the words of the Go code.
+	// A field that has an object of its own has none while it is zero.
 	// Its last lines count the other objects, and the values of the check's
 	// own that Steps leaves out. It is nil for a Model check.
 	Final []string

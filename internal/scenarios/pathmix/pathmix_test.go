@@ -102,7 +102,15 @@ func (j *judgement) judge(text []string, step noted) {
 				if g := one[len(one)-1]; first <= last && !shown[i] && g.value == m[3] && (unknown || len(at) > 0 && one[0].line == at[len(at)-1]) {
 					shown[i], first = true, first+1
 					if unknown {
-						j.unknown[said] += fmt.Sprint(" ", g.line)
+						// The line that gave it this value, and no later one that gave
+						// it the same again.
+						from := 0
+						for k := range one {
+							if k == 0 || one[k].value != one[k-1].value {
+								from = one[k].line
+							}
+						}
+						j.unknown[said] += fmt.Sprint(" ", from)
 					}
 				}
 			}

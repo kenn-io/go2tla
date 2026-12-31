@@ -700,8 +700,8 @@ For a file outside the package, such as a library file, the position includes th
 | `a defers e.mu.Unlock() with e = election` | A `defer` statement ran, with the values the deferred call keeps. |
 | `A is about to return 1 from desk.locked` | The value of a `return` whose deferred calls have not run yet. A long value that the step shows for a variable is not repeated: `A is about to return what A's r is from desk.report`. |
 | `A has the result of load(...), not used yet: 3` | The result of a call whose surrounding expression has not finished yet. |
-| `a is woken with case 1: 7` | A channel operation of another caller woke this one: the `select` case that went ahead, and the value. For a closed channel, `, which is no value the channel gave, as the channel is closed` follows. |
-| `a goes on from its wait, woken with case 1: 7` | The woken caller ran on. |
+| `a's wait is over: it receives 7` | A channel operation of another caller let this one go on. For a sender it is `its send of 7 went through`, and for a channel that another caller closed `the channel it receives from was closed`. Where the caller waits in a `select` with several cases, `, case 2 of its select` follows. |
+| `a goes on from its wait` | That caller ran on. |
 
 When a value cannot be written in Go, or the model holds only part of it, the step shows it as the checker prints it, in the form `{checker: ...}`. The step cuts a long value to 60 characters around the change, followed by its full length. `Violation.State` holds the full value.
 

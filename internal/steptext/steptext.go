@@ -103,6 +103,9 @@ func (r *Reader) Ran(actors []string) { r.ran = actors }
 // Unprinted has the text say that the lines of Go are in the printed one.
 func (r *Reader) Unprinted() { r.left.unprinted = true }
 
+// Followed reports that the text has the way through every step.
+func (r *Reader) Followed() bool { return r.left.untraced == 0 }
+
 // Text gives each step under its line, and then the final state.
 func (r *Reader) Text(lines []string) (steps, final []string) {
 	for i, line := range lines {
@@ -963,9 +966,8 @@ func (s *step) changeChan(id string, t types.Type, was, is *node) bool {
 	return true
 }
 
-// wakes says what a channel operation left for a caller that waits: the case
-// of its select that went ahead, the value, whether the channel gave it, and
-// whether the channel was closed.
+// wakes says for whom a channel operation ended a wait. The model keeps the case
+// that went ahead, the value, whether the channel gave it, and whether it is open.
 func (s *step) wakes() {
 	s.part = own
 	if s.is.wake == nil {
@@ -982,30 +984,69 @@ func (s *step) wakes() {
 			continue
 		}
 		if is.text == "<<>>" {
-			s.say("%s goes on from its wait, woken with %s", actor, s.woken(old, s.was))
+			s.say("%s goes on from its wait", actor)
 			continue
 		}
-		s.say("%s is woken with %s", actor, s.woken(is, s.is))
+		s.say("%s", s.woken(actor, is))
 	}
 }
 
-func (s *step) woken(n *node, in state) string {
+// woken says what a channel operation did for a caller that waits. Whether the
+// caller waits to send or to receive, the queues of the channels have, until the
+// step that wakes it.
+func (s *step) woken(actor string, n *node) string {
 	if len(n.items) != 4 {
-		return s.raw(n.text, 0)
+		return actor + " is woken with " + s.raw(n.text, 0)
 	}
-	w := &writer{Reader: s.Reader, heap: in, shown: map[cellOf]bool{}}
-	if in.heap == s.is.heap {
-		w.later = s.writtenAfter
+	entries := 0
+	var sends, receives bool
+	var elem types.Type
+	for i, key := range s.was.heap.keys {
+		id, _ := tla.Unquote(key)
+		o := s.Reader.object(id)
+		c, isChan := under[*types.Chan](o.Type)
+		if o.Kind != extract.ChanObject || !isChan {
+			continue
+		}
+		for _, queue := range []string{"rq", "sq"} {
+			waiting, _ := s.was.heap.items[i].at(queue)
+			if waiting == nil {
+				continue
+			}
+			for _, one := range waiting.items {
+				who, ok1 := one.at("g")
+				at, ok2 := one.at("c")
+				if !ok1 || !ok2 || who.text != strconv.Quote(actor) {
+					continue
+				}
+				if entries++; at.text == n.items[0].text {
+					elem = c.Elem()
+					sends, receives = sends || queue == "sq", receives || queue == "rq"
+				}
+			}
+		}
 	}
-	value := w.value(n.items[1], nil)
-	text := "case " + n.items[0].text + ": " + value
-	if n.items[2].text != "TRUE" {
-		text += ", which is no value the channel gave"
+	value := s.after().value(n.items[1], elem)
+	gave, open := n.items[2].text == "TRUE", n.items[3].text == "FALSE"
+	text := ""
+	switch {
+	case sends && receives:
+	case sends && gave && open:
+		text = "its send of " + value + " went through"
+	case sends && !gave && !open:
+		text = "the channel it sends on was closed"
+	case receives && gave && open:
+		text = "it receives " + value
+	case receives && !gave && open:
+		text = "the channel it receives from was closed"
 	}
-	if n.items[3].text != "FALSE" {
-		text += ", as the channel is closed"
+	if text == "" {
+		return fmt.Sprintf("%s is woken with case %s: %s, given %v, open %v", actor, n.items[0].text, value, gave, open)
 	}
-	return text
+	if entries > 1 {
+		text += ", case " + n.items[0].text + " of its select"
+	}
+	return actor + "'s wait is over: " + text
 }
 
 // find reads a slot in a caller's locals.

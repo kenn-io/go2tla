@@ -5,12 +5,15 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"go.kenn.io/go2tla/internal/everystate"
+	"go.kenn.io/go2tla/internal/extract"
+	"go.kenn.io/go2tla/internal/steptext"
 )
 
 // The checker looks for the Go lines of an expected violation when somebody
@@ -81,5 +84,47 @@ func TestAWrapperCannotOutlastItsLimit(t *testing.T) {
 	start := time.Now()
 	if out := invokeChecker(ctx, wrapper); out.err == nil || time.Since(start) > 30*time.Second {
 		t.Errorf("want an error soon after the limit, got %v after %v", out.err, time.Since(start))
+	}
+}
+
+// A run for the lines that failed is made once more, for whoever prints the text
+// next. A third is not.
+func TestAFailedRunForTheLinesIsMadeOnceMore(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the wrapper around the checker is a shell script")
+	}
+	found, err := everystate.Find(t.Context(), os.Stderr)
+	Report(t, err)
+	for failures, want := range map[string][]bool{"1": {false, true, true}, "2": {false, false, false}} {
+		dir := t.TempDir()
+		runs, wrapper := filepath.Join(dir, "runs"), filepath.Join(dir, "everystate")
+		WriteTestFile(t, wrapper, "#!/bin/sh\ncase \"$*\" in *go2tla-steps-*) echo x >> '"+runs+"'; [ $(wc -l < '"+runs+"') -le "+failures+" ] && exit 9 ;; esac\nexec '"+found.Path+"' \"$@\"\n", 0o700)
+		t.Setenv("EVERYSTATE_BIN", wrapper)
+		broken := recorder("anyTimer", map[string]string{"AllOrAFailure": "allOrAFailure"})
+		broken.Actors["Recorder"] = "playTurnsAlone"
+		v := expectScenarioViolation(t, broken, "", "AllOrAFailure", nil)
+		for i, whole := range want {
+			if text := v.Error(); strings.Contains(text, "could not follow") == whole {
+				t.Errorf("%s failures, text %d: want it whole: %v\n%s", failures, i+1, whole, text)
+			}
+		}
+	}
+}
+
+// Whatever goes wrong while the text is made, the steps stay.
+func TestAPanicInTheTextLosesNoStep(t *testing.T) {
+	lines := []string{"Initial state", "A  a.go:1:1  starts"}
+	fails := func() (map[int][]extract.Ran, string) { panic("no such instruction") }
+	empty := func() *steptext.Reader {
+		return steptext.New(&extract.Program{}, []map[string]string{{}, {}}, func(text string) string { return text })
+	}
+	steps, _, whole := told(lines, empty, fails)
+	if len(steps) != 2 || !strings.HasPrefix(steps[1], lines[1]) || whole {
+		t.Errorf("without the way: got %q, whole %v", steps, whole)
+	}
+	broken := func() *steptext.Reader { panic("no reader") }
+	steps, final, whole := told(lines, broken, fails)
+	if !slices.Equal(steps, lines) || len(final) != 1 || !strings.Contains(final[0], "go2tla failed: no reader") || whole {
+		t.Errorf("without a text: got %q and %q, whole %v", steps, final, whole)
 	}
 }

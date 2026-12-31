@@ -125,20 +125,22 @@ func TestAReturnedValueIsNotRepeated(t *testing.T) {
 // A write to an array shows for everyone who has a part of it: the line of one
 // slice does not tell the holder of another that its elements changed.
 func TestAWriteToASharedArrayShows(t *testing.T) {
-	threeItems := func() *Shelf { return &Shelf{items: []int{1, 2, 3}} }
+	threeItems := func() *Shelf { return &Shelf{items: []int{1, 2, 3}, line: make(chan []int)} }
 	for name, test := range map[string]struct {
 		actors map[string]func(*Shelf)
 		rule   func(*Shelf) bool
 		shows  bool
 	}{
-		"held by another": {map[string]func(*Shelf){"Ann": (*Shelf).Send, "Bob": (*Shelf).Drop}, func(s *Shelf) bool { return s.count != 3 }, true},
-		"held by one":     {map[string]func(*Shelf){"Bob": (*Shelf).Drop}, func(*Shelf) bool { return !go2tla.Done("Bob") }, false},
+		"held by another":        {map[string]func(*Shelf){"Ann": (*Shelf).Send, "Bob": (*Shelf).Drop}, func(s *Shelf) bool { return s.count != 3 }, true},
+		"a result not used yet":  {map[string]func(*Shelf){"Ann": (*Shelf).Hand, "Bob": (*Shelf).Drop}, func(s *Shelf) bool { return s.count != 3 }, true},
+		"on its way to a caller": {map[string]func(*Shelf){"Ann": (*Shelf).Get, "Bob": (*Shelf).Give}, func(s *Shelf) bool { return s.count != 3 }, true},
+		"held by one":            {map[string]func(*Shelf){"Bob": (*Shelf).Drop}, func(*Shelf) bool { return !go2tla.Done("Bob") }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			text := strings.Join(scenariotest.Printed(t, go2tla.Scenario[*Shelf]{
 				Setup: threeItems, Actors: test.actors, Rules: map[string]func(*Shelf) bool{"Rule": test.rule},
 			}, "Rule").Steps, "\n")
-			if !strings.Contains(text, "Shelf.items: [1, 2, 3] -> [1, 3]") || strings.Contains(text, "Shelf.items[1] ([]int#1): 2 -> 3  (parts.go:127)") != test.shows ||
+			if !strings.Contains(text, "Shelf.items: [1, 2, 3] -> [1, 3]") || strings.Contains(text, "[1]: 2 -> 3  (parts.go:127)") != test.shows && strings.Contains(text, "Shelf.items[1] ([]int#1): 2 -> 3  (parts.go:127)") != test.shows ||
 				strings.Count(text, "2 -> 3") > 1 {
 				t.Errorf("want the write to the shared array: %v\n%s", test.shows, text)
 			}

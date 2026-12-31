@@ -56,9 +56,9 @@ func TestValuesThatReadTheSameShowTheCheckersText(t *testing.T) {
 	}
 }
 
-// What woke a caller is what the state before its next step held, not what the
-// caller has made of it since.
-func TestAWokenCallerGotTheEarlierValue(t *testing.T) {
+// The step in which a woken caller goes on claims nothing of what woke it. That
+// stands in the step that did, and the caller may have changed it since.
+func TestAWokenCallerGoesOn(t *testing.T) {
 	p := newProgram(t)
 	state := func(first, wake string) map[string]string {
 		return map[string]string{
@@ -68,7 +68,7 @@ func TestAWokenCallerGotTheEarlierValue(t *testing.T) {
 	}
 	before, after := state("1", fmt.Sprintf("<<1, [a |-> %q, o |-> 0, n |-> 1], TRUE, FALSE>>", idsID)), state("2", "<<>>")
 	text := joined(New(p, []map[string]string{before, after}, times).Changes(before, after))
-	if !strings.Contains(text, "A goes on from its wait, woken with case 1: [1]") {
+	if !strings.Contains(text, "A goes on from its wait") || strings.Contains(text, "wait, ") {
 		t.Errorf("got\n%s", text)
 	}
 }
@@ -207,6 +207,27 @@ func TestEqualLocksStayApart(t *testing.T) {
 	} {
 		if a, b := read(text); (a == b) != one || !same(a, b) {
 			t.Errorf("%s: read as one: %v, want %v", text, a == b, one)
+		}
+	}
+}
+
+// Closing a channel ends the wait of those who receive from it, and of those who
+// send on it, which then panic.
+func TestAClosedChannelEndsAWait(t *testing.T) {
+	p := newProgram(t)
+	state := func(closed, receivers, senders, wake string) map[string]string {
+		return map[string]string{
+			"goHeap":   fmt.Sprintf("(%q :> [buf |-> <<>>, cap |-> 0, closed |-> %s, rq |-> <<%s>>, sq |-> <<%s>>])", callsID, closed, receivers, senders),
+			"goLocals": "[A |-> <<>>]", "goPC": "[A |-> 0]", "goWake": "[A |-> " + wake + "]",
+		}
+	}
+	for want, test := range map[string]struct{ receivers, senders, wake string }{
+		"A's wait is over: the channel it receives from was closed": {`[g |-> "A", c |-> 1]`, "", "<<1, 0, FALSE, FALSE>>"},
+		"A's wait is over: the channel it sends on was closed":      {"", `[g |-> "A", c |-> 1, v |-> 5]`, "<<1, 0, FALSE, TRUE>>"},
+	} {
+		before, after := state("FALSE", test.receivers, test.senders, "<<>>"), state("TRUE", "", "", test.wake)
+		if text := joined(New(p, []map[string]string{before, after}, times).Changes(before, after)); !strings.Contains(text, want) {
+			t.Errorf("got\n%s\nwant %s", text, want)
 		}
 	}
 }

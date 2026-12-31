@@ -24,7 +24,9 @@ import (
 	"golang.org/x/tools/go/cfg"
 
 	"go.kenn.io/go2tla/internal/everystate"
+	"go.kenn.io/go2tla/internal/extract"
 	"go.kenn.io/go2tla/internal/oneway"
+	"go.kenn.io/go2tla/internal/steptext"
 	"go.kenn.io/go2tla/internal/telemetry"
 	"go.kenn.io/go2tla/internal/tla"
 )
@@ -372,20 +374,56 @@ type Violation struct {
 }
 
 // Printed is the text of a counterexample that costs another run of the checker,
-// which it makes when somebody asks for the text.
+// which it makes when somebody asks for the text. A run that did not follow every
+// step is made once more, for whoever asks next.
 type Printed struct {
-	once         sync.Once
-	tell         func() (steps, final []string)
+	mu sync.Mutex
+	// tell makes the run, and says whether it followed every step.
+	tell         func() (steps, final []string, whole bool)
+	tried        bool
 	steps, final []string
 }
 
 func (p *Printed) text() (steps, final []string) {
-	p.once.Do(func() {
-		p.steps, p.final = p.tell()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.tell == nil {
+		return p.steps, p.final
+	}
+	var whole bool
+	if p.steps, p.final, whole = p.tell(); whole || p.tried {
 		// It holds the program and the trace.
 		p.tell = nil
-	})
+	}
+	p.tried = true
 	return p.steps, p.final
+}
+
+// told writes the steps of a counterexample under their lines. follow asks the
+// checker for the way through each. A violation is found by then, so nothing that
+// goes wrong here may lose it: without the way, or without the text at all, it says
+// why.
+func told(lines []string, reader func() *steptext.Reader, follow func() (map[int][]extract.Ran, string)) (steps, final []string, whole bool) {
+	try := func(follow func() (map[int][]extract.Ran, string)) (failed string) {
+		defer func() {
+			if why := recover(); why != nil {
+				failed = oneLine(fmt.Sprintf("go2tla failed: %v", why))
+			}
+		}()
+		r := reader()
+		r.Paths(follow())
+		steps, final = r.Text(lines)
+		whole = r.Followed()
+		return ""
+	}
+	failed := try(follow)
+	if failed == "" {
+		return steps, final, whole
+	}
+	if again := try(func() (map[int][]extract.Ran, string) { return nil, failed }); again != "" {
+		steps, final = lines, []string{"(the steps do not say what changed: " + again + ")"}
+	}
+	return steps, final, false
 }
 
 func (v *Violation) Error() string {

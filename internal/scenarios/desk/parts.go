@@ -137,3 +137,32 @@ func (s *Shelf) Send() {
 	s.count = all[1]
 	s.mu.Unlock()
 }
+
+// Hand passes a list on that it read under the lock, beside a call that waits.
+func (s *Shelf) Hand() { s.count = second(s.snapshot(), s.wait()) }
+
+func (s *Shelf) snapshot() []int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.items
+}
+
+func (s *Shelf) wait() int {
+	s.mu.Lock()
+	s.mu.Unlock()
+	return 0
+}
+
+func second(list []int, by int) int { return list[1] + by }
+
+// Get waits for a list, and reads the second item.
+func (s *Shelf) Get() {
+	list := <-s.line
+	s.count = list[1]
+}
+
+// Give sends the list to somebody who waits for it, and takes an item out then.
+func (s *Shelf) Give() {
+	s.line <- s.items
+	s.Drop()
+}
