@@ -118,3 +118,34 @@ func TestObjectsAlikeShareALine(t *testing.T) {
 		t.Errorf("got %q, want %q", lines, want)
 	}
 }
+
+// A step whose instructions the checker did not tell names no line, and the
+// final state says so. The step in which all callers start is one of them.
+func TestAStepWithoutAPathIsCounted(t *testing.T) {
+	p := newProgram(t)
+	state := func(pc string) map[string]string {
+		return map[string]string{"goHeap": "<<>>", "goLocals": "[A |-> <<>>]", "goPC": "[A |-> " + pc + "]", "goWake": "[A |-> <<>>]"}
+	}
+	path := map[int][]extract.Ran{1: {{Actor: "A", PC: 1, Heap: "<<>>", Locals: "<<>>"}}}
+	for name, test := range map[string]struct {
+		from string
+		by   []string
+		path map[int][]extract.Ran
+		says bool
+	}{
+		"start without a path":  {"1", []string{"", ""}, nil, true},
+		"start with one":        {"1", []string{"", ""}, path, false},
+		"caller without a path": {"2", []string{"", "A"}, nil, true},
+		"no caller's step":      {"0", []string{"", ""}, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := New(p, []map[string]string{state(test.from), state("0")}, times)
+			r.Ran(test.by)
+			r.Path(test.path)
+			r.Step(1, "")
+			if final := joined(r.Final()); strings.Contains(final, "could not follow 1 of the steps") != test.says {
+				t.Errorf("want it said: %v\n%s", test.says, final)
+			}
+		})
+	}
+}

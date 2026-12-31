@@ -131,8 +131,7 @@ func (p *Program) Replay(actions []string, states []map[string]string) string {
 		for _, v := range variables {
 			fields = append(fields, v+" |-> "+state[v])
 		}
-		// The checker prints the least of its integers and cannot read it.
-		b.WriteString(strings.ReplaceAll("["+strings.Join(fields, ", ")+"]", "-2147483648", "(-2147483647 - 1)"))
+		b.WriteString(readable("[" + strings.Join(fields, ", ") + "]"))
 	}
 	b.WriteString(">>\nGoReplaySteps == <<")
 	for i, step := range steps {
@@ -163,6 +162,23 @@ GoReplayNext ==
 ====
 `, strings.Join(first, "\n  /\\ "), quote(replayMark), strings.Join(next, "\n     /\\ "))
 	return b.String()
+}
+
+// readable writes the least integer of the checker, which it prints and cannot
+// read, as a difference. A text that has the same digits stays.
+func readable(state string) string {
+	const least = "-2147483648"
+	out := edits{text: state}
+	for i := 0; i < len(state); i++ {
+		switch {
+		case state[i] == '"':
+			i = tla.SkipString(state, i)
+		case strings.HasPrefix(state[i:], least):
+			out.replace(i, i+len(least), "(-2147483647 - 1)")
+			i += len(least) - 1
+		}
+	}
+	return out.result()
 }
 
 // replayOperators take one step again. A state t holds the record s the

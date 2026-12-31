@@ -105,7 +105,7 @@ func (r *Reader) Step(n int, line string) string {
 	lines, left := r.changes(line, r.by(n), r.paths[n], r.states[n-1], r.states[n], func(actor, value string) bool { return r.gets(n, actor, value) })
 	r.left.passing += left.passing
 	r.left.working += left.working
-	if r.by(n) != "" && len(r.paths[n]) == 0 {
+	if len(r.paths[n]) == 0 && (r.by(n) != "" || r.starts(n)) {
 		r.left.untraced++
 	}
 	for _, change := range lines {
@@ -120,6 +120,17 @@ func (r *Reader) by(n int) string {
 		return r.ran[n]
 	}
 	return ""
+}
+
+// starts reports the step in which the callers run up to their first
+// synchronization point, which is no one caller's.
+func (r *Reader) starts(n int) bool {
+	for _, key := range r.states[n].pcs.keys {
+		if actor, _ := tla.Unquote(key); r.states[n-1].pc(actor) == 1 && r.states[n].pc(actor) != 1 {
+			return true
+		}
+	}
+	return false
 }
 
 // moved reports that a caller ran in the step between two states. One that
