@@ -1262,7 +1262,12 @@ func (f *flow) call(call *ast.CallExpr) {
 		f.compare(nil, token.LSS, f.from(call.Args[0]), f.from(call.Args[1]))
 		f.compare(nil, token.GTR, f.from(call.Args[0]), f.from(call.Args[1]))
 	case path == "maps" && name == "Copy":
-		f.assign(f.root(call.Args[0]), call.Args[1])
+		// The map may be what a function gives, as one that returns a field.
+		for _, to := range f.from(call.Args[0]) {
+			if to.steps == nil && !to.computed && !to.key {
+				f.assign(to.from, call.Args[1])
+			}
+		}
 	case path == "slices" && (name == "Contains" || name == "Index"):
 		f.compare(nil, token.EQL, f.from(call.Args[1]), f.from(call.Args[0]))
 	case path == "slices" || path == "maps":
