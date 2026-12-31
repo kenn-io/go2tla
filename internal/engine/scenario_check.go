@@ -138,10 +138,10 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		if at := wideNumber.FindString(v.message); v.status == "error" && at != "" {
 			return unfinished(reader + " reads " + at + extract.WideRead + ".")
 		}
-		// A rule compares a value the check made up with one that no value it
-		// tries settles.
+		// A rule or a state in Reached has a comparison that no value the check
+		// tries settles. The text names it and its place.
 		if _, why, ok := strings.Cut(v.message, extract.Unsettled); v.status == "error" && ok {
-			return unfinished("in a rule, " + strings.TrimRight(strings.TrimSpace(why), `"`))
+			return unfinished(strings.TrimRight(strings.TrimSpace(why), `"`))
 		}
 		// A rule missed in a map of a type a library gave.
 		if v.status == "error" && strings.Contains(v.message, extract.UnknownEntry) {

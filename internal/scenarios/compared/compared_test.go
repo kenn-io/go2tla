@@ -175,9 +175,12 @@ func TestACheckGoesOnWhereTheValuesSettleIt(t *testing.T) {
 	scenariotest.Breaks(t, fresh, (*box).unmade, "NoHit", noHit)
 }
 
-// A rule ends the check in the same way.
+// A rule ends the check in the same way, and so does a state in Reached.
 func TestARuleNoValueSettlesEndsTheCheck(t *testing.T) {
 	run := func(b *box) { b.n = number(b.in) * 10 }
 	under := func(b *box) bool { return b.n < 25 }
-	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Under", under), "in a rule, b.n < 25 at compared_test.go")
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, run, "Under", under), "b.n < 25 at compared_test.go")
+	check := scenariotest.One(fresh, run, "Any", func(*box) bool { return true })
+	check.Reached = map[string]func(*box) bool{"Under": under, "Over": func(b *box) bool { return b.n > 25 }}
+	scenariotest.UnfinishedBecause(t, check, "b.n > 25 at compared_test.go")
 }
