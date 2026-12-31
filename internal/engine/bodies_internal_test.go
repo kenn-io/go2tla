@@ -363,6 +363,49 @@ func TestBuildCacheAtTheSameTime(t *testing.T) {
 	group.Wait()
 }
 
+// Packages that import one library share its types. go/types completes some of
+// them when a check first asks, and reads them elsewhere without a lock
+// (go.dev/issue/81122), so two checks at once are a data race. A user sees it
+// as one of their own under go test -race.
+//
+// Each package here ranges over a strings.SplitSeq, whose iter.Seq[string]
+// comes incomplete. A race needs types nothing has used yet, so each round
+// loads new directories. CI runs this with -race, without which it only tests
+// that the packages load.
+func TestPackagesThatShareTypesLoadWithoutARace(t *testing.T) {
+	const count = 8
+	for range 3 {
+		files := map[string]string{"go.mod": "module example.org/m\n\ngo 1.24\n"}
+		caller := "package caller\n\n"
+		for i := range count {
+			name := fmt.Sprintf("p%d", i)
+			caller += fmt.Sprintf("import _ \"example.org/m/%s\"\n", name)
+			files[name+"/p.go"] = "package " + name + "\n\nimport \"strings\"\n\nfunc Count(s string) (n int) {\n\tfor range strings.SplitSeq(s, \",\") {\n\t\tn++\n\t}\n\treturn n\n}\n"
+		}
+		files["caller.go"] = caller
+		dir := t.TempDir()
+		for name, text := range files {
+			path := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			WriteTestFile(t, path, text, 0o644)
+		}
+		read := 0
+		for pkg, p := range mustParseIn(t, filepath.Join(dir, "caller.go")).graph {
+			if len(p.Errors) != 0 {
+				t.Errorf("%s: %v", pkg.Path(), p.Errors)
+			}
+			if p.TypesInfo != nil {
+				read++
+			}
+		}
+		if read != count+1 {
+			t.Errorf("read the bodies of %d packages, want %d", read, count+1)
+		}
+	}
+}
+
 type stamped struct {
 	at time.Time
 	id uuid.UUID
