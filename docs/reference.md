@@ -220,6 +220,38 @@ Install it with `go get -tool go.kenn.io/go2tla/cmd/go2tla` and run it as `go to
 | `init [-contract NAME] [-actors A,B] [-follow CALL=FUNCTION] FILE FUNCTION...` | Writes `NAME.tla`, `NAME.cfg` and `name_go2tla_test.go` beside `FILE`. One function is run by every actor. Several functions race, one actor each. `-follow` writes a `Follow` entry and offers the keys of the function the call runs. The test declares in `Sync` the built-in sync values it can follow, in a followed function too, spelled as the caller spells it. Without the types it declares nothing and lists the locks it found by name as a commented `Sync`. For a mutex or a `Once` whose sharing the types cannot tell, it writes both choices as comments. It refuses to overwrite a file and refuses a function it cannot model. A `go` statement a model must bind is written as a commented `Go` line with both choices, so the starter's first run stops on it at its line. |
 | `doctor` | Prints which checker a check runs, its version, and where it came from, and fetches `go2tla`'s own copy if there is none. Fails only if there is no checker or it does not run. Prints a warning for another version in `EVERYSTATE_BIN`. It reads the checker's standard output only, so warnings a version manager prints on standard error do not confuse it. |
 
+### `go2tla inspect`
+
+When you write a [`Model`](#type-model) by hand, run `go tool go2tla inspect FILE FUNCTION` to get the exact keys and `Sync` entries to copy into it.
+
+Here is the output of `go run ./cmd/go2tla inspect internal/engine/testdata/cache/cache.go cache.get`:
+
+```text
+cache.get  internal/engine/testdata/cache/cache.go:14
+
+Calls (Model.Calls keys):
+  "c.mu.Lock"                              line 15  (meaning from the Sync entry "c.mu")
+  "c.mu.Unlock"                            line 16  (deferred; meaning from the Sync entry "c.mu")
+  "load"                                   line 18
+
+Sync types (Model.Sync entries):
+  "c.mu": {Kind: go2tla.Mutex}             line 15  sync.Mutex, declared as cache.mu
+
+Assignments (Model.Assigns keys):
+  "c.value"                                line 18
+  "c.loaded"                               line 19
+
+Conditions (Model.Conditions keys):
+  "!c.loaded"                              line 17
+      or bind its part "c.loaded"
+```
+
+Each heading names the `Model` field it maps to, with every key spelled exactly as `Model` must spell it. `inspect` leaves out code that never runs, for example statements after a `return`, and binding it is an error.
+
+When a call can be followed, `inspect` prints a `-follow` suggestion beside it. For an interface call, it offers every method of that name in the directory, and you pick the one your test runs. You cannot bind a call inside a larger expression; `inspect` flags it as nested.
+
+Under `Sync types`, values you can declare in [`Model.Sync`](#go-sync-types) appear as map entries, and other sync values show the reason they have no built-in meaning. To include a [followed call](#followed-calls), pass `-follow CALL=FUNCTION`; `inspect` prints the followed function below the caller, with its keys spelled as the caller spells them.
+
 ## Binding rules
 
 Every key is matched against the source as `gofmt` prints it.
