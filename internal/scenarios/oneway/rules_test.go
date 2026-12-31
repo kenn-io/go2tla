@@ -1,6 +1,7 @@
 package oneway
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -96,6 +97,27 @@ func busyAndClosed(p *pool) bool {
 	return true
 }
 
+func inLocals(p *pool) bool {
+	running := p.running
+	limit := p.limit
+	if running < limit && running > 0 && p.closed {
+		return false
+	}
+	return true
+}
+
+func everyDesk(p *pool) bool {
+	if p.closed {
+		return true
+	}
+	for _, d := range go2tla.All[*desk]() {
+		if d.left < 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func byCase(p *pool) bool {
 	if p.running == 0 {
 		return p.peak == 0
@@ -133,6 +155,11 @@ func TestARuleThatIsNeverPutToTheTest(t *testing.T) {
 		// for.
 		"a forbidden state that begins": {busyAndClosed, "", ""},
 		"a rule for each case":          {byCase, "", ""},
+		// Two integers in variables of the rule say as much as two fields.
+		"a forbidden state, by variables": {inLocals, "", ""},
+		// The pool is open, so the early return is not what kept the rule
+		// from a desk.
+		"an early return before an empty loop": {everyDesk, "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for run, want := range map[string]string{"step": tc.step, "apart": tc.apart} {
@@ -216,11 +243,41 @@ func TestARuleOverObjects(t *testing.T) {
 	}
 }
 
+func seated(d *desk) bool {
+	for _, a := range go2tla.All[*clerk]() {
+		for _, s := range go2tla.All[*seat]() {
+			if a.holding && s.taken {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+type seat struct{ taken bool }
+
+// The loop that is named is the one that has no object.
+func TestARuleOverObjectsOfTwoTypes(t *testing.T) {
+	check := go2tla.Scenario[*desk]{
+		Setup:  func() *desk { return &desk{} },
+		Actors: map[string]func(*desk){"a": func(d *desk) { d.left++ }},
+		Rules:  map[string]func(*desk) bool{"Seated": seated},
+	}
+	line := untested + "  Seated  go2tla.All[*%s]()  is always empty, so the rule never came to  s.taken\n"
+	if got, want := text(t, check), fmt.Sprintf(line, "clerk"); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+	check.Actors["b"] = func(d *desk) { (&clerk{d: d}).take() }
+	if got, want := text(t, check), fmt.Sprintf(line, "seat"); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
 func visiting(run func(*lookups)) go2tla.Scenario[*lookups] {
 	return go2tla.Scenario[*lookups]{
-		Setup:  func() *lookups { return &lookups{} },
+		Setup:  func() *lookups { return &lookups{shown: &view{}} },
 		Actors: map[string]func(*lookups){"a": run},
-		Rules:  map[string]func(*lookups) bool{"Hits": func(l *lookups) bool { return l.hits >= 0 }},
+		Rules:  map[string]func(*lookups) bool{"Hits": func(l *lookups) bool { return l.hits >= 0 && l.shown.hits >= 0 }},
 	}
 }
 
@@ -245,6 +302,7 @@ func TestTheMostUsefulLineIsFirst(t *testing.T) {
 	got := text(t, visiting(func(l *lookups) { l.touch(0) }))
 	want := oneWay + `  n > 3  is never true
   l.last != nil  is never true
+  n > 6  is never true
   n > 2  is never true
   n > 1  is never true
   not listed: 1 other comparison with nil

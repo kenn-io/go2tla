@@ -36,7 +36,10 @@ type lookups struct {
 	last   *entry
 	note   *entry
 	size   int
+	shown  *view
 }
+
+type view struct{ hits, other int }
 
 type entry struct{ n int }
 
@@ -85,6 +88,9 @@ func (l *lookups) touch(n int) string {
 	}
 	if l.note != nil {
 		l.size = l.note.n
+	}
+	if n > 6 {
+		*l.shown = view{hits: n}
 	}
 	return text
 }

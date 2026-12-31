@@ -13,9 +13,26 @@ import (
 // ruleMarks finds the conditions of a rule, at which of them it can return
 // false, and the guards that can keep it from those.
 type ruleMarks struct {
-	t     *translator
-	rule  *oneway.Rule
+	t    *translator
+	rule *oneway.Rule
+	// parts holds the conditions with a mark, and loops the ranges with one.
 	parts map[ast.Expr]int
+	loops map[*ast.RangeStmt]int
+	count int
+}
+
+// of marks what the rule writes for a condition or, with TRUE, for an object
+// of a loop.
+func (m *ruleMarks) of(n int, text string) string { return m.rule.Of(n, text) }
+
+// object marks that a loop has an object, in front of what it asks of each.
+func (t *translator) object(s *ast.RangeStmt, pred string) string {
+	if t.marks != nil {
+		if n, ok := t.marks.loops[s]; ok {
+			return "(" + t.marks.of(n, "TRUE") + " /\\ " + pred + ")"
+		}
+	}
+	return pred
 }
 
 // leadsTo is what a rule does next: it returns true, returns false, or reads
@@ -33,8 +50,8 @@ func (t *translator) markRule(name string, body *ast.BlockStmt) {
 		return
 	}
 	if r := t.model.p.marks.Rule(name); r != nil {
-		t.marks = &ruleMarks{t: t, rule: r, parts: map[ast.Expr]int{}}
-		t.marks.block(body.List, breaks, where{top: true, open: true})
+		t.marks = &ruleMarks{t: t, rule: r, parts: map[ast.Expr]int{}, loops: map[*ast.RangeStmt]int{}}
+		t.marks.block(body.List, breaks, where{top: true, open: true, first: true, outer: -1})
 	}
 }
 
@@ -45,6 +62,10 @@ type where struct {
 	// open is set while no condition around the statement says anything about
 	// the state the rule is about.
 	open bool
+	// first is set for the first thing a rule does, and for the first thing in
+	// the loop of the part outer, where that is the first thing itself.
+	first bool
+	outer int
 }
 
 // block walks statements that go on to next at their end.
@@ -71,27 +92,34 @@ func (m *ruleMarks) block(stmts []ast.Stmt, next leadsTo, in where) {
 		}
 		after := m.enters(rest, next)
 		then, otherwise := m.enters(s.Body.List, after), m.enters(elseOf(s), after)
-		cond := m.add(s.Cond)
+		m.add(s.Cond)
 		m.fails(s.Cond, then, otherwise, in.open)
 		inside := where{open: in.open && !m.telling(s.Cond)}
-		from := len(m.parts)
+		from := m.count
 		m.block(s.Body.List, after, inside)
 		if body := m.since(from); len(body) > 0 && s.Else == nil && after == holds && in.open {
 			m.pattern(operandsOf(s.Cond, token.LAND), body)
 		}
 		m.block(elseOf(s), after, inside)
-		from = len(m.parts)
+		from = m.count
+		in.first = false
 		m.block(rest, next, in)
 		if behind := m.since(from); in.top && s.Else == nil && then == holds && !m.alternatives(s.Cond, behind) {
-			m.guard(s.Cond, false, cond, behind, true)
+			m.guard(s.Cond, false, behind, true)
 		}
 		return
 	case *ast.RangeStmt:
-		from := len(m.parts)
-		m.block(s.Body.List, m.enters(rest, next), where{open: in.open})
-		if in.top && from == 0 {
-			m.rule.Loop(m.condition(s.X), m.since(from))
+		body := where{open: in.open, first: in.first}
+		if in.first {
+			body.outer = m.part(m.condition(s.X))
+			m.loops[s] = body.outer
 		}
+		from := m.count
+		m.block(s.Body.List, m.enters(rest, next), body)
+		if in.first {
+			m.rule.Loop(body.outer, in.outer, m.since(from))
+		}
+		in.first = false
 	case *ast.BlockStmt:
 		m.block(slices.Concat(s.List, rest), next, in)
 		return
@@ -135,20 +163,23 @@ func (m *ruleMarks) condition(e ast.Expr) oneway.Condition {
 	return oneway.Condition{Pos: m.t.model.position(e.Pos()), Text: types.ExprString(e)}
 }
 
+func (m *ruleMarks) part(c oneway.Condition) int {
+	m.count++
+	return m.rule.Part(c)
+}
+
 // add gives the operands of a condition their numbers, in Go's order.
-func (m *ruleMarks) add(e ast.Expr) []int {
-	from := len(m.parts)
+func (m *ruleMarks) add(e ast.Expr) {
 	operands(e, func(x ast.Expr) {
 		if m.t.info.Types[x].Value == nil {
-			m.parts[x] = m.rule.Part(m.condition(x))
+			m.parts[x] = m.part(m.condition(x))
 		}
 	})
-	return m.since(from)
 }
 
 func (m *ruleMarks) since(from int) []int {
 	var added []int
-	for n := from; n < len(m.parts); n++ {
+	for n := from; n < m.count; n++ {
 		added = append(added, n)
 	}
 	return added
@@ -208,7 +239,7 @@ func (m *ruleMarks) fails(e ast.Expr, yes, no leadsTo, open bool) leadsTo {
 // did not, the code may well keep the forbidden state away, as a lock does.
 func (m *ruleMarks) pattern(all []ast.Expr, then []int) {
 	for i, x := range all {
-		m.guard(x, true, m.partsOf(x), slices.Concat(m.partsOf(all[i+1:]...), then), false)
+		m.guard(x, true, slices.Concat(m.partsOf(all[i+1:]...), then), false)
 		if m.telling(x) {
 			return
 		}
@@ -222,12 +253,12 @@ func (m *ruleMarks) implications(all []ast.Expr) {
 		behind := m.partsOf(all[i+1:]...)
 		guard := ast.Unparen(x)
 		if not, ok := guard.(*ast.UnaryExpr); ok && not.Op == token.NOT {
-			m.guard(ast.Unparen(not.X), true, m.partsOf(x), behind, false)
+			m.guard(not.X, true, behind, false)
 			continue
 		}
 		c, ok := guard.(*ast.BinaryExpr)
 		if ok && (c.Op == token.NEQ || c.Op == token.EQL && (m.isNil(c.X) || m.isNil(c.Y) || m.orders(c.X, all[i+1:]))) {
-			m.guard(x, false, m.partsOf(x), behind, false)
+			m.guard(x, false, behind, false)
 		}
 	}
 }
@@ -266,15 +297,24 @@ func (m *ruleMarks) alternatives(cond ast.Expr, behind []int) bool {
 	return true
 }
 
-func (m *ruleMarks) guard(e ast.Expr, way bool, parts, next []int, early bool) {
-	if len(parts) > 0 && len(next) > 0 {
-		m.rule.Guard(m.condition(e), way, parts, next, early)
+// guard gives a guard made of several conditions a mark of its own, for its
+// answer as a whole.
+func (m *ruleMarks) guard(e ast.Expr, way bool, next []int, early bool) {
+	e = ast.Unparen(e)
+	if len(next) == 0 || m.t.info.Types[e].Value != nil {
+		return
 	}
+	n, ok := m.parts[e]
+	if !ok {
+		n = m.part(m.condition(e))
+		m.parts[e] = n
+	}
+	m.rule.Guard(n, way, next, early)
 }
 
 // telling reports a condition that says something of the state the rule is
 // about: more than that a caller is done, that a pointer is or is not nil, or
-// that two objects are not the same one.
+// that two pointers are not the same one.
 func (m *ruleMarks) telling(e ast.Expr) bool {
 	tells := false
 	operands(e, func(x ast.Expr) {
@@ -284,7 +324,8 @@ func (m *ruleMarks) telling(e ast.Expr) bool {
 		case *ast.BinaryExpr:
 			_, a := ast.Unparen(x.X).(*ast.Ident)
 			_, b := ast.Unparen(x.Y).(*ast.Ident)
-			tells = tells || !(a && b) && !m.isNil(x.X) && !m.isNil(x.Y)
+			_, pointers := m.t.info.TypeOf(x.X).Underlying().(*types.Pointer)
+			tells = tells || !(a && b && pointers) && !m.isNil(x.X) && !m.isNil(x.Y)
 		default:
 			tells = true
 		}

@@ -136,6 +136,10 @@ func TestTheListIsCut(t *testing.T) {
 	if long := r.Text(""); !strings.Contains(long, "line 11") || strings.Contains(long, "more") {
 		t.Errorf("want all, got %s", long)
 	}
+	rules := Report{Rules: slices.Repeat([]string{"R  a"}, Most+1)}
+	if text := rules.Text("ask for all"); !strings.HasSuffix(text, "\n  and 1 more: ask for all") || strings.Contains(text, "one way") {
+		t.Errorf("want the rule that was cut under the rules, got %s", text)
+	}
 	r.Conditions = r.Conditions[:8]
 	if whole := r.Text("ask for all"); strings.Contains(whole, "more") {
 		t.Errorf("ten lines fit, got %s", whole)

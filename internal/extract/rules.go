@@ -228,7 +228,7 @@ func (t *translator) block(stmts []ast.Stmt, next string, search bool) string {
 				return "FALSE"
 			}
 		}
-		pred := t.rangeExists(rng, s.Body.List)
+		pred := t.rangeExists(rng, s)
 		cont := t.block(rest, next, search)
 		if rng.empty {
 			return cont
@@ -302,17 +302,18 @@ func nestedSearch(body []ast.Stmt) (*ast.RangeStmt, ast.Expr) {
 // nonempty. A leading test independent of the inner object can therefore
 // run once, before that range. Later tests must also be safe to evaluate
 // without the guards that precede them.
-func (t *translator) rangeExists(outer rangeInfo, body []ast.Stmt) string {
+func (t *translator) rangeExists(outer rangeInfo, s *ast.RangeStmt) string {
+	body := s.Body.List
 	loop, condition := nestedSearch(body)
 	if loop == nil {
-		return outer.exists(t.block(body, "FALSE", true))
+		return outer.exists(t.object(s, t.block(body, "FALSE", true)))
 	}
 	inner, ok := t.ranged(loop)
 	if !ok {
 		return "FALSE"
 	}
 	if outer.typeKey != inner.typeKey {
-		return outer.exists(inner.exists(t.block(loop.Body.List, "FALSE", true)))
+		return outer.exists(t.object(s, inner.exists(t.object(loop, t.block(loop.Body.List, "FALSE", true)))))
 	}
 	var before, inside []string
 	// Descend only through parentheses and conjunctions, in Go's order.
@@ -337,11 +338,11 @@ func (t *translator) rangeExists(outer rangeInfo, body []ast.Stmt) string {
 	if len(inside) == 0 {
 		inside, before = before, nil
 	}
-	pred := inner.exists(strings.Join(inside, " /\\ "))
+	pred := inner.exists(t.object(loop, strings.Join(inside, " /\\ ")))
 	if len(before) != 0 {
 		pred = strings.Join(before, " /\\ ") + " /\\ " + pred
 	}
-	return outer.exists(pred)
+	return outer.exists(t.object(s, pred))
 }
 
 // safeToHoist reports whether expr can be evaluated ahead of earlier conjuncts
@@ -515,7 +516,7 @@ func (t *translator) expr(e ast.Expr) string {
 	text := t.plain(e)
 	if t.marks != nil {
 		if n, ok := t.marks.parts[e]; ok {
-			return t.marks.rule.Of(n, text)
+			return t.marks.of(n, text)
 		}
 	}
 	return text

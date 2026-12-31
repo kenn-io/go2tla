@@ -197,6 +197,14 @@ func (c *codeReader) effect(e oneway.Effect) { c.code.Effect = max(c.code.Effect
 // write notes a write to a place. One in a local variable is nobody else's.
 func (c *codeReader) write(to ast.Expr) {
 	info := c.l.home.Info
+	// A struct is stored whole, and so are the fields a rule reads of it.
+	defer func(before oneway.Effect) {
+		if c.code.Effect == oneway.SharedWrite && c.holdsRuleField(info.TypeOf(to)) {
+			c.effect(oneway.RuleWrite)
+		}
+		c.effect(before)
+	}(c.code.Effect)
+	c.code.Effect = oneway.NoWrite
 	switch x := ast.Unparen(to).(type) {
 	case *ast.Ident:
 		if v, ok := info.Uses[x].(*types.Var); ok && v.Pkg() != nil && v.Parent() == v.Pkg().Scope() {
@@ -219,20 +227,32 @@ func (c *codeReader) write(to ast.Expr) {
 		}
 		_, pointer := info.TypeOf(x.X).Underlying().(*types.Pointer)
 		if !pointer && !sel.Indirect() {
-			before := c.code.Effect
-			c.code.Effect = oneway.NoWrite
-			c.write(x.X)
-			shared := c.code.Effect > oneway.NoWrite
-			c.effect(before)
-			if !shared {
+			if c.write(x.X); c.code.Effect == oneway.NoWrite {
 				return
 			}
+			c.code.Effect = oneway.NoWrite // this field alone is set
 		}
 		c.effect(oneway.SharedWrite)
 		if v, ok := sel.Obj().(*types.Var); ok && c.l.ruleFields[v.Origin()] {
 			c.effect(oneway.RuleWrite)
 		}
 	}
+}
+
+func (c *codeReader) holdsRuleField(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	st, ok := t.Underlying().(*types.Struct)
+	if !ok {
+		return false
+	}
+	for f := range st.Fields() {
+		if c.l.ruleFields[f.Origin()] || c.holdsRuleField(f.Type()) {
+			return true
+		}
+	}
+	return false
 }
 
 // fieldsRead gives the fields the rules name.

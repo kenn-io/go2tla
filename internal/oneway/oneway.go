@@ -407,30 +407,30 @@ func (r Report) Text(more string) string {
 	if r.Unread {
 		return "go2tla: the rules hold, but the checker's answer about which conditions went only one way is missing or cannot be read"
 	}
-	rules, conditions, cut := r.Rules, r.Conditions, 0
+	rules, conditions := r.Rules, r.Conditions
 	if more != "" {
 		rules = rules[:min(len(rules), Most)]
 		conditions = conditions[:min(len(conditions), Most-len(rules))]
-		cut = len(r.Rules) + len(r.Conditions) - len(rules) - len(conditions)
 	}
-	var b strings.Builder
-	if len(rules) > 0 {
-		b.WriteString("go2tla: the rules hold, but these were not put to the test in any state:\n  " + strings.Join(rules, "\n  "))
-	}
-	var rest []string
-	if cut > 0 {
-		rest = append(rest, fmt.Sprintf("and %d more: %s", cut, more))
-	}
-	if left := r.left(); left != "" {
-		rest = append(rest, "not listed: "+left)
-	}
-	if lines := slices.Concat(conditions, rest); len(lines) > 0 {
-		if b.Len() > 0 {
-			b.WriteByte('\n')
+	section := func(heading string, shown, all []string, rest string) string {
+		lines := slices.Clone(shown)
+		if cut := len(all) - len(shown); cut > 0 {
+			lines = append(lines, fmt.Sprintf("and %d more: %s", cut, more))
 		}
-		b.WriteString("go2tla: the rules hold, but these conditions only ever went one way:\n  " + strings.Join(lines, "\n  "))
+		if rest != "" {
+			lines = append(lines, "not listed: "+rest)
+		}
+		if len(lines) == 0 {
+			return ""
+		}
+		return "go2tla: the rules hold, but " + heading + ":\n  " + strings.Join(lines, "\n  ")
 	}
-	return b.String()
+	text := section("these were not put to the test in any state", rules, r.Rules, "")
+	code := section("these conditions only ever went one way", conditions, r.Conditions, r.left())
+	if text != "" && code != "" {
+		text += "\n"
+	}
+	return text + code
 }
 
 func (r Report) left() string {
