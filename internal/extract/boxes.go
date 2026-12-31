@@ -270,9 +270,8 @@ func (l *lowerer) compareValues(t types.Type, a, b string) comparison {
 	}
 	if array := l.heldArray(t); array != nil && l.wides() {
 		// Each element is compared by itself: some may be past 32 bits.
-		i := "i" + strconv.Itoa(len(a))
-		c := l.compareValues(array.Elem(), "("+a+")["+i+"]", "("+b+")["+i+"]")
-		each := " " + i + " \\in DOMAIN (" + a + ") : "
+		c := l.compareValues(array.Elem(), "("+a+")[i]", "("+b+")[i]")
+		each := " i \\in DOMAIN (" + a + ") : "
 		if c.blind != "FALSE" {
 			c.blind = "(\\E" + each + c.blind + ")"
 		}

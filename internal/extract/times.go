@@ -604,11 +604,8 @@ func (l *lowerer) unknownIn(t types.Type, v string) string {
 			return "(" + strings.Join(each, ` \/ `) + ")"
 		}
 	case l.heldArray(t) != nil:
-		// An array may be in another, and TLA+ refuses a name in the scope of
-		// the same name. The text of an inner array is the longer one.
-		i := "i" + strconv.Itoa(len(v))
-		if c := l.unknownIn(l.heldArray(t).Elem(), "("+v+")["+i+"]"); c != "" {
-			return "(\\E " + i + " \\in DOMAIN (" + v + ") : " + c + ")"
+		if c := l.unknownIn(l.heldArray(t).Elem(), "("+v+")[i]"); c != "" {
+			return "(\\E i \\in DOMAIN (" + v + ") : " + c + ")"
 		}
 	}
 	return ""

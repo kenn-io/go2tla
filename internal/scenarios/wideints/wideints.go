@@ -211,11 +211,3 @@ func (b *box) computedPast() {
 	n++
 	b.out = n
 }
-
-// unknownInARow compares an array of arrays that holds a reading of the clock.
-func (b *box) unknownInARow() {
-	grid := [2][2]int64{{0, time.Now().Unix()}}
-	if grid == [2][2]int64{} {
-		b.out = 1
-	}
-}

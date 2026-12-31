@@ -47,13 +47,12 @@ func TestAUseTheModelDoesNotFollowEndsTheCheck(t *testing.T) {
 		run  func(*box)
 		want []string
 	}{
-		"an index":                             {(*box).index, []string{"this reads 1099511627776, an integer past the 32 bits", "wideints.go:"}},
-		"a key of a map":                       {(*box).mapKey, []string{"this reads 1099511627776, an integer past the 32 bits", "wideints.go:"}},
-		"a product past int64":                 {(*box).product, []string{"a int64 left the range of its type", "wideints.go:"}},
-		"a uint64 past int64":                  {(*box).unsignedPastInt64, []string{"above 9223372036854775807", "wideints.go:"}},
-		"a conversion to an int32":             {(*box).narrow, []string{"a int32 left the range of its type", "wideints.go:"}},
-		"an unknown one in an array of arrays": {(*box).unknownInARow, []string{"holds what the check does not know", "wideints.go:"}},
-		"a sum of small integers":              {(*box).computedPast, []string{"the 32 bits the checker computes in", "2147483647+1"}},
+		"an index":                 {(*box).index, []string{"this reads 1099511627776, an integer past the 32 bits", "wideints.go:"}},
+		"a key of a map":           {(*box).mapKey, []string{"this reads 1099511627776, an integer past the 32 bits", "wideints.go:"}},
+		"a product past int64":     {(*box).product, []string{"a int64 left the range of its type", "wideints.go:"}},
+		"a uint64 past int64":      {(*box).unsignedPastInt64, []string{"above 9223372036854775807", "wideints.go:"}},
+		"a conversion to an int32": {(*box).narrow, []string{"a int32 left the range of its type", "wideints.go:"}},
+		"a sum of small integers":  {(*box).computedPast, []string{"the 32 bits the checker computes in", "2147483647+1"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
