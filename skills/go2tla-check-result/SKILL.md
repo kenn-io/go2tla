@@ -1,6 +1,6 @@
 ---
 name: go2tla-check-result
-description: Act on the output of a go2tla model check. Use when a `TestGo2tla...` test or a test that calls `go2tla.Verify` or `ExpectViolation` fails, skips or stops, or when output says "violated after N steps", "deadlock after", "the scenario cannot be read", "Nothing was proven" or "go2tla has no Everystate checker to run".
+description: Act on the output of a go2tla model check. Use when a `TestGo2tla...` test or a test that calls `go2tla.Verify` or `ExpectViolation` fails, skips or stops, or when output says "violated after N steps", "deadlock after", "no order of the callers reaches", "the scenario cannot be read", "Nothing was proven" or "go2tla has no Everystate checker to run".
 ---
 
 # Act on a go2tla result
@@ -12,12 +12,13 @@ Only a finished search says anything about the code. Sort the output first:
 | `invariant X violated after N steps` | An order of the callers breaks the rule | [Violation](#violation) |
 | `deadlock after N steps` | Every caller left is stuck. The `waits at` lines say where | [Violation](#violation) |
 | `the program stopped after N steps` | A panic or a fatal error in Go, such as an unlock of an unlocked mutex | [Violation](#violation) |
+| `no order of the callers reaches X` | The rules hold, but the scenario never gets to a state it names in `Reached` | [Unreached](#unreached) |
 | `expected X to fail` | A control did not fail as it must | [Control](#control) |
 | `the scenario cannot be read` | A refusal. Nothing ran | [Refusal](#refusal) |
 | `Nothing was proven` | The search stopped early | [Unfinished](#unfinished) |
 | `--- SKIP`, `go2tla has no Everystate checker to run` | No checker. Nothing ran | [Checker](#checker) |
 
-The rule, the control and the code under test are the evidence. Keep all three as strong as you found them. If the only way you see to a pass is to loosen a rule, delete a control, or stub the function whose order is being checked, stop and tell the user what the check says.
+The rule, the control and the code under test are the evidence. Keep all three as strong as you found them, and so the states in `Reached`. If the only way you see to a pass is to loosen a rule, delete a control, drop a state from `Reached`, or stub the function whose order is being checked, stop and tell the user what the check says.
 
 ## Violation
 
@@ -39,9 +40,18 @@ Then open those lines and decide which of these it is:
 - **The scenario allows what production cannot do**, such as a start that no constructor makes or a library value that never comes. Correct `Setup` or add a stub, and name the code that rules it out.
 - **The rule says something the code never promised.** Tell the user before you change it, with the line that shows what is promised.
 
+## Unreached
+
+The search finished and no rule broke, but it says nothing about the states the message names. Find out what keeps the callers away, in this order:
+
+- **The setup**: the callers do not compete. Give them one item, not five.
+- **A sampled result**: a branch that needs `n >= 10` is never taken, because the check made up -1, 0 or 1. Add a stub that returns the value that matters.
+- **The code**: the state cannot happen, such as a refusal the code never gives. Then the test expects something the code does not do. Tell the user before you take the state out.
+
 ## Control
 
 - `every interleaving satisfies`: the control is no weaker than the real code, or the scenario never gets to the race. Code with no lock is one step, so the control has to give up the lock after the look and take it back for the write. Then look at the setup: the callers must compete for the last item.
+- `expected X to fail, got: ... no order of the callers reaches Y`: the rule holds because the control never gets to the state. Treat it as [Unreached](#unreached).
 - `expected X to fail, got: ... Y violated`: another rule broke first. Give the control only the rule it is about.
 
 ## Refusal

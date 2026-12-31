@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"go.kenn.io/go2tla/internal/extract"
+	"go.kenn.io/go2tla/internal/reach"
 	"go.kenn.io/go2tla/internal/tla"
 )
 
@@ -52,13 +53,16 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 	// without crossing an INSTANCE boundary.
 	var contractModule string
 	var goRules []extract.TranslatedRule
+	var reached reach.States
 	switch {
 	case contract == "" && len(s.rules) == 0:
 		return errors.New("go2tla: a scenario check needs rules: state them in Go in Rules, or give the path of a .tla contract in Contract (a SourceScenario takes only Contract)")
 	case contract != "" && len(s.rules) > 0:
 		return errors.New("go2tla: the scenario has both Rules and Contract, and a check takes its rules from one: remove Rules or Contract")
+	case contract != "" && len(s.reached) > 0:
+		return errors.New("go2tla: the scenario has both Reached and Contract, and Reached works only beside Rules: state the rules in Go, or remove Reached")
 	case contract == "":
-		if goRules, err = s.goRuleExprs(p); err != nil {
+		if goRules, reached, err = s.goRuleExprs(p); err != nil {
 			return err
 		}
 	default:
@@ -79,14 +83,18 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 	if contract != "" && p.Unknowns() {
 		config.data = append(config.data, "INVARIANT "+extract.KnownState+"\n"...)
 	}
+	config.data = append(config.data, reached.Config()...)
+	marks, printing := p.Marks().Module()
+	config.data = append(config.data, printing...)
 	if err := check.stage(config, companionModule{name: extract.DataModule + ".tla", source: p.Data}); err != nil {
 		return err
 	}
-	marks, printing := p.Marks().Module()
-	check.config.data = append(check.config.data, printing...)
-	report, err := check.run(ctx, strings.TrimSuffix(p.Flow(contractModule, defs), "====\n")+marks+"====\n")
+	report, err := check.run(ctx, p.Flow(contractModule, defs+reached.Definitions()+marks))
 	if err == nil && check.oneWay != nil {
 		*check.oneWay = p.Marks().Read(report.printed)
+	}
+	if err == nil {
+		return unreached(reached, report.printed)
 	}
 	unfinished := func(reason string) *Unfinished {
 		return &Unfinished{Contract: contract, Limit: check.maxStates, States: report.Distinct, Depth: report.Depth - 1, Reason: readableNumbers(reason), Scenario: true}
@@ -106,6 +114,10 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 			v.names[i] = cmp.Or(rules[name], name)
 		}
 	case *checkerFailure:
+		reader := "the code or a rule"
+		if name := reached.Failed(v.message); name != "" {
+			reader = "the state " + name + " in Reached"
+		}
 		// A contract asked for the objects of a type the package does not have.
 		if v.status == "error" && strings.Contains(v.message, extract.NoType) {
 			_, asked, _ := strings.Cut(v.message, "the second argument was:")
@@ -119,12 +131,12 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		}
 		// The checker stopped at a number or a text the check does not know.
 		if at := unknownValue.FindStringSubmatch(v.message); v.status == "error" && at != nil {
-			return unfinished("the code or a rule reads " + at[1] + p.UnknownRead() + ".")
+			return unfinished(reader + " reads " + at[1] + p.UnknownRead() + ".")
 		}
 		// A contract, or an operator with no form for it, read an integer past 32
 		// bits.
 		if at := wideNumber.FindString(v.message); v.status == "error" && at != "" {
-			return unfinished("the code or a rule reads " + at + extract.WideRead + ".")
+			return unfinished(reader + " reads " + at + extract.WideRead + ".")
 		}
 		// A rule missed in a map of a type a library gave.
 		if v.status == "error" && strings.Contains(v.message, extract.UnknownEntry) {

@@ -1,12 +1,14 @@
 package telemetry
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -17,6 +19,7 @@ import (
 
 	"go.kenn.io/go2tla"
 	"go.kenn.io/go2tla/internal/scenariotest"
+	"go.kenn.io/go2tla/internal/telemetry"
 )
 
 // collector is an OTLP/HTTP endpoint that keeps what it is sent.
@@ -212,4 +215,103 @@ func attr(attrs []*commonpb.KeyValue, key string) *commonpb.AnyValue {
 		}
 	}
 	return nil
+}
+
+// Naming states to reach changes nothing about the search: it finds the same
+// states over the same steps and ends the same way. Only a check that would
+// pass can have another outcome.
+func TestReachedLeavesTheSearchAsItWas(t *testing.T) {
+	scenariotest.Checker(t)
+	collector.Lock()
+	collector.spans = nil
+	collector.Unlock()
+	checks := map[string]struct {
+		run     func(*counter)
+		options []go2tla.Option
+	}{
+		"pass":       {run: (*counter).add},
+		"violation":  {run: (*counter).addRelocked},
+		"deadlock":   {run: func(c *counter) { c.mu.Lock() }},
+		"panic":      {run: func(c *counter) { c.add(); c.mu.Unlock() }},
+		"unfinished": {run: (*counter).add, options: []go2tla.Option{go2tla.MaxStates(3)}},
+	}
+	counted := func(c *counter) bool { return c.n == 1 }
+	returned := func(c *counter) bool { return go2tla.Done("A") }
+	never := func(c *counter) bool { return c.n == 9 }
+	reached := map[string]map[string]func(*counter) bool{
+		"without": nil,
+		"met":     {"Counted": counted, "Returned": returned},
+		"missed":  {"Counted": counted, "Never": never},
+	}
+	for name, check := range checks {
+		for with, states := range reached {
+			t.Run(name+"/"+with, func(t *testing.T) {
+				// The context names the check in its spans.
+				err := go2tla.Scenario[*counter]{
+					Setup:   fresh,
+					Actors:  map[string]func(*counter){"A": check.run, "B": check.run},
+					Rules:   map[string]func(*counter) bool{"Added": added},
+					Reached: states,
+				}.Check(telemetry.WithScenario(t.Context(), t.Name()), check.options...)
+				if passes := name == "pass" && with != "missed"; passes != (err == nil) {
+					t.Errorf("the check ends with %v", err)
+				}
+			})
+		}
+	}
+	if err := go2tla.FlushTelemetry(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	// The spans of one check share a trace.
+	names, outcomes, searches := map[string]string{}, map[string]string{}, map[string]string{}
+	collector.Lock()
+	defer collector.Unlock()
+	for _, req := range collector.spans {
+		for _, rs := range req.ResourceSpans {
+			for _, ss := range rs.ScopeSpans {
+				for _, s := range ss.Spans {
+					trace := string(s.TraceId)
+					switch s.Name {
+					case "go2tla.check":
+						names[trace] = attr(s.Attributes, "go2tla.scenario").GetStringValue()
+						outcomes[names[trace]] = attr(s.Attributes, "go2tla.outcome").GetStringValue()
+					case "go2tla.everystate":
+						searches[trace] = fmt.Sprintf("%s: %d distinct, %d generated, depth %d, queue %d", attr(s.Attributes, "go2tla.status").GetStringValue(),
+							attr(s.Attributes, "go2tla.distinct").GetIntValue(), attr(s.Attributes, "go2tla.generated").GetIntValue(),
+							attr(s.Attributes, "go2tla.depth").GetIntValue(), attr(s.Attributes, "go2tla.queue").GetIntValue())
+					}
+				}
+			}
+		}
+	}
+	found := map[string]string{}
+	for trace, name := range names {
+		found[name] = searches[trace]
+	}
+	different := map[string]bool{}
+	for name := range checks {
+		plain := t.Name() + "/" + name + "/without"
+		if found[plain] == "" || strings.Contains(found[plain], " 0 distinct") {
+			t.Errorf("%s: the search says %q", name, found[plain])
+		}
+		different[found[plain]] = true
+		for with := range reached {
+			full := t.Name() + "/" + name + "/" + with
+			if found[full] != found[plain] {
+				t.Errorf("%s: %q with %s states, and %q without", name, found[full], with, found[plain])
+			}
+			want := outcomes[plain]
+			if name == "pass" && with == "missed" {
+				want = "unreached"
+			}
+			if outcomes[full] != want {
+				t.Errorf("%s with %s states: outcome %q, want %q", name, with, outcomes[full], want)
+			}
+		}
+	}
+	// Control: the numbers tell one search from another.
+	if len(different) != len(checks) {
+		t.Errorf("%d searches give only these results: %v", len(checks), different)
+	}
 }

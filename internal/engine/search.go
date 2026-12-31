@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"fmt"
@@ -95,7 +96,7 @@ type checkerFailure struct {
 }
 
 func (e *checkerFailure) Error() string {
-	return fmt.Sprintf("everystate could not verify %s (%s): %s\nthe generated model is kept in %s", e.contract, e.status, e.message, e.dir)
+	return fmt.Sprintf("everystate could not verify %s (%s): %s\nthe generated model is kept in %s", cmp.Or(e.contract, "the scenario"), e.status, e.message, e.dir)
 }
 
 // modelFiles stages a model for a search or a conformance check. Only

@@ -101,7 +101,6 @@ func TestSkillExamplesRun(t *testing.T) {
 		"shelf.reserve  locks s.mu (sync.Mutex)",
 		"--- PASS: TestGo2tlaReserve ",
 		"--- PASS: TestGo2tlaBulk ",
-		"invariant BobAlwaysServed violated",
 		"invariant SoldOnce violated",
 	)
 	for _, dumped := range []string{"[goHeap", "[goLocals", "final state:"} {
@@ -110,27 +109,7 @@ func TestSkillExamplesRun(t *testing.T) {
 		}
 	}
 
-	// The mistake step 6 shows: with no item on the shelf nobody is served.
-	const stocked = "shelf: &shelf{left: 1}"
-	check := filepath.Join("shop", "shelf_go2tla_test.go")
-	competing := read(t, filepath.Join(dir, check))
-	empty := strings.Replace(competing, stocked, "shelf: &shelf{}", 1)
-	if empty == competing {
-		t.Fatalf("the example's Setup has changed:\n%s", competing)
-	}
-	write(t, dir, check, empty)
-	logged, err := sh("go test -count=1 -v -run Reserve ./shop")
-	if err == nil {
-		t.Fatal("the control of the example passes where there is nothing to sell twice")
-	}
-	quoted := blocks(t, writeSkill, "text")
-	for line := range strings.Lines(quoted[len(quoted)-1]) {
-		wantOutput(t, logged, strings.TrimSpace(line))
-	}
-	write(t, dir, check, competing)
-	if out, err := sh("go test -count=1 -v -run Reserve ./shop"); err != nil || strings.Contains(out, "only ever went one way") {
-		t.Errorf("want no condition to go one way with one item: %v\n%s", err, out)
-	}
+	quotesTheOneWayLog(t, dir, sh)
 
 	shelf := filepath.Join("shop", "shelf.go")
 	const look = "\tif s.left == 0 {\n\t\treturn false\n\t}\n"
@@ -145,6 +124,47 @@ func TestSkillExamplesRun(t *testing.T) {
 		t.Fatal("the example check passes on code that lets go of the lock")
 	}
 	wantOutput(t, out, "go2tla: invariant SoldOnce violated")
+
+	// A caller with nobody to compete with is never refused, and the rule holds.
+	write(t, dir, shelf, fixed)
+	check := filepath.Join("shop", "shelf_go2tla_test.go")
+	const ann = "\t\t\t\"Ann\": func(s *sale) { s.ann = s.shelf.reserve() },\n"
+	competing := read(t, filepath.Join(dir, check))
+	alone := strings.Replace(competing, ann, "", 1)
+	if alone == competing {
+		t.Fatalf("shelf_go2tla_test.go has no caller to take out:\n%s", competing)
+	}
+	write(t, dir, check, alone)
+	if out, err = sh("go test -count=1 ./shop"); err == nil {
+		t.Fatal("the example check passes with a caller that never competes")
+	}
+	wantOutput(t, out, "no order of the callers reaches BobRefused")
+}
+
+// The log that step 6 of the write skill quotes is one the example gives once
+// its Setup forgets the item, so that nobody is served.
+func quotesTheOneWayLog(t *testing.T, dir string, sh func(command string, env ...string) (string, error)) {
+	t.Helper()
+	const stocked = "shelf: &shelf{left: 1}"
+	example := filepath.Join("shop", "shelf_go2tla_test.go")
+	competing := read(t, filepath.Join(dir, example))
+	empty := strings.Replace(competing, stocked, "shelf: &shelf{}", 1)
+	if empty == competing {
+		t.Fatalf("the example's Setup has changed:\n%s", competing)
+	}
+	write(t, dir, example, empty)
+	logged, err := sh("go test -count=1 -v -run Reserve ./shop")
+	if err == nil {
+		t.Fatal("the control of the example passes where there is nothing to sell twice")
+	}
+	quoted := blocks(t, writeSkill, "text")
+	for line := range strings.Lines(quoted[len(quoted)-1]) {
+		wantOutput(t, logged, strings.TrimSpace(line))
+	}
+	write(t, dir, example, competing)
+	if out, err := sh("go test -count=1 -v -run Reserve ./shop"); err != nil || strings.Contains(out, "only ever went one way") {
+		t.Errorf("want no condition to go one way with one item: %v\n%s", err, out)
+	}
 }
 
 // Every message the result skill tells an agent to look for is one the tool
@@ -193,6 +213,7 @@ func TestSkillQuotesRealMessages(t *testing.T) {
 	}
 	wantOutput(t, output,
 		"expected Zero to fail, but every interleaving satisfies the scenario's rules",
+		"expected Zero to fail, got: go2tla: the rules hold, but no order of the callers reaches One",
 		"the search of the scenario was stopped after 100001 distinct states",
 		"the search of the scenario was stopped: caller A",
 		"ran 1,000 instructions in one step",
@@ -268,6 +289,18 @@ func TestDeadlock(t *testing.T) {
 
 func TestStopped(t *testing.T) {
 	scenario(map[string]func(*box){"A": (*box).twice}).Verify(t)
+}
+
+func TestUnreached(t *testing.T) {
+	check := scenario(map[string]func(*box){"A": (*box).forward})
+	check.Reached = map[string]func(*box) bool{"One": func(b *box) bool { return b.n == 1 }}
+	check.Verify(t)
+}
+
+func TestControlUnreached(t *testing.T) {
+	check := scenario(map[string]func(*box){"A": (*box).forward})
+	check.Reached = map[string]func(*box) bool{"One": func(b *box) bool { return b.n == 1 }}
+	check.ExpectViolation(t, "Zero")
 }
 
 func TestControlPasses(t *testing.T) {

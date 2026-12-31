@@ -45,7 +45,9 @@ func TestOneWayChangesNoVerdict(t *testing.T) {
 				"Bob": func(l *loading) { l.bob = l.load("x/a.go", "x", "p") },
 			},
 			Rules: map[string]func(*loading) bool{"GetsWhatItAsked": getsWhatItAsked},
-			Stubs: loadStubs,
+			// Both answers are printed after one search.
+			Reached: map[string]func(*loading) bool{"ViewIsShared": func(l *loading) bool { return l.ann != nil && l.ann == l.bob }},
+			Stubs:   loadStubs,
 		}, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

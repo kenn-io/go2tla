@@ -135,7 +135,7 @@ type verdict struct {
 		Action string
 		State  map[string]string
 	}
-	// printed is what the checker wrote on standard output, the verdict last.
+	// printed is all the checker wrote to its standard output.
 	printed []byte
 	// clean reports that the checker exited with status 0.
 	clean bool
@@ -207,7 +207,7 @@ func runSearch(ctx context.Context, root, cfg string, properties []string, contr
 		}
 		return report, fmt.Errorf("everystate returned no JSON verdict: %w\n%s%s", err, out.stdout, out.stderr)
 	}
-	report.clean, report.printed = out.err == nil, out.stdout
+	report.printed, report.clean = out.stdout, out.err == nil
 	report.settle(filepath.Dir(root))
 	queue := 0
 	if report.Queue != nil {

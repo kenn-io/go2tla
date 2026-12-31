@@ -90,6 +90,17 @@ func unfinished(u *engine.Unfinished) *Unfinished {
 	return outer
 }
 
+// Unreached reports that every order of the callers satisfies the rules, but
+// none comes to some of the states in [Scenario.Reached]. The search finished,
+// so it is neither a [Violation] nor an [Unfinished].
+type Unreached struct {
+	// States names, in sorted order, each state of Reached that no order
+	// comes to.
+	States []string
+}
+
+func (u *Unreached) Error() string { return (*engine.Unreached)(u).Error() }
+
 // LoopSite describes a loop reported in [Unfinished.Loops].
 type LoopSite struct {
 	// Function names the function that holds it, as Model.Function would.
@@ -197,6 +208,9 @@ func declared(err error) (inner, outer error) {
 	}
 	if e, ok := errors.AsType[*engine.Unfinished](err); ok {
 		return e, unfinished(e)
+	}
+	if e, ok := errors.AsType[*engine.Unreached](err); ok {
+		return e, (*Unreached)(e)
 	}
 	if e, ok := errors.AsType[*engine.Mismatch](err); ok {
 		return e, (*Mismatch)(e)

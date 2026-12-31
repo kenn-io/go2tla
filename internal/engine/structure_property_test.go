@@ -144,7 +144,7 @@ func TestGuardedRuleSize(t *testing.T) {
 		if err != nil {
 			ht.Fatal(err)
 		}
-		rules, err := s.goRuleExprs(nil)
+		rules, _, err := s.goRuleExprs(nil)
 		if err != nil {
 			ht.Fatal(err)
 		}

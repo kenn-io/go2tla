@@ -41,6 +41,13 @@ type Scenario[T any] struct {
 	// are read, never run, and can use All and Done. This is the normal
 	// way to state rules.
 	Rules map[string]func(T) bool
+	// Reached names states the check must come to, written as Rules are. Each
+	// function must report true in at least one state of some order of the
+	// callers, the state Setup returns included. If the rules hold and no order
+	// comes to one of the states, Check returns an [*Unreached] error: a
+	// passing check says nothing about a state it never got to. Reached needs
+	// Rules, and cannot be used with Contract. Generate ignores it.
+	Reached map[string]func(T) bool
 	// Contract is the path of a hand-written .tla contract with a sibling .cfg
 	// file, for rules in TLA+ instead of Rules. A relative path starts at the
 	// working directory, which in a test is the directory of its package.
@@ -73,15 +80,17 @@ func (s Scenario[T]) Generate(contractModule string) (string, error) {
 }
 
 // Check reads s, runs the Everystate checker, and returns nil when every
-// explored order satisfies every rule. Otherwise it returns a [*Violation], an
-// [*Unfinished], an error wrapping [ErrNoChecker], or an error explaining why
+// explored order satisfies every rule and some order comes to each state in
+// Reached. Otherwise it returns a [*Violation], an [*Unfinished], an
+// [*Unreached], an error wrapping [ErrNoChecker], or an error explaining why
 // code could not be read, with its position.
 func (s Scenario[T]) Check(ctx context.Context, opts ...Option) error {
 	return public(engine.Scenario[T](s).Check(ctx, inner(opts)...))
 }
 
-// Verify runs [Scenario.Check] and fails t on any error. On a pass it logs the
-// conditions of the checked code that only ever went one way. On a developer
+// Verify runs [Scenario.Check] and fails t on any error. When the rules hold
+// it logs the conditions of the checked code that only ever went one way, also
+// where it then fails for a state in Reached. On a developer
 // machine it skips t when no checker is found and none can be fetched; in CI
 // (or with GO2TLA_REQUIRE_EVERYSTATE set) it fails t. See [ErrNoChecker].
 func (s Scenario[T]) Verify(t testing.TB, opts ...Option) {
@@ -94,8 +103,10 @@ func (s Scenario[T]) Verify(t testing.TB, opts ...Option) {
 
 // ExpectViolation requires a counterexample for the rule called name (or ""
 // for a deadlock) and returns it. Use it for a control test whose guard is
-// removed or misplaced. A panic does not satisfy an expectation. Missing
-// checkers skip on a developer machine and fail in CI; see [ErrNoChecker].
+// removed or misplaced. A panic does not satisfy an expectation. The search
+// ends at the counterexample, so states in Reached that it did not come to do
+// not matter. Missing checkers skip on a developer machine and fail in CI; see
+// [ErrNoChecker].
 func (s Scenario[T]) ExpectViolation(t testing.TB, name string, opts ...Option) *Violation {
 	t.Helper()
 	err := engine.Scenario[T](s).Check(engine.TestContext(t), inner(opts)...)
