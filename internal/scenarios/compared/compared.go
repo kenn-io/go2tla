@@ -341,6 +341,20 @@ func (b *box) first() {
 	b.setHit(len(s) > 0 && s[0] == 'X')
 }
 
+// lettered takes a text apart by its bytes, and measured writes its length.
+func (b *box) lettered() {
+	raw := []byte(strings.TrimSpace(b.in))
+	b.setHit(len(raw) > 0 && string(raw[:1]) == "X")
+}
+
+func (b *box) measured() { b.setHit(strconv.Itoa(len(strings.TrimSpace(b.in))) == "3") }
+
+// elements compares two of one made-up array.
+func (b *box) elements() {
+	sum := sha256.Sum256([]byte(b.in))
+	b.setHit(sum[1] != sum[2])
+}
+
 func (b *box) multiplied() {
 	n := number(b.in)
 	n *= 10

@@ -129,9 +129,10 @@ func (l *lowerer) unsettled(node ast.Node, t types.Type, a, b string) (cond, why
 				}
 				others = append(others, against...)
 				// Two made-up values go every way against each other, unless
-				// the code computed with one.
-				if (made.steps != nil || other.steps != nil) &&
-					!slices.ContainsFunc(against, func(v flowConst) bool { return splits(values, op, v) }) &&
+				// the code computed with one, or they are elements of one array,
+				// which are equal here.
+				elements := made.madeUp == other.madeUp && seen.facts.own[made.madeUp].array
+				if elements || !slices.ContainsFunc(against, func(v flowConst) bool { return splits(values, op, v) }) &&
 					!slices.ContainsFunc(values, func(v flowConst) bool { return splits(against, flipped(op), v) }) {
 					add(made, values, "("+l.among(t, a, values)+" /\\ "+l.among(t, b, against)+")")
 				}

@@ -32,7 +32,7 @@ func (l *lowerer) moreValues(made madeUp, t types.Type, own []string) []string {
 	if l.receivers == nil || l.receivers.facts.own == nil || k != integer && k != text {
 		return nil
 	}
-	l.receivers.facts.own[made] = ownValues{t, own}
+	l.receivers.facts.own[made] = ownValues{t: t, values: own}
 	var more []string
 	for _, v := range l.receivers.demands[made].values(t, own) {
 		more = append(more, v.literal())
@@ -49,7 +49,8 @@ func (v flowConst) literal() string {
 }
 
 // values gives the number or the text of type t for each way the comparisons d
-// can go that none of own takes.
+// can go that none of own takes. A value the code compares takes two at least, so
+// that one made up elsewhere can differ from it.
 func (d demand) values(t types.Type, own []string) []flowConst {
 	var more []flowConst
 	if isString(t) {
@@ -58,13 +59,26 @@ func (d demand) values(t types.Type, own []string) []flowConst {
 				more = append(more, flowConst{text: text, isText: true})
 			}
 		}
+		if d.compared() && len(own)+len(more) == 1 {
+			more = append(more, flowConst{isText: true})
+		}
 		return more
 	}
 	for _, n := range numbersFor(d, t, own) {
 		more = append(more, flowConst{number: n})
 	}
+	if d.compared() && len(own)+len(more) == 1 {
+		other := flowConst{}
+		if slices.Contains(own, "0") {
+			other.number = 1
+		}
+		more = append(more, other)
+	}
 	return more
 }
+
+// compared reports the demand of a value a comparison reaches.
+func (d demand) compared() bool { return d.points != nil }
 
 // numbersFor is values for the integer type t.
 func numbersFor(d demand, t types.Type, own []string) []int64 {
@@ -230,8 +244,13 @@ func (l *lowerer) moreOf(call *ast.CallExpr, at int, t types.Type, own ...string
 	if array := l.heldArray(t); array != nil {
 		// The policy's other array has its other value at the first index only, so
 		// that counts for none. Every element takes one from here.
-		for _, v := range l.moreValues(madeUp{call: idOf(call), at: at}, array.Elem(), []string{l.zero(array.Elem())}) {
+		made := madeUp{call: idOf(call), at: at}
+		for _, v := range l.moreValues(made, array.Elem(), []string{l.zero(array.Elem())}) {
 			more = append(more, "<<"+strings.TrimSuffix(strings.Repeat(v+", ", int(array.Len())), ", ")+">>")
+		}
+		if own, ok := l.receivers.facts.own[made]; ok {
+			own.array = true
+			l.receivers.facts.own[made] = own
 		}
 	} else if k, _ := l.kindOf(t); k == record {
 		more = l.moreFilled(call, at, t, own)

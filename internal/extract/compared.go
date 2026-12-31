@@ -64,6 +64,8 @@ type flowFacts struct {
 type ownValues struct {
 	t      types.Type
 	values []string
+	// array is set for the elements of an array, which have one place.
+	array bool
 }
 
 func newFlowFacts(rules []GoRule) flowFacts {
@@ -122,7 +124,7 @@ func (l *lowerer) makesUpText(arg ast.Expr, what string) {
 	}
 	t := types.Typ[types.String]
 	l.makesUp(printedAt(arg), what, t)
-	l.receivers.facts.own[printedAt(arg)] = ownValues{t, l.anyValues(t)}
+	l.receivers.facts.own[printedAt(arg)] = ownValues{t: t, values: l.anyValues(t)}
 }
 
 // demand is what the code compares one made-up value with.
@@ -164,8 +166,8 @@ type flowRef struct {
 	// value. A way takes one such step, since each more would ask for another
 	// value: a branch that only a second one leads to may be left out.
 	inPlace bool
-	// cut is set for a part of a text, which may lack what the policy's own text
-	// holds.
+	// cut is set for a part of a text, its length or its bytes, which may lack
+	// what the policy's own text holds.
 	cut bool
 }
 
@@ -277,6 +279,9 @@ func (s *flowStep) apply(v flowConst) (flowConst, bool) {
 	n, exact := constant.Int64Val(constant.BinaryOp(constant.MakeInt64(x.number), op, constant.MakeInt64(y.number)))
 	return flowConst{number: n}, exact
 }
+
+// measures reports steps that take the length of a text.
+func (s *flowStep) measures() bool { return s != nil && (s.op == lengthOf || s.before.measures()) }
 
 // added gives the constant k where the steps are sums that come to x + k.
 func (s *flowStep) added() (int64, bool) {
@@ -651,6 +656,8 @@ func (f *flow) root(e ast.Expr) any {
 func computed(refs []flowRef) []flowRef {
 	out := slices.Clone(refs)
 	for i := range out {
+		// The digits of a length are no part of the text either.
+		out[i].cut = out[i].cut || out[i].steps.measures()
 		out[i].steps, out[i].computed = nil, true
 	}
 	return out
@@ -807,7 +814,7 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 		}
 		refs := f.from(call.Args[0])
 		if from, to := f.info.TypeOf(call.Args[0]), f.info.TypeOf(call); from != nil && to != nil && isString(from) != isString(to) {
-			return computed(refs)
+			return partOf(refs) // The code may change the bytes between.
 		}
 		return refs
 	}
