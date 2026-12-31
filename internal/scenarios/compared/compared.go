@@ -527,6 +527,32 @@ func one(n int64) int64 { return n }
 // widened wraps in the same way before it is an int again.
 func (b *box) widened() { b.setHit(int(int8(max(number(b.in), 0))) < 0) }
 
+// signed wraps a large unsigned number below zero, and signedBound one with a bound.
+func (b *box) signed() {
+	n, _ := strconv.ParseUint(b.in, 10, 64)
+	b.setHit(int64(n) < 0)
+}
+
+func (b *box) signedBound() {
+	n, _ := strconv.ParseUint(b.in, 10, 64)
+	b.setHit(int64(max(n, 1)) < 0)
+}
+
+// narrowedLater wraps what is no constant's bound.
+func (b *box) narrowedLater() {
+	floor := 10
+	b.setHit(int8(max(number(b.in), floor)) < 0)
+}
+
+// keptKey ranges over a map whose key no element changes.
+func (b *box) keptKey() {
+	k, s := "a", []int{0}
+	for _, v := range map[string][]int{k: s} {
+		v[0] = number(b.in)
+	}
+	b.setHit(k != "a")
+}
+
 // hidden keeps the bound for each number the check tries.
 func (b *box) hidden() {
 	floor := 20

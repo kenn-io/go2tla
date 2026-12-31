@@ -165,6 +165,9 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 		"a bound that widens":     {(*box).widened, "128", "int(int8(max(number(b.in), 0))) < 0 at compared.go"},
 		"a bound that hides it":   {(*box).hidden, "3", "max(number(b.in) * 10, floor) > 25 at compared.go"},
 		"a bound of a library":    {(*box).overBound, "103", "max(number(b.in), floor) > floor at compared.go"},
+		"an unsigned number":      {(*box).signed, "9223372036854775808", "int64(n) < 0 at compared.go"},
+		"an unsigned bound":       {(*box).signedBound, "9223372036854775808", "int64(max(n, 1)) < 0 at compared.go"},
+		"a variable that wraps":   {(*box).narrowedLater, "128", "int8(max(number(b.in), floor)) < 0 at compared.go"},
 		"a bound a call gives":    {(*box).clampedByLength, "3", "max(number(b.in), len(waiting)) * 10 > 25 at compared.go"},
 		"text of a String method": {(*box).labelled, "on", "compares what the code computes from"},
 		"a length":                {(*box).long, "a text of more than forty characters, in all", "len(strings.TrimSpace(b.in)) > 40 at compared.go"},
@@ -238,6 +241,7 @@ func TestACheckGoesOnWhereTheValuesSettleIt(t *testing.T) {
 	scenariotest.Verify(t, fresh, (*box).signless, "NoHit", noHit)
 	scenariotest.Verify(t, fresh, (*box).ranged, "NoHit", noHit)
 	scenariotest.Verify(t, fresh, (*box).sized, "NoHit", noHit)
+	scenariotest.Verify(t, fresh, (*box).keptKey, "NoHit", noHit)
 	scenariotest.Verify(t, fresh, (*box).ranged, "InRange", func(b *box) bool { return b.n >= 0 && b.n <= 100 })
 	scenariotest.Breaks(t, fresh, (*box).unmade, "NoHit", noHit)
 }

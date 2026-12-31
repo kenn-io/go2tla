@@ -245,8 +245,7 @@ const maxFlowSteps = 4
 
 func (f *flow) step(s flowStep) *flowStep {
 	if s.op == convertedTo && s.before != nil {
-		least, most := bounds(types.Typ[s.kind])
-		if from, to := s.before.within(types.Typ[s.from]); least <= from && to <= most {
+		if least, most := s.before.within(types.Typ[s.from]); keeps(s.from, s.kind, least, most) {
 			return s.before // It changes no number, as byte(int(b)).
 		}
 	}
@@ -276,7 +275,7 @@ func (f *flow) changed(refs []flowRef, s flowStep) []flowRef {
 	out := slices.Clone(refs)
 	for i, r := range out {
 		switch {
-		case r.either && !s.bounds() && s.op != convertedTo:
+		case r.either && !s.bounds():
 			out[i].steps, out[i].computed = nil, true
 		case !r.computed:
 			out[i].steps = f.after(r.steps, &s)
@@ -682,7 +681,7 @@ func (f *flow) give(to any, refs []flowRef, t types.Type) {
 		for _, r := range refs {
 			switch r.from.(type) {
 			case *types.Var, resultOf:
-				if r.steps == nil && !r.computed && !r.key {
+				if r.steps == nil && !r.computed && !r.key && !r.asKey {
 					f.edge(r.from, []flowRef{{from: to}})
 				}
 			}
@@ -700,7 +699,7 @@ func (f *flow) places(e ast.Expr) []any {
 	for _, r := range f.from(e) {
 		switch r.from.(type) {
 		case *types.Var, resultOf:
-			if r.steps == nil && !r.computed && !r.key {
+			if r.steps == nil && !r.computed && !r.key && !r.asKey {
 				out = append(out, r.from)
 			}
 		}
@@ -1020,20 +1019,25 @@ func (f *flow) converted(refs []flowRef, from, to types.Type) []flowRef {
 	if !ok || !basic || !isInteger(x) || !isInteger(y) {
 		return refs
 	}
-	least, most := bounds(x)
-	if low, high := bounds(y); low <= least && most <= high {
+	if least, most := bounds(x); keeps(x.Kind(), y.Kind(), least, most) {
 		return refs
 	}
 	return f.changed(refs, flowStep{op: convertedTo, from: x.Kind(), kind: y.Kind()})
 }
 
+// keeps reports that the type to holds the numbers of the type from between least and
+// most. The largest a uint64 has here stands for all above it too (see bounds).
+func keeps(from, to types.BasicKind, least, most int64) bool {
+	low, high := bounds(types.Typ[to])
+	past := most == math.MaxInt64 && types.Typ[from].Info()&types.IsUnsigned != 0 && types.Typ[to].Info()&types.IsUnsigned == 0
+	return low <= least && most <= high && !past
+}
+
 // bounds reports a step that is min or max.
 func (s *flowStep) bounds() bool { return s.op == smallerOf || s.op == largerOf }
 
-// moves reports a step that is neither that nor a conversion.
-func (s *flowStep) moves() bool {
-	return s != nil && (!s.bounds() && s.op != convertedTo || s.before.moves())
-}
+// moves reports a step that is not.
+func (s *flowStep) moves() bool { return s != nil && (!s.bounds() || s.before.moves()) }
 
 // within gives the least and the largest number of the type t the steps come to. A
 // bound counts where t holds all it leaves, since a conversion may wrap the rest.
@@ -1051,8 +1055,8 @@ func (s *flowStep) within(t types.Type) (least, most int64) {
 		from, to = 0, math.MaxInt64
 	case convertedTo:
 		from, to = s.before.within(types.Typ[s.from])
-		if low, high := bounds(types.Typ[s.kind]); from < low || to > high {
-			from, to = low, high
+		if !keeps(s.from, s.kind, from, to) {
+			from, to = bounds(types.Typ[s.kind])
 		}
 	case smallerOf:
 		from, to = s.before.within(types.Typ[s.kind])
