@@ -398,7 +398,9 @@ func (l *lowerer) findDemands() (map[madeUp]demand, map[ast.Node]comparedAt) {
 		}
 	}
 	for made, e := range f.facts.into {
-		f.edge(f.root(e), []flowRef{{from: made}})
+		for _, to := range f.places(e) {
+			f.edge(to, []flowRef{{from: made}})
+		}
 	}
 	demands, compared := map[madeUp]demand{}, map[ast.Node]comparedAt{}
 	for _, c := range f.compared {
@@ -429,6 +431,8 @@ func (l *lowerer) madeFields(t types.Type) []madeField {
 		case *types.Pointer:
 			t = u.Elem()
 		case *types.Slice:
+			t = u.Elem()
+		case *types.Map:
 			t = u.Elem()
 		}
 	}
@@ -570,7 +574,7 @@ func (f *flow) origins(refs []flowRef) flowOrigins {
 			continue
 		case madeUp:
 			from.key = from.key || r.key
-			if _, ok := f.facts.own[from]; !ok || r.size && !r.computed {
+			if own, ok := f.facts.own[from]; !ok || r.size && !r.computed && !isString(own.t) {
 				out.other = true // Not a number or a text, as an iterator.
 				continue
 			}
@@ -645,6 +649,24 @@ func (f *flow) give(to any, refs []flowRef, t types.Type) {
 			}
 		}
 	}
+}
+
+// places gives the variables, fields and results that lead to what e does, also
+// where e is a call, as one that returns a field.
+func (f *flow) places(e ast.Expr) []any {
+	if to := f.root(e); to != nil {
+		return []any{to}
+	}
+	var out []any
+	for _, r := range f.from(e) {
+		switch r.from.(type) {
+		case *types.Var, resultOf:
+			if r.steps == nil && !r.computed && !r.key {
+				out = append(out, r.from)
+			}
+		}
+	}
+	return out
 }
 
 // root gives the variable or the field that x, x[i], *x, &x, x.f or append(x, v)
@@ -827,9 +849,10 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 			return nil
 		}
 		refs := f.from(call.Args[0])
-		if from, to := f.info.TypeOf(call.Args[0]), f.info.TypeOf(call); from != nil && to != nil && isString(from) != isString(to) {
+		if from, to := f.info.TypeOf(call.Args[0]), f.info.TypeOf(call); from != nil && to != nil && isString(from) != isString(to) && !isInterface(from) && !isInterface(to) {
 			return computed(refs) // The code may change the bytes between.
 		}
+		f.convertFields(f.info.TypeOf(call.Args[0]), f.info.TypeOf(call))
 		return refs
 	}
 	id := idOf(call)
@@ -925,6 +948,23 @@ func (f *flow) unread(call *ast.CallExpr) []flowRef {
 		}
 	}
 	return append(refs, flowRef{from: unseen{}})
+}
+
+// convertFields gives the fields of a struct type what those of another hold, for a
+// conversion between the two.
+func (f *flow) convertFields(from, to types.Type) {
+	if from == nil || to == nil || types.Identical(from, to) {
+		return
+	}
+	x, ok := from.Underlying().(*types.Struct)
+	y, isStruct := to.Underlying().(*types.Struct)
+	if !ok || !isStruct || x.NumFields() != y.NumFields() {
+		return
+	}
+	for i := range x.NumFields() {
+		f.give(y.Field(i).Origin(), []flowRef{{from: x.Field(i).Origin()}}, x.Field(i).Type())
+		f.convertFields(x.Field(i).Type(), y.Field(i).Type())
+	}
 }
 
 func (f *flow) operands(all []ast.Expr) []flowRef {
@@ -1206,7 +1246,9 @@ func (f *flow) call(call *ast.CallExpr) {
 		f.pass(node, call)
 	}
 	if builtinName(f.info, call.Fun) == "copy" {
-		f.assign(f.root(call.Args[0]), call.Args[1])
+		for _, to := range f.places(call.Args[0]) {
+			f.assign(to, call.Args[1])
+		}
 		return
 	}
 	fn := f.l.functionOf(unindexed(call.Fun))
@@ -1223,13 +1265,10 @@ func (f *flow) call(call *ast.CallExpr) {
 		f.compare(nil, token.LSS, f.from(call.Args[0]), f.from(call.Args[1]))
 		f.compare(nil, token.GTR, f.from(call.Args[0]), f.from(call.Args[1]))
 	case path == "maps" && name == "Copy":
-		// The map may be what a function gives, as one that returns a field.
-		for _, to := range f.from(call.Args[0]) {
-			if to.steps == nil && !to.computed && !to.key {
-				f.assign(to.from, call.Args[1])
-			}
+		for _, to := range f.places(call.Args[0]) {
+			f.assign(to, call.Args[1])
 		}
-	case path == "slices" && (name == "Contains" || name == "Index"):
+	case path == "slices" && (name == "Contains" || name == "Index" || name == "Equal"):
 		f.compare(nil, token.EQL, f.from(call.Args[1]), f.from(call.Args[0]))
 	case path == "slices" || path == "maps":
 		// The function of ContainsFunc and its like gets the elements. The

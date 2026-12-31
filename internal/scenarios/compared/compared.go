@@ -26,19 +26,20 @@ import (
 )
 
 type box struct {
-	mu     sync.Mutex
-	in     string
-	other  string
-	none   uint64
-	limit  int
-	n      int
-	known  map[string]bool
-	names  []string
-	tally  map[string]int
-	accept func(int) bool
-	level  leveled
-	last   atomic.Int64
-	hit    bool
+	mu      sync.Mutex
+	in      string
+	other   string
+	none    uint64
+	limit   int
+	n       int
+	known   map[string]bool
+	names   []string
+	tally   map[string]int
+	numbers []int
+	accept  func(int) bool
+	level   leveled
+	last    atomic.Int64
+	hit     bool
 }
 
 func (b *box) setHit(hit bool) {
@@ -279,6 +280,52 @@ func (b *box) throughGetter() {
 	b.setHit(b.tally["n"] > 5)
 }
 
+func (b *box) equalParts() {
+	b.setHit(slices.Equal([]string{strings.TrimSpace(b.in)}, []string{"stop"}))
+}
+
+func (b *box) list() []int { return b.numbers }
+
+func (b *box) copiedInto() {
+	b.numbers = make([]int, 1)
+	copy(b.list(), []int{number(b.in)})
+	b.setHit(b.numbers[0] > 5)
+}
+
+func (b *box) interfaced() { b.setHit(any(strings.TrimSpace(b.in)) == "ready") }
+
+func (b *box) target() *int { return &b.n }
+
+func (b *box) decodedInto() {
+	_ = json.Unmarshal([]byte(b.in), b.target())
+	b.setHit(b.n > 5)
+}
+
+func (b *box) grouped() {
+	var all map[string][]message
+	_ = json.Unmarshal([]byte(b.in), &all)
+	for _, group := range all {
+		for _, m := range group {
+			if m.Kind == "stop" {
+				b.setHit(true)
+			}
+		}
+	}
+}
+
+type event struct {
+	Kind string `json:"event"`
+	Size int
+}
+
+func (b *box) converted() {
+	var m message
+	if json.Unmarshal([]byte(b.in), &m) == nil {
+		e := event(m)
+		b.setHit(e.Size == 429)
+	}
+}
+
 func (b *box) allocated() {
 	p := new(number(b.in))
 	b.setHit(*p > 5)
@@ -458,6 +505,12 @@ func (b *box) weighty() {
 func (b *box) lengthy() {
 	raw := []byte(strconv.Itoa(number(b.in)))
 	b.setHit(len(raw) > 3)
+}
+
+// spread puts a text into bytes with append.
+func (b *box) spread() {
+	raw := append([]byte(nil), strings.TrimSpace(b.in)...)
+	b.setHit(len(raw) > 40)
 }
 
 // loaded takes the length of bytes a library gives, which is no text's.
