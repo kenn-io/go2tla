@@ -16,7 +16,8 @@ import (
 type watch struct {
 	mark int
 	Condition
-	// fields are the fields it is read from. The last is its own.
+	// fields are the fields it is read from, and the keys of the map entries
+	// on the way. The last is its own.
 	fields []any
 	// count is set for a number the rule sets an upper bound.
 	count *Count
@@ -25,7 +26,7 @@ type watch struct {
 // Count is a number with an upper bound in the rule.
 type Count struct {
 	// Spot names, in the model, the object the number is in and the way to it
-	// there. It is "" where the watch follows the number in every object.
+	// there. In a loop it is another one for each object.
 	Spot   string
 	Bounds []Bound
 }
@@ -56,14 +57,13 @@ func (r *Rule) Watch(c Condition, fields []any, count *Count) int {
 func (r *Rule) Read(w int, value string) string {
 	n, count := r.watches[w].mark, r.watches[w].count
 	begin := fmt.Sprintf("TLCSet(%d, TRUE) /\\ TLCSet(%d, %s)", n, n-first+values, value)
-	if count != nil && count.Spot != "" {
-		begin += fmt.Sprintf(" /\\ TLCSet(%d, %s)", n-first+spots, count.Spot)
-	}
+	again := fmt.Sprintf("(%s = TLCGet(%d) \\/ TLCSet(%d, TRUE))", value, n-first+values, n+1)
 	if count != nil {
-		begin += fmt.Sprintf(" /\\ TLCSet(%d, TLCGet(\"level\") = 1)", n-first+starts)
+		at := n - first + spots
+		begin += fmt.Sprintf(" /\\ TLCSet(%d, {%s}) /\\ TLCSet(%d, TLCGet(\"level\") = 1)", at, count.Spot, n-first+starts)
+		again = fmt.Sprintf("(%[2]s \\in TLCGet(%[1]d) \\/ TLCSet(%[1]d, TLCGet(%[1]d) \\cup {%[2]s})) /\\ ", at, count.Spot) + again
 	}
-	return fmt.Sprintf("(TLCGet(%[2]d) \\/ (IF TLCGet(%[1]d) THEN (%[4]s = TLCGet(%[3]d) \\/ TLCSet(%[2]d, TRUE)) ELSE (%[5]s)))",
-		n, n+1, n-first+values, value, begin)
+	return fmt.Sprintf("(TLCGet(%d) \\/ (IF TLCGet(%d) THEN (%s) ELSE (%s)))", n+1, n, again, begin)
 }
 
 // Unwatched notes that the rule reads something no watch records. Whether
@@ -124,7 +124,7 @@ func (r *Rule) still(unset map[int]bool, known facts) (cause, bool) {
 			continue
 		}
 		changed := false
-		if w.count != nil && r.above0(w, known) {
+		if w.count != nil && r.above0(w, unset, known) {
 			for i, k := range r.marks.all {
 				if known.changed[[2]int{w.mark, first + 2*i}] {
 					changed = true
@@ -154,12 +154,15 @@ func (r *Rule) still(unset map[int]bool, known facts) (cause, bool) {
 
 // above0 reports a number that may be above 0 for all the rule says. A rule
 // that allows no more than 0 is about the number not being seen, so it says
-// something where the number stays 0.
-func (r *Rule) above0(w watch, known facts) bool {
+// something where the number stays 0. A limit that changes is no constant 0.
+func (r *Rule) above0(w watch, unset map[int]bool, known facts) bool {
 	for _, b := range w.count.Bounds {
 		value, sure := b.Text, b.Constant
 		for _, o := range r.watches {
 			if !sure && o.Text == b.Text {
+				if !unset[o.mark+1] {
+					return true
+				}
 				value, sure = known.first[o.mark], true
 			}
 		}
@@ -171,8 +174,17 @@ func (r *Rule) above0(w watch, known facts) bool {
 	return false
 }
 
+// shown gives the values a line names. The pointers on the way to a value say
+// nothing beside it.
+func shown(all []watch) []watch {
+	if values := slices.DeleteFunc(slices.Clone(all), watch.pointer); len(values) > 0 {
+		return values
+	}
+	return all
+}
+
 func them(all []watch) string {
-	if len(all) == 1 {
+	if len(shown(all)) == 1 {
 		return "it"
 	}
 	return "them"
@@ -183,18 +195,14 @@ func them(all []watch) string {
 func key(kind string, all []watch, known facts) string {
 	var fields []string
 	for _, w := range all {
-		_, way, _ := strings.Cut(w.Text, ".")
-		fields = append(fields, fmt.Sprintf("%p %s %s", w.fields[len(w.fields)-1], way, known.first[w.mark]))
+		fields = append(fields, fmt.Sprintf("%v %s", w.fields, known.first[w.mark]))
 	}
 	slices.Sort(fields)
 	return kind + strings.Join(slices.Compact(fields), " ")
 }
 
 func say(all []watch, known facts) string {
-	// The pointers on the way to a value say nothing beside it.
-	if values := slices.DeleteFunc(slices.Clone(all), watch.pointer); len(values) > 0 {
-		all = values
-	}
+	all = shown(all)
 	parts := make([]string, len(all))
 	for i, w := range all {
 		parts[i] = w.Text + "  is " + cmp.Or(known.first[w.mark], "the same")
@@ -248,10 +256,8 @@ func (m *Marks) asks() string {
 				if k.field == nil || k.field != w.fields[len(w.fields)-1] {
 					continue
 				}
-				c, same := first+2*i, "TRUE"
-				if w.count.Spot != "" {
-					same = fmt.Sprintf("(TLCGet(%d) \\in TLCGet(%d))", w.mark-first+spots, c-first+values)
-				}
+				c := first + 2*i
+				same := fmt.Sprintf("(TLCGet(%d) \\cap TLCGet(%d) # {})", w.mark-first+spots, c-first+values)
 				fmt.Fprintf(&b, " /\\ (TLCGet(%[1]d) /\\ TLCGet(%[2]d) => PrintT(<<\"%[3]sChange\", %[1]d, %[2]d, %[4]s /\\ TLCGet(%[5]d)>>))", w.mark, c, name, same, w.mark-first+starts)
 			}
 		}

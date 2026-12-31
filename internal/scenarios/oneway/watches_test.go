@@ -47,6 +47,11 @@ func TestWhatARuleGuardsIsNotReadWithoutTheGuard(t *testing.T) {
 			gauged(fitted, (*gauge).read, rule).Verify(t)
 		})
 	}
+	// A pointer on the way to a value is not named beside it.
+	want := untested + "  g.level.Load()  is 0 wherever a rule reads it, and no caller sets it:  R\n"
+	if got := text(t, gauged(fitted, (*gauge).read, levelOK)); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
 	// Control: the rule breaks once there is something to read.
 	gauged(bare, (*gauge).fill, childOK).ExpectViolation(t, "R")
 }
@@ -93,6 +98,78 @@ func TestTwoCausesDoNotShareALine(t *testing.T) {
 	want := untested + `  h.left.paused  is false wherever a rule reads it, and no caller sets it:  Left
   h.right.paused  is true wherever a rule reads it, and no caller sets it:  Right
 `
+	if got := text(t, check); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
+// A loop that asks which pool it has before it reads the count did not read
+// that of the other one.
+func TestACountALoopSkipsIsNotTheOneThatChanges(t *testing.T) {
+	check := go2tla.Scenario[*halls]{
+		Setup:  newHalls,
+		Actors: map[string]func(*halls){"a": (*halls).busyRight},
+		Rules:  map[string]func(*halls) bool{"Left": leftInLoop, "Right": rightInLoop},
+	}
+	want := untested + "  p.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  Right\n"
+	if got := text(t, check); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
+func leftInLoop(h *halls) bool {
+	for _, p := range go2tla.All[*pool]() {
+		if p == h.left && p.running > 1 {
+			return false
+		}
+	}
+	return true
+}
+
+func rightInLoop(h *halls) bool {
+	for _, p := range go2tla.All[*pool]() {
+		if p == h.right && p.running > 1 {
+			return false
+		}
+	}
+	return true
+}
+
+// Two pools that both change have a line each, also where the rules give them
+// one name.
+func TestTwoPoolsOfOneNameDoNotShareALine(t *testing.T) {
+	check := go2tla.Scenario[*halls]{
+		Setup:  newHalls,
+		Actors: map[string]func(*halls){"a": (*halls).busyRight, "b": func(h *halls) { h.left.run() }},
+		Rules: map[string]func(*halls) bool{
+			"Left": func(h *halls) bool {
+				p := h.left
+				return p.running <= 1
+			},
+			"Right": func(h *halls) bool {
+				p := h.right
+				return p.running <= 1
+			},
+		},
+	}
+	want := untested + `  p.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  Left
+  p.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  Right
+`
+	if got := text(t, check); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
+// A limit that starts at 0 and is raised allows a count above 0.
+func TestALimitThatIsRaisedIsNoConstant(t *testing.T) {
+	check := jobs((*pool).run, plain)
+	check.Setup = func() *pool { return &pool{} }
+	check.Actors["c"] = func(p *pool) {
+		p.mu.Lock()
+		p.limit = 2
+		p.mu.Unlock()
+	}
+	want := untested + "  p.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  R\n"
 	if got := text(t, check); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}

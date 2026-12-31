@@ -95,8 +95,15 @@ func (w *watcher) fields(path ast.Expr) []any {
 			fields = append(fields, sel.Obj().(*types.Var).Origin())
 			path = x.X
 		case *ast.IndexExpr:
+			if len(fields) > 0 {
+				fields = append(fields, types.ExprString(x.Index))
+			}
 			path = x.X
 		case *ast.Ident:
+			if from := w.given[w.t.info.Uses[x]]; from != nil {
+				path = from
+				continue
+			}
 			slices.Reverse(fields)
 			return fields
 		default:
@@ -183,14 +190,6 @@ func (w *watcher) count(e ast.Expr) *oneway.Count {
 	x, ok := ast.Unparen(e).(*ast.SelectorExpr)
 	if !ok || len(bounds) == 0 || numberField(w.t.info, x) == nil {
 		return nil
-	}
-	if len(w.loops) > 0 {
-		// Every object of the loop is watched, so any change is one of them.
-		id, ok := ast.Unparen(x.X).(*ast.Ident)
-		if !ok || w.t.info.Uses[id] != w.loops[len(w.loops)-1].obj {
-			return nil
-		}
-		return &oneway.Count{Bounds: bounds}
 	}
 	chain, base := []*ast.SelectorExpr{x}, ast.Unparen(x.X)
 	for {

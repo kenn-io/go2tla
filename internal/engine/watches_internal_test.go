@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"go/ast"
+	"go/format"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -217,7 +218,16 @@ func TestTheLogReadsNothingTheRuleDoesNot(t *testing.T) {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	file := filepath.Join(dir, "guarded.go")
-	WriteTestFile(t, file, source.String(), 0o600)
+	// Formatted, since a search of this directory finds the file while the
+	// test runs.
+	store := func(text string) {
+		tidy, err := format.Source([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		WriteTestFile(t, file, string(tidy), 0o600)
+	}
+	store(source.String())
 	src, err := parseFresh(t.Context(), file, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -279,7 +289,7 @@ sed -i.bak 's/^GoRule1 == GoSetUp => /&(goHeap[goHeap[goRoot]["a"]]["n"] = 0 \\\
 exec '`+found.Path+`' "$@"
 `, 0o700)
 	rest := "\nfunc asks(w *world) bool { return w.a == nil || w.a.n >= 0 }\n"
-	WriteTestFile(t, file, source.String()+rest, 0o600)
+	store(source.String() + rest)
 	if src, err = parseFresh(t.Context(), file, nil); err != nil {
 		t.Fatal(err)
 	}
