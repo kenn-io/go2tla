@@ -106,6 +106,12 @@ type Loop struct {
 
 // Program is a scenario lowered to instructions.
 type Program struct {
+	// home is the scenario's package, and shared the variables that live in
+	// objects of their own. objects finds an object's pool by its identity.
+	// A trace is written with them.
+	home    *types.Package
+	shared  map[*types.Var]bool
+	objects map[string]*sitePool
 	// followed is the origins' followed call, beside which no rule may read
 	// an approximation.
 	followed string
@@ -239,7 +245,10 @@ func (r *routine) runners() []string {
 // slot is one local of a routine.
 type slot struct {
 	key, zero string
-	order     int // position in the routine's flat initial state
+	// typ is the Go type of what the slot holds, or nil where the model keeps
+	// something of its own in it. A trace is written with it.
+	typ   types.Type
+	order int // position in the routine's flat initial state
 }
 
 // instr is one instruction. Its program counter is its index plus one.
@@ -266,6 +275,8 @@ type site struct {
 	typ string
 	// pos is the place as messages show it, which names the objects.
 	pos token.Position
+	// variable names the variable a place makes an object for, or is "".
+	variable string
 	// column is true for a place that shares its line and type with another.
 	column bool
 	// Include the source path only when two files share a basename.
@@ -381,6 +392,7 @@ func lowerScenario(ctx context.Context, pkg Package, s Scenario, receivers *rece
 	// lowerer keeps copies of its own.
 	escapes := pkg.escapes
 	l.captured, l.unshared = captured(escapes, l.cellable), maps.Clone(escapes.unshared)
+	l.p.home, l.p.shared = pkg.Pkg, l.captured
 	l.findInits(s)
 	for v := range l.p.cellRoots {
 		if _, notOwn := l.unshared[v]; !notOwn {

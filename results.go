@@ -28,12 +28,18 @@ type Violation struct {
 	// Name is the broken invariant or property, or empty for "deadlock" and
 	// "panic".
 	Status, Name string
-	// Steps holds one line per step starting from "Initial state", with the
-	// actor, Go position, step text, and variables changed by that step.
+	// Steps holds one entry per step starting from "Initial state". An entry
+	// starts with the actor, Go position and step text. In a Model check the
+	// contract variables the step changed follow on the same line. In a
+	// Scenario check each change follows on an indented line of its own, in
+	// the words of the Go code.
 	Steps []string
 	// State holds the final variable values. For "panic" (and fatal sync
 	// errors in a Model), it holds Go's message under "fatal error".
 	State map[string]string
+	// Final holds, for a Scenario check, one line for each object of the
+	// final state in the words of the Go code. It is nil for a Model check.
+	Final []string
 	// Waiting lists, for Status "deadlock", each unfinished caller and the
 	// steps it is waiting to take.
 	Waiting []string

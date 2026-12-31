@@ -102,10 +102,12 @@ func TestSkillExamplesRun(t *testing.T) {
 		"--- PASS: TestGo2tlaReserve ",
 		"--- PASS: TestGo2tlaBulk ",
 		"invariant SoldOnce violated",
+		"shelf.left: 1 -> 0\n",
+		"Bob's left: 0 -> 1\n",
 	)
-	for _, dumped := range []string{"[goHeap", "[goLocals", "final state:"} {
+	for _, dumped := range []string{"goHeap", "goLocals", "|->"} {
 		if strings.Contains(output.String(), dumped) {
-			t.Errorf("the skills' sed leaves %q in a trace", dumped)
+			t.Errorf("a trace of the skills' example shows the checker's %q", dumped)
 		}
 	}
 

@@ -22,16 +22,16 @@ The rule, the control and the code under test are the evidence. Keep all three a
 
 ## Violation
 
-Run the one test and cut the memory dump that follows each step:
+Run the one test:
 
 ```sh
-go test -count=1 -v -run '^TestGo2tlaReserve$' ./shop | sed -e 's/  \[go.*//' -e '/final state:/d'
+go test -count=1 -v -run '^TestGo2tlaReserve$' ./shop
 ```
 
-Each line is one step: the caller, the position, and the lock, atomic or channel operation the step **starts** at. The code from there to that caller's next such operation ran in the same step. Read it in this order:
+A numbered line is one step: the caller, the position, and the lock, atomic or channel operation the step **starts** at. The code from there to that caller's next such operation ran in the same step. The indented lines under it say what that code changed, as in `shelf.left: 1 -> 0`. Read it in this order:
 
 1. The last step. The rule became false there.
-2. The step where that caller read what it acted on.
+2. The step where that caller read what it acted on, as in `Bob's left: 0 -> 1`.
 3. The step between them where another caller changed it.
 
 Then open those lines and decide which of these it is:
