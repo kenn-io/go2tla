@@ -1,4 +1,4 @@
-package go2tla_test
+package engine_test
 
 import (
 	"errors"
@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/engine"
 )
 
 const channels = "testdata/channels/channels.go"
@@ -627,7 +628,7 @@ func TestGoroutineLiteralIsHeldToTheSupportedSyntax(t *testing.T) {
 
 	// A variable is told apart by its declaration: a local of the same name
 	// that holds a literal does not make a package function's goroutine one.
-	if shadowed, err := go2tla.Inspect(file, "shadowed"); err != nil || len(shadowed.Unsupported) != 0 {
+	if shadowed, err := engine.Inspect(file, "shadowed"); err != nil || len(shadowed.Unsupported) != 0 {
 		t.Fatalf("want go stop() on the package function accepted, got %+v, %v", shadowed.Unsupported, err)
 	}
 }

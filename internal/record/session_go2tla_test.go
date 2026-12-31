@@ -1,7 +1,7 @@
 package record
 
-// The functions of the check in record_go2tla_test.go at the top of the
-// module, which reads them by name. This package cannot import go2tla to
+// The functions of the check in internal/engine/record_go2tla_test.go,
+// which reads them by name. This package cannot import go2tla to
 // hold the check itself: go2tla imports it.
 
 import "time"

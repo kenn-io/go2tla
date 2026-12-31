@@ -1,4 +1,4 @@
-package go2tla
+package engine
 
 import (
 	"context"
@@ -17,17 +17,13 @@ import (
 	"go.kenn.io/go2tla/internal/telemetry"
 )
 
-// FlushTelemetry exports the spans and metrics of the checks that have
-// ended. Verify, ExpectViolation and the Scenario methods that take a test
-// flush when the test ends. A program that calls Check outside a test calls
-// FlushTelemetry before it exits. It does nothing when telemetry is off,
-// which it is unless OTEL_EXPORTER_OTLP_ENDPOINT is set.
+// FlushTelemetry is go2tla.FlushTelemetry.
 func FlushTelemetry(ctx context.Context) error { return telemetry.Flush(ctx) }
 
-// testContext is the context a test helper checks under: the test's, with
+// TestContext is the context a test helper checks under: the test's, with
 // the test's name as the scenario's. When telemetry is on, the test flushes
 // it as it ends, before the process can exit.
-func testContext(t testing.TB) context.Context {
+func TestContext(t testing.TB) context.Context {
 	if telemetry.Enabled() {
 		t.Cleanup(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

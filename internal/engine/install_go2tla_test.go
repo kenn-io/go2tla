@@ -1,4 +1,4 @@
-package go2tla
+package engine
 
 import "testing"
 
@@ -10,7 +10,7 @@ import "testing"
 func installer(setup string, rules map[string]string) namedScenario {
 	return namedScenario{
 		SourceScenario: SourceScenario{
-			File: "internal/everystate/install_go2tla_test.go", Setup: setup,
+			File: "../everystate/install_go2tla_test.go", Setup: setup,
 			Actors: map[string]string{"First": "installAndRun", "Second": "installAndRun"},
 		},
 		rules: rules,

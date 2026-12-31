@@ -1,4 +1,4 @@
-package go2tla
+package engine
 
 import (
 	"errors"
@@ -21,7 +21,7 @@ import (
 // generated module, as a wrong translation would have written it. The same
 // recording must then be refused, at the step that shows the fault.
 
-const conformance = "internal/conformance/"
+const conformance = "../conformance/"
 
 func counterModel() Model {
 	return Model{
@@ -768,7 +768,7 @@ func TestRecordersFindingIsReportedThoughTheRecordingRunFailed(t *testing.T) {
 // its files by the link, and the recording run must too, or the overlay
 // would name files the go command does not think it is building.
 func TestRecordingRunSeesTheFilesAsThisProcessNamesThem(t *testing.T) {
-	root, err := os.Getwd()
+	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -776,7 +776,7 @@ func TestRecordingRunSeesTheFilesAsThisProcessNamesThem(t *testing.T) {
 	if err := os.Symlink(root, link); err != nil {
 		t.Skipf("no symbolic links here: %v", err)
 	}
-	t.Chdir(link)
+	t.Chdir(filepath.Join(link, "internal", "engine"))
 	// Go still resolves the overlay through the link. Keep the temporary
 	// checkout path out of build products so dependencies stay cacheable.
 	t.Setenv("GOFLAGS", os.Getenv("GOFLAGS")+" -trimpath")

@@ -1,7 +1,6 @@
-package go2tla_test
+package engine_test
 
 import (
-	_ "embed"
 	"maps"
 	"os"
 	"os/exec"
@@ -12,6 +11,7 @@ import (
 	"testing"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/engine"
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
@@ -19,12 +19,12 @@ import (
 // in an external test, and a standard library declaration. Each test
 // verifies a rule and requires its control to violate the rule.
 func TestScenarioWithTrimpath(t *testing.T) {
-	go2tla.ParallelGo(t)
+	engine.ParallelGo(t)
 	scenariotest.Checker(t)
 	tests := []string{"TestAnAtomicAddIsOneStep", "TestARuleReadsAFieldInACell", "TestAStandardLibraryErrorReadsItsText"}
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-trimpath", "-count=1", "-v",
 		"-run", "^("+strings.Join(tests, "|")+")$",
-		"./internal/scenarios/atomics", "./internal/extract", "./internal/scenarios/sentinels")
+		"../scenarios/atomics", "../extract", "../scenarios/sentinels")
 	// Also trim paths in Go commands the reader runs unless it asks for
 	// source positions, as in repositories that set the flag globally.
 	cmd.Env = append(os.Environ(), "GOFLAGS=-trimpath", "GOROOT=")
@@ -41,9 +41,9 @@ func TestScenarioWithTrimpath(t *testing.T) {
 
 // Neither file is visible to go list unless it gets the test binary's tag.
 func TestScenarioWithTrimpathAndTags(t *testing.T) {
-	go2tla.ParallelGo(t)
+	engine.ParallelGo(t)
 	scenariotest.Checker(t)
-	cmd := exec.CommandContext(t.Context(), "go", "test", "-trimpath", "-tags=feature", "-count=1", "-v", "./internal/scenarios/tagged")
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-trimpath", "-tags=feature", "-count=1", "-v", "../scenarios/tagged")
 	cmd.Env = append(os.Environ(), "GOFLAGS=")
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "--- PASS: TestTaggedCounter (") {
@@ -129,7 +129,7 @@ func TestAnUnresolvedLiteralInATestFileDoesNotStopTheRead(t *testing.T) {
 		"p.go":      "package p\n\ntype box struct {\n\tn    int\n\tbump func(*box)\n}\n\nfunc inc(b *box) { b.n++ }\n\nfunc fresh() *box { return &box{bump: inc} }\n\nfunc run(b *box) { b.bump(b) }\n",
 		"p_test.go": "package p\n\nimport \"example.com/missing\"\n\nvar _ = missing.Thing{1}\n",
 	} {
-		go2tla.WriteTestFile(t, filepath.Join(dir, name), text, 0o644)
+		engine.WriteTestFile(t, filepath.Join(dir, name), text, 0o644)
 	}
 	_, err := go2tla.SourceScenario{
 		File: filepath.Join(dir, "p_test.go"), Setup: "fresh",
@@ -140,21 +140,22 @@ func TestAnUnresolvedLiteralInATestFileDoesNotStopTheRead(t *testing.T) {
 	}
 }
 
-//go:embed internal/scenarios/dispatch/dispatch.go
-var dispatchSource string
-
-//go:embed internal/scenarios/dispatch/extra_test.go
-var extraStoreSource string
-
 func TestUnrelatedStoreDoesNotChangeTheModule(t *testing.T) {
 	checkStoreReachability(t, t.TempDir(), "withMem", "extraStore")
 }
 
 func checkStoreReachability(t testing.TB, dir, setup, store string) {
 	t.Helper()
+	source := func(name string) string {
+		text, err := os.ReadFile(filepath.Join("../scenarios/dispatch", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(text)
+	}
 	// Keep source positions identical before and after adding a sibling.
 	path := filepath.Join(dir, "dispatch_test.go")
-	go2tla.WriteTestFile(t, path, dispatchSource, 0600)
+	engine.WriteTestFile(t, path, source("dispatch.go"), 0600)
 	generate := func(setup string) string {
 		t.Helper()
 		s := go2tla.SourceScenario{File: path, Setup: setup, Actors: map[string]string{"a": "addOnce"}}
@@ -165,9 +166,9 @@ func checkStoreReachability(t testing.TB, dir, setup, store string) {
 		return module
 	}
 	before := generate(setup)
-	extra := strings.ReplaceAll(extraStoreSource, "extraStore", store)
+	extra := strings.ReplaceAll(source("extra_test.go"), "extraStore", store)
 	sibling := filepath.Join(dir, "extra_test.go")
-	go2tla.WriteTestFile(t, sibling, extra, 0600)
+	engine.WriteTestFile(t, sibling, extra, 0600)
 	defer os.Remove(sibling)
 	if generate(setup) != before {
 		t.Errorf("adding unused %s changed the module for %s", store, setup)

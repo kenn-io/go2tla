@@ -1,4 +1,4 @@
-package go2tla_test
+package engine_test
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/engine"
 	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
@@ -121,13 +122,13 @@ func TestParenthesizedCalledFunctionLiteralRunsItsBody(t *testing.T) {
 		t.Fatalf("want the call inside the literal as a step, got %v:\n%s", err, generated)
 	}
 
-	go2tla.WriteTestFile(t, file, "package run\n\nfunc run(f func() bool) bool {\n\treturn !(func() bool { return f() })() || f()\n}\n", 0o600)
+	engine.WriteTestFile(t, file, "package run\n\nfunc run(f func() bool) bool {\n\treturn !(func() bool { return f() })() || f()\n}\n", 0o600)
 	rejectedBy(t, model, "Run", "run.go:4:10: a function literal called inside a larger expression is not supported")
 
 	// What a called literal holds is checked like the rest of the function,
 	// and so is the body of a literal a go statement starts. That literal is
 	// not a literal called in place.
-	go2tla.WriteTestFile(t, file, "package run\n\nfunc run(f func()) {\n\tdefer func() {\n\t\tif r := recover(); r != nil {\n\t\t\tf()\n\t\t}\n\t}()\n\tgo func() { goto end\n\tend:\n\t}()\n}\n", 0o600)
+	engine.WriteTestFile(t, file, "package run\n\nfunc run(f func()) {\n\tdefer func() {\n\t\tif r := recover(); r != nil {\n\t\t\tf()\n\t\t}\n\t}()\n\tgo func() { goto end\n\tend:\n\t}()\n}\n", 0o600)
 	_, err = go2tla.Generate(model, "Run")
 	if err == nil || !strings.Contains(err.Error(), "run.go:5:11: call to recover is not supported") || !strings.Contains(err.Error(), "run.go:9:14: goto is not supported") || strings.Contains(err.Error(), "function literal") {
 		t.Fatalf("want recover in the deferred literal and the goto in the goroutine reported, got %v", err)
@@ -140,7 +141,7 @@ func TestBareNameSelectsTheFunctionOverAMethod(t *testing.T) {
 	if outline.Function != "get" || outline.Pos.Line != 72 {
 		t.Errorf("want the package-level get at line 72, got %s at line %d", outline.Function, outline.Pos.Line)
 	}
-	if method, err := go2tla.Inspect(unlocked, "state.get"); err != nil || method.Pos.Line != 74 {
+	if method, err := engine.Inspect(unlocked, "state.get"); err != nil || method.Pos.Line != 74 {
 		t.Errorf("want the method at line 74, got line %d, %v", method.Pos.Line, err)
 	}
 }
@@ -346,7 +347,7 @@ Named == AlwaysAtMostOneLoad
 	model := loadModel("First", "Second")
 	write := func(config string) string {
 		path := contract(t, "Loads", body, "AtMostOneLoad")
-		go2tla.WriteTestFile(t, strings.TrimSuffix(path, ".tla")+".cfg", config, 0o600)
+		engine.WriteTestFile(t, strings.TrimSuffix(path, ".tla")+".cfg", config, 0o600)
 		return path
 	}
 	err := go2tla.Check(t.Context(), model, write("INIT GoInit\nNEXT GoNext\nPROPERTY AtMostOneLoad\n"))
@@ -363,7 +364,7 @@ Named == AlwaysAtMostOneLoad
 		"Always.tla": "---- MODULE Always ----\nEXTENDS Naturals\nAlwaysUnderTwo(n) == [](n <= 1)\n====\n",
 		"Loads.cfg":  "INIT GoInit\nNEXT GoNext\nPROPERTY FromModule\n",
 	} {
-		go2tla.WriteTestFile(t, filepath.Join(filepath.Dir(path), name), content, 0o600)
+		engine.WriteTestFile(t, filepath.Join(filepath.Dir(path), name), content, 0o600)
 	}
 	var fromModule *go2tla.Violation
 	if err := go2tla.Check(t.Context(), model, path); !errors.As(err, &fromModule) {
@@ -377,7 +378,7 @@ Named == AlwaysAtMostOneLoad
 		"Other.tla": "---- MODULE Other ----\nAtMostOneLoad == []TRUE\n====\n",
 		"Loads.cfg": "INIT GoInit\nNEXT GoNext\nPROPERTY AtMostOneLoad\n",
 	} {
-		go2tla.WriteTestFile(t, filepath.Join(filepath.Dir(unrelated), name), content, 0o600)
+		engine.WriteTestFile(t, filepath.Join(filepath.Dir(unrelated), name), content, 0o600)
 	}
 	if err := go2tla.Check(t.Context(), model, unrelated); err == nil || !strings.Contains(err.Error(), "is a state predicate") {
 		t.Fatalf("want the state predicate rejected despite an unrelated module, got %v", err)
@@ -392,7 +393,7 @@ Named == AlwaysAtMostOneLoad
 		"Loads.tla": "---- MODULE Loads ----\n" + body + "====\n",
 		"Loads.cfg": "INIT GoInit\nNEXT GoNext\nPROPERTY AtMostOneLoad\n",
 	} {
-		go2tla.WriteTestFile(t, filepath.Join(odd, name), content, 0o600)
+		engine.WriteTestFile(t, filepath.Join(odd, name), content, 0o600)
 	}
 	if err := go2tla.Check(t.Context(), model, filepath.Join(odd, "Loads.tla")); err == nil || !strings.Contains(err.Error(), "is a state predicate") {
 		t.Fatalf("want the state predicate rejected in a directory named like a pattern, got %v", err)
@@ -403,7 +404,7 @@ Named == AlwaysAtMostOneLoad
 	probeAnswers := func(answer string) {
 		fake := filepath.Join(t.TempDir(), "everystate")
 		script := "#!/bin/sh\ncase \"$*\" in *-simulate*) " + answer + ";; esac\nexec " + real + " \"$@\"\n"
-		go2tla.WriteTestFile(t, fake, script, 0o700)
+		engine.WriteTestFile(t, fake, script, 0o700)
 		t.Setenv("EVERYSTATE_BIN", fake)
 	}
 	stateOnly := write("INIT GoInit\nNEXT GoNext\nPROPERTY AtMostOneLoad\n")
@@ -433,7 +434,7 @@ Named == AlwaysAtMostOneLoad
 // version manager's shim with no version chosen, is a missing checker.
 func TestExecutableThatIsNotTheCheckerCountsAsMissing(t *testing.T) {
 	shim := filepath.Join(t.TempDir(), "everystate")
-	go2tla.WriteTestFile(t, shim, "#!/bin/sh\necho 'shim ERROR no version is set' >&2\nexit 1\n", 0o700)
+	engine.WriteTestFile(t, shim, "#!/bin/sh\necho 'shim ERROR no version is set' >&2\nexit 1\n", 0o700)
 	t.Setenv("EVERYSTATE_BIN", shim)
 	model := go2tla.Model{
 		File: "testdata/cache/cache.go", Function: "cache.get", Actors: []string{"First"},
@@ -451,7 +452,7 @@ func TestExecutableThatIsNotTheCheckerCountsAsMissing(t *testing.T) {
 	}
 	module := strings.TrimSuffix(strings.TrimPrefix(string(body), "---- MODULE LoadOnce ----\n"), "====\n") + "Always == [](loads <= 1)\n"
 	path := contract(t, "LoadOnce", module, "AtMostOneLoad")
-	go2tla.WriteTestFile(t, strings.TrimSuffix(path, ".tla")+".cfg", "INIT GoInit\nNEXT GoNext\nPROPERTY Always\n", 0o600)
+	engine.WriteTestFile(t, strings.TrimSuffix(path, ".tla")+".cfg", "INIT GoInit\nNEXT GoNext\nPROPERTY Always\n", 0o600)
 	if err := go2tla.Check(t.Context(), model, path); !errors.Is(err, go2tla.ErrNoChecker) || !strings.Contains(err.Error(), "no version is set") {
 		t.Fatalf("want ErrNoChecker with the shim's message for a PROPERTY, got %v", err)
 	}
@@ -512,7 +513,7 @@ AtMostOneLoad == loads <= 1
 `
 	model := loadModel("First")
 	path := contract(t, "Huge", body, "AtMostOneLoad")
-	go2tla.WriteTestFile(t, strings.TrimSuffix(path, ".tla")+".cfg", "INIT GoInit\nNEXT GoNext\nPROPERTY AtMostOneLoad\n", 0o600)
+	engine.WriteTestFile(t, strings.TrimSuffix(path, ".tla")+".cfg", "INIT GoInit\nNEXT GoNext\nPROPERTY AtMostOneLoad\n", 0o600)
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	if err := go2tla.Check(ctx, model, path); err == nil || !strings.Contains(err.Error(), "PROPERTY AtMostOneLoad is a state predicate") {

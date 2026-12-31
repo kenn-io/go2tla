@@ -1,4 +1,4 @@
-package go2tla_test
+package engine_test
 
 import (
 	"errors"
@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/engine"
 )
 
 // fetchModel checks a resolver function with its helpers followed. The helpers
@@ -96,7 +97,7 @@ func TestDeferredFollowedCallRunsAtTheReturn(t *testing.T) {
 
 	// The deferred publish does run, and only once refresh has fetched.
 	dir := t.TempDir()
-	go2tla.WriteTestFile(t, filepath.Join(dir, "Fetch.cfg"), "INIT GoInit\nNEXT GoNext\nINVARIANT StaysReserved\n", 0o600)
+	engine.WriteTestFile(t, filepath.Join(dir, "Fetch.cfg"), "INIT GoInit\nNEXT GoNext\nINVARIANT StaysReserved\n", 0o600)
 	module, err := os.ReadFile(contract)
 	if err != nil {
 		t.Fatal(err)
@@ -165,9 +166,9 @@ func TestFollowNamesAFunctionInThePackage(t *testing.T) {
 	const other = "package callees\n\ntype gauge struct{}\n\nfunc (g *gauge) bump() {}\n"
 	model := go2tla.Model{File: filepath.Join(dir, "twice.go"), Function: "counter.bumpTwice", Actors: []string{"First"}, Follow: map[string]string{"c.bump": "bump"}}
 	// A test file beside the caller is not searched.
-	go2tla.WriteTestFile(t, filepath.Join(dir, "gauge_test.go"), other, 0o600)
+	engine.WriteTestFile(t, filepath.Join(dir, "gauge_test.go"), other, 0o600)
 	mustGenerate(t, model, "Count")
-	go2tla.WriteTestFile(t, filepath.Join(dir, "gauge.go"), other, 0o600)
+	engine.WriteTestFile(t, filepath.Join(dir, "gauge.go"), other, 0o600)
 	rejectedBy(t, model, "Count", `function "bump" is ambiguous`, `gauge.go:gauge.bump"`, `twice.go:counter.bump"`)
 	model.Follow["c.bump"] = "counter.bump"
 	mustGenerate(t, model, "Count")
@@ -703,7 +704,7 @@ func TestKeyThatNamesTwoThingsAcrossFunctionsIsRejected(t *testing.T) {
 	dir := t.TempDir()
 	write := func(code string) string {
 		file := filepath.Join(dir, "locks.go")
-		go2tla.WriteTestFile(t, file, code, 0o600)
+		engine.WriteTestFile(t, file, code, 0o600)
 		return file
 	}
 	const other = `package locks
@@ -1003,7 +1004,7 @@ func writeFiles(t *testing.T, files map[string]string) string {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		go2tla.WriteTestFile(t, path, code, 0o600)
+		engine.WriteTestFile(t, path, code, 0o600)
 	}
 	return dir
 }
@@ -1486,7 +1487,7 @@ func TestGoStatementOfAFunctionInASiblingTestFileIsRefused(t *testing.T) {
 	}
 	// A test file of the external test package is another package.
 	model.File = filepath.Join(dir, "external_test.go")
-	go2tla.WriteTestFile(t, model.File, "package w_test\n\nfunc hit() {}\n\nfunc parent() {\n\thit()\n\tgo worker()\n}\n", 0o600)
+	engine.WriteTestFile(t, model.File, "package w_test\n\nfunc hit() {}\n\nfunc parent() {\n\thit()\n\tgo worker()\n}\n", 0o600)
 	mustGenerate(t, model, "Hits")
 }
 
@@ -1662,7 +1663,7 @@ func checkGoCallees(t testing.TB, dir string, depth int, argument string) {
 	t.Helper()
 	// Give imports and interface methods local namesakes. The declaration
 	// selected at the call site determines which goroutines need actors.
-	go2tla.WriteTestFile(t, filepath.Join(dir, "more.go"), `package w
+	engine.WriteTestFile(t, filepath.Join(dir, "more.go"), `package w
 
 type w struct{ f func() }
 func (w) run() {}
@@ -1740,15 +1741,15 @@ import (
 }
 `, generic)
 	file := filepath.Join(dir, "w.go")
-	go2tla.WriteTestFile(t, file, code.String(), 0o600)
-	outlines, err := go2tla.InspectFile(file)
+	engine.WriteTestFile(t, file, code.String(), 0o600)
+	outlines, err := engine.InspectFile(file)
 	if err != nil || len(outlines) != len(cases)+1 {
 		t.Fatalf("want %d parent functions, got %d, %v", len(cases)+1, len(outlines), err)
 	}
 	for i, tc := range cases {
 		checkGoBinding(t, file, outlines[i], tc.bind)
 	}
-	o, err := go2tla.Inspect(file, "parent")
+	o, err := engine.Inspect(file, "parent")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1785,7 +1786,7 @@ func TestInspectMarksAGoStatementByItsDeclaration(t *testing.T) {
 	}
 }
 
-func checkGoBinding(t testing.TB, file string, o go2tla.Outline, bind bool) {
+func checkGoBinding(t testing.TB, file string, o engine.Outline, bind bool) {
 	t.Helper()
 	sites := o.Goroutines
 	for len(sites) == 1 && sites[0].Body != nil {
@@ -1904,10 +1905,10 @@ func parent(s *server) { s.onClose() }
 			"worker_feature.go": "//go:build feature\n\npackage w\n\nfunc worker() {}\n",
 		}
 		for tags, want := range map[string]string{"": "worker.go", "feature": "worker_feature.go"} {
-			go2tla.BuildTagsForTest(t, tags)
+			engine.BuildTagsForTest(t, tags)
 			dir := writeFiles(t, files)
 			wantOffer(t, filepath.Join(dir, "w.go"), "worker")
-			outlines, err := go2tla.InspectModel(go2tla.Model{File: filepath.Join(dir, "w.go"), Function: "parent", Actors: []string{"Parent"}, Follow: map[string]string{"worker": "worker"}})
+			outlines, err := inspectModel(go2tla.Model{File: filepath.Join(dir, "w.go"), Function: "parent", Actors: []string{"Parent"}, Follow: map[string]string{"worker": "worker"}})
 			if err != nil || len(outlines) != 2 || filepath.Base(outlines[1].Pos.Filename) != want {
 				t.Errorf("tags %q: want the worker of %s followed, got %v", tags, want, err)
 			}
@@ -1979,7 +1980,7 @@ func parent(s *server) { s.onClose() }
 			"w_test.go":      "package w_test\n\nimport \"example.com/w\"\n\nfunc parent() {\n\tvar r interface{ Run() }\n\tgo r.Run()\n}\n\nfunc direct() {\n\tgo w.Tagged()\n}\n",
 		}
 		for _, tags := range []string{"", "feature"} {
-			go2tla.BuildTagsForTest(t, tags)
+			engine.BuildTagsForTest(t, tags)
 			dir := writeFiles(t, files)
 			for _, function := range []string{"parent", "direct"} {
 				_, err := go2tla.Generate(go2tla.Model{File: filepath.Join(dir, "w_test.go"), Function: function, Actors: []string{"Parent"}}, "Hits")
@@ -2018,7 +2019,7 @@ func parent(s *server) { s.onClose() }
 			},
 		} {
 			for _, tags := range []string{"", "feature"} {
-				go2tla.BuildTagsForTest(t, tags)
+				engine.BuildTagsForTest(t, tags)
 				err := generate(t, files, go2tla.Model{})
 				if refused := errors.Is(err, go2tla.ErrUnboundGo); refused != (tags == "feature") {
 					t.Errorf("%s, tags %q: want refused %v, got %v", name, tags, tags == "feature", err)
@@ -2036,7 +2037,7 @@ func parent(s *server) { s.onClose() }
 		}
 	})
 	t.Run("a pointer method of the build the test runs takes the address", func(t *testing.T) {
-		go2tla.BuildTagsForTest(t, "feature")
+		engine.BuildTagsForTest(t, "feature")
 		dir := writeFiles(t, map[string]string{
 			"w.go":       "package w\n\ntype flags map[string]bool\n\nfunc mark(v flags) { v[\"x\"] = true }\n\nfunc parent() {\n\tcurrent := flags{}\n\tdefer mark(current)\n\tcurrent.Reset()\n}\n",
 			"feature.go": "//go:build feature\n\npackage w\n\nfunc (f *flags) Reset() { *f = nil }\n",
@@ -2181,7 +2182,7 @@ func checkDeferredReceiver(t testing.TB, file string, depth int, overwrite bool)
 		call += "; x = cell{}"
 	}
 	fmt.Fprintf(&code, "func parent(){ var x cell; %s }", call)
-	go2tla.WriteTestFile(t, file, code.String(), 0o600)
+	engine.WriteTestFile(t, file, code.String(), 0o600)
 	if got := assignmentKeys(t, m, "x.set"); !slices.Equal(got, []string{want}) {
 		t.Errorf("assignments %v, want %s for %s", got, want, code.String())
 	}
@@ -2224,7 +2225,7 @@ func TestFollowingACallThatPassesAVariableAndItsAddressIsRefused(t *testing.T) {
 		{"s.fill(&s.buf)", map[string]string{"s.fill": "state.fill"}, false},
 		{"swap(s, &s.current)", map[string]string{"swap": "swap"}, false},
 	} {
-		go2tla.WriteTestFile(t, file, "package w\n"+decls+"func parent(s *state) {\ncurrent, other := flags{}, flags{}\n_, _ = current, other\n"+tc.body+"\n}\n", 0o600)
+		engine.WriteTestFile(t, file, "package w\n"+decls+"func parent(s *state) {\ncurrent, other := flags{}, flags{}\n_, _ = current, other\n"+tc.body+"\n}\n", 0o600)
 		model := go2tla.Model{File: file, Function: "parent", Actors: []string{"Parent"}, Follow: tc.follow}
 		_, err := go2tla.Generate(model, "Hits")
 		switch {

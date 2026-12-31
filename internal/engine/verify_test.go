@@ -1,7 +1,8 @@
-package go2tla_test
+package engine_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,20 +15,33 @@ import (
 	"time"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/engine"
 )
 
-func mustInspect(t *testing.T, file, function string) go2tla.Outline {
+func mustInspect(t *testing.T, file, function string) engine.Outline {
 	t.Helper()
-	o, err := go2tla.Inspect(file, function)
+	o, err := engine.Inspect(file, function)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return o
 }
 
-func mustInspectModel(t testing.TB, model go2tla.Model) []go2tla.Outline {
+// inspectModel inspects a public Model. The fields of the two types have the
+// same names, which TestEveryFieldCrossesTheBorder holds them to.
+func inspectModel(model go2tla.Model) ([]engine.Outline, error) {
+	var same engine.Model
+	if text, err := json.Marshal(model); err != nil {
+		return nil, err
+	} else if err := json.Unmarshal(text, &same); err != nil {
+		return nil, err
+	}
+	return engine.InspectModel(same)
+}
+
+func mustInspectModel(t testing.TB, model go2tla.Model) []engine.Outline {
 	t.Helper()
-	outlines, err := go2tla.InspectModel(model)
+	outlines, err := inspectModel(model)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +81,7 @@ func mustBeUnfinished(t *testing.T, err error) *go2tla.Unfinished {
 
 func TestQueuedWorker(t *testing.T) {
 	const source = "testdata/merge/merge.go"
-	const contract = "examples/forge/Queue.tla"
+	const contract = "../../examples/forge/Queue.tla"
 	model := go2tla.Model{
 		File: source, Actors: []string{"Deferred", "Immediate"},
 		Calls: map[string][]string{
@@ -109,7 +123,7 @@ func TestCheckRequiresGeneratedBehaviorAndProperty(t *testing.T) {
 		"INIT GoInit\nNEXT GoNext\nINVARIANT INVARIANT",
 		"INIT GoInit\nNEXT Actor1Step1\nCHECK_DEADLOCK FALSE\nINVARIANT NoStaleSubmission",
 	} {
-		go2tla.WriteTestFile(t, configPath, config, 0600)
+		engine.WriteTestFile(t, configPath, config, 0600)
 		if err := go2tla.Check(t.Context(), model, path); err == nil || !strings.Contains(err.Error(), configPath+":") {
 			t.Errorf("expected config validation to reject %q, got %v", config, err)
 		}
@@ -294,8 +308,8 @@ func TestMissingCheckerSkipsLocallyAndFailsInCI(t *testing.T) {
 
 // flat lists the outline of a function and of every function literal its go
 // statements start.
-func flat(o go2tla.Outline) []go2tla.Outline {
-	all := []go2tla.Outline{o}
+func flat(o engine.Outline) []engine.Outline {
+	all := []engine.Outline{o}
 	for _, start := range o.Goroutines {
 		if start.Body != nil {
 			all = append(all, flat(*start.Body)...)
@@ -370,7 +384,7 @@ func (keys listedKeys) check(t *testing.T, function, generated string) {
 }
 
 // Binding the parts of a condition instead must reach the same branch.
-func checkConditionTerms(t *testing.T, base func() go2tla.Model, outlines []go2tla.Outline) {
+func checkConditionTerms(t *testing.T, base func() go2tla.Model, outlines []engine.Outline) {
 	t.Helper()
 	for _, o := range outlines {
 		for _, condition := range o.Conditions {
@@ -405,7 +419,7 @@ func TestInspectListsKeysTheGeneratorAccepts(t *testing.T) {
 	run := func(file string, functions ...string) {
 		for _, function := range functions {
 			t.Run(file+"/"+function, func(t *testing.T) {
-				go2tla.ParallelGo(t)
+				engine.ParallelGo(t)
 				checkInspection(t, file, mustInspect(t, file, function), nested[function])
 			})
 		}
@@ -425,7 +439,7 @@ func TestInspectListsKeysTheGeneratorAccepts(t *testing.T) {
 	run(lookalike, "vault.deposit")
 }
 
-func checkInspection(t *testing.T, file string, outline go2tla.Outline, wantNested int) {
+func checkInspection(t *testing.T, file string, outline engine.Outline, wantNested int) {
 	t.Helper()
 	function := outline.Function
 	if len(outline.Calls)+len(outline.Channels)+len(outline.Goroutines) == 0 || len(outline.Unsupported) != 0 {
@@ -467,7 +481,7 @@ func checkInspection(t *testing.T, file string, outline go2tla.Outline, wantNest
 			if model.Sync == nil {
 				model.Sync = map[string]go2tla.Primitive{}
 			}
-			model.Sync[site.Key] = go2tla.Primitive{Kind: site.Kind}
+			model.Sync[site.Key] = go2tla.Primitive{Kind: go2tla.Kind(site.Kind)}
 		}
 	}
 	readsResult := false
@@ -962,7 +976,7 @@ FairlyHuge == WF_vars(count' = count + 1) => <>(count > 100000000)
 	defer cancel()
 	cfg := func(property string) string {
 		path := contract(t, "Live", live)
-		go2tla.WriteTestFile(t, strings.TrimSuffix(path, ".tla")+".cfg", "INIT GoInit\nNEXT GoNext\nINVARIANT NeverNegative\nPROPERTY "+property+"\n", 0o600)
+		engine.WriteTestFile(t, strings.TrimSuffix(path, ".tla")+".cfg", "INIT GoInit\nNEXT GoNext\nINVARIANT NeverNegative\nPROPERTY "+property+"\n", 0o600)
 		return path
 	}
 	err := check(t, ctx, model, cfg("EventuallyHuge"), go2tla.MaxStates(1000))
@@ -981,7 +995,7 @@ FairlyHuge == WF_vars(count' = count + 1) => <>(count > 100000000)
 func TestVerdictWithoutAQueueCountIsAnError(t *testing.T) {
 	fake := filepath.Join(t.TempDir(), "everystate")
 	script := "#!/bin/sh\necho '{\"status\":\"ok\",\"distinct\":5,\"depth\":3}'\n"
-	go2tla.WriteTestFile(t, fake, script, 0o700)
+	engine.WriteTestFile(t, fake, script, 0o700)
 	t.Setenv("EVERYSTATE_BIN", fake)
 	model := unboundedCloseModel()
 	path := contract(t, "Counting", counting, "NeverNegative")

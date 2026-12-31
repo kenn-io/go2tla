@@ -1,4 +1,4 @@
-package go2tla
+package engine
 
 import (
 	"context"
@@ -68,7 +68,7 @@ func (n namedScenario) expectViolation(t *testing.T, rule string) {
 func recorder(timer string, rules map[string]string) namedScenario {
 	return namedScenario{
 		SourceScenario: SourceScenario{
-			File: "internal/record/session_go2tla_test.go", Setup: "newRecording",
+			File: "../record/session_go2tla_test.go", Setup: "newRecording",
 			Actors: map[string]string{"Recorder": "playOrder", "Elsewhere": "probeElsewhere"},
 		},
 		rules: rules,

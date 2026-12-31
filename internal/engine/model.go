@@ -1,4 +1,4 @@
-package go2tla
+package engine
 
 import (
 	"bytes"
@@ -20,87 +20,24 @@ import (
 	"golang.org/x/tools/go/cfg"
 )
 
-// Model annotates Go control flow and binds selected calls, assignments,
-// conditions, channel operations, goroutines, and sync primitives to a
-// hand-written TLA+ contract. Use it when a [Scenario] cannot read the code
-// under check.
-//
-// Bindings in Calls, Follow, Assigns, Conditions, Sends, Receives, Closes, and
-// Go are shared across every selected function and matched by spelling. To
-// limit a key to one function, prefix it with that function's name and a colon,
-// as in "Resolver.reserve: ok"; that scoped entry takes precedence over the
-// plain key inside that function. Unbound branches explore both outcomes;
-// unbound calls and assignments leave the contract state unchanged.
+// Model is go2tla.Model, whose comments say what each field means.
 type Model struct {
-	// File is the Go source file holding the modeled function. Function names
-	// that function (or "Type.method" / "(*Type).method" when several types
-	// share the method name). An empty Function selects the single function
-	// marked //tla:process in File.
 	File, Function string
-	// Actors lists the unique, non-empty names of the concurrent callers. Each
-	// actor executes its function once.
-	Actors []string
-	// Processes assigns a different Process to named actors, such as a
-	// launch racing a deletion. Actors without an entry run File and Function.
-	// Each bound call and assignment must appear in at least one selected
-	// function.
-	Processes map[string]Process
-	// Calls binds a Go callee, as written in source, to one or more TLA+
-	// actions taking self. Unbound calls leave the modeled state unchanged.
-	Calls map[string][]string
-	// Follow maps a call as written to the function it runs, such as
-	// "r.reserve": "Resolver.reserve", so the actor steps through that
-	// function at the call site. The target is looked up in the caller's file
-	// or sibling Go files, or in another file as
-	// "path/file.go:Resolver.reserve". Function literals called in place are
-	// always followed. Inside a followed function, its receiver and parameters
-	// are spelled as the caller passed them.
-	Follow map[string]string
-	// Assigns binds a left-hand target as written (such as "c.loaded") or a
-	// whole assignment statement to actions that run on =, operator
-	// assignments, :=, ++, --, var declarations with a value, and range
-	// assignments. Code that changes shared state by assignment under a lock
-	// needs an entry here, because an unbound assignment changes nothing in
-	// the model.
-	Assigns map[string][]string
-	// Conditions binds formatted Go branch or loop conditions to TLA+
-	// predicates over contract variables and self. Unbound branches explore
-	// both outcomes.
-	Conditions map[string]string
-	// Sends binds a channel expression as written to actions that run on a
-	// send. The first action determines when the send is enabled, so the actor
-	// waits while it is disabled. Unbound channel operations never wait and
-	// change nothing.
-	Sends map[string][]string
-	// Receives binds a channel expression as written (or "range ch" for a
-	// range loop over a channel, receiving once per turn) to actions that run
-	// on a receive. The first action determines when the receive is enabled.
-	// In a select, any enabled bound case can run, and default runs only when
-	// no bound case is enabled.
-	Receives map[string][]string
-	// Closes binds a channel expression as written to actions that run on
-	// close(ch).
-	Closes map[string][]string
-	// Go binds a go statement's callee as written (or "func" for a function
-	// literal, whose body the actors run) to the actors it starts. Those
-	// actors stay idle until the statement runs, and each execution starts the
-	// next idle one; named callees get their function from Processes. An empty
-	// list states that the go statement starts nothing modeled. Leaving a go
-	// statement unbound is an error wrapping ErrUnboundGo when its callee
-	// may run code of this package or its literal does bound work; any other
-	// unbound go statement starts nothing.
-	Go map[string][]string
-	// Sync maps a Go sync value as written (such as "c.mu") to a Primitive
-	// so the generator supplies Go's semantics in separate state without
-	// mentioning it in the contract. Unlisted values keep the default rule:
-	// their calls change nothing unless bound.
-	Sync map[string]Primitive
+	Actors         []string
+	Processes      map[string]Process
+	Calls          map[string][]string
+	Follow         map[string]string
+	Assigns        map[string][]string
+	Conditions     map[string]string
+	Sends          map[string][]string
+	Receives       map[string][]string
+	Closes         map[string][]string
+	Go             map[string][]string
+	Sync           map[string]Primitive
 }
 
-// Process selects the Go function one actor in [Model.Processes] executes.
+// Process is go2tla.Process, whose comments say what each field means.
 type Process struct {
-	// File is the Go source file. Function selects the function in File, or
-	// the single function marked //tla:process when empty.
 	File, Function string
 }
 
@@ -1156,7 +1093,7 @@ func (st *cursor) statement(n ast.Node) error {
 		// Go evaluates a case's operands whichever case is taken,
 		// so a Sync call there changes its value before the choice.
 		if use != nil {
-			return fmt.Errorf("%s: %w", st.pos, &SyncPlaceError{Key: use.entry.key, message: fmt.Sprintf("%s (%s) is part of a select case, where Go evaluates it before the case is chosen and it has no place in the order of steps; leave %s out of Sync and bind its calls to actions in Calls", use.callee, use.label(), use.entry.key)})
+			return fmt.Errorf("%s: %w", st.pos, &SyncPlaceError{Key: use.entry.key, Message: fmt.Sprintf("%s (%s) is part of a select case, where Go evaluates it before the case is chosen and it has no place in the order of steps; leave %s out of Sync and bind its calls to actions in Calls", use.callee, use.label(), use.entry.key)})
 		}
 		// The case's own receive is bound where the case is taken.
 		own := receivedFrom(ops.direct)

@@ -1,5 +1,5 @@
 //go:build race
 
-package go2tla_test
+package engine_test
 
 func init() { raceEnabled = true }

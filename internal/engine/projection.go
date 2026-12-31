@@ -1,4 +1,4 @@
-package go2tla
+package engine
 
 import (
 	"fmt"
@@ -51,10 +51,7 @@ type routineBody struct {
 	probes  *probes // only for Conform
 }
 
-// Generate returns the generated GoFlow.tla module for model without running
-// the checker. contractModule names the TLA+ contract module that supplies
-// Init, vars, and the actions named in model's bindings. The companion .cfg
-// file checks GoInit and GoNext.
+// Generate is go2tla.Generate.
 func Generate(model Model, contractModule string) (string, error) {
 	p, err := model.project(forGeneration)
 	if err != nil {
@@ -63,11 +60,7 @@ func Generate(model Model, contractModule string) (string, error) {
 	return p.render(contractModule)
 }
 
-// GenerateSync returns GoSync.tla, the module that declares the state of the
-// values in Model.Sync. Check writes it beside the generated GoFlow.tla. A
-// contract that needs that state in a rule or an action, such as who holds a
-// mutex, extends GoSync and reads GoSyncState("c.mu"). It returns "" for a
-// model without Sync.
+// GenerateSync is go2tla.GenerateSync.
 func GenerateSync(model Model) (string, error) {
 	p, err := model.project(forGeneration)
 	if err != nil || p.sync == nil {

@@ -1,4 +1,4 @@
-package go2tla
+package engine
 
 import (
 	"cmp"
@@ -83,7 +83,7 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 	}
 	report, err := check.run(ctx, p.Flow(contractModule, defs))
 	unfinished := func(reason string) *Unfinished {
-		return &Unfinished{Contract: contract, Limit: check.maxStates, States: report.Distinct, Depth: report.Depth - 1, Reason: readableNumbers(reason), scenario: true}
+		return &Unfinished{Contract: contract, Limit: check.maxStates, States: report.Distinct, Depth: report.Depth - 1, Reason: readableNumbers(reason), Scenario: true}
 	}
 	// A rule may not have a value in a state the program or the model stopped
 	// in, as one that reads through what Setup never returned. The stop is the
@@ -131,7 +131,7 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 	case *Unfinished:
 		// A search the limit on states stopped may be going around any loop.
 		// A step that stopped itself names its own loop, when it was in one.
-		v.scenario = true
+		v.Scenario = true
 		for _, loop := range p.Loops() {
 			v.Loops = append(v.Loops, LoopSite{Function: loop.Function, Pos: loop.Pos})
 		}

@@ -1,4 +1,4 @@
-package go2tla_test
+package engine_test
 
 import (
 	"strings"

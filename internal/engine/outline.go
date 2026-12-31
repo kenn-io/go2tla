@@ -1,4 +1,4 @@
-package go2tla
+package engine
 
 import (
 	"go/ast"
@@ -53,7 +53,7 @@ type Outline struct {
 	Unsupported []Problem
 	// Sync lists the values of Go sync types the function uses, as the
 	// package's types identify them. Inspect fills it. InspectFile reads
-	// syntax only and leaves it empty unless LoadTypes loaded the file.
+	// syntax only and leaves it empty unless SyncHazards loaded the file.
 	Sync []SyncSite
 	// Untyped says why the types could not be relied on in full: the package
 	// was not found, or does not type-check. It is empty when they could.
@@ -447,7 +447,7 @@ func (u usage) offer(o *Outline, src *checked, fn *ast.FuncDecl) {
 }
 
 // InspectFile outlines every function with a body in file, in source order,
-// for tooling such as go2tla scan and inspect. Call [LoadTypes] first to
+// for tooling such as go2tla scan and inspect. Call [SyncHazards] first to
 // populate [Outline.Sync].
 func InspectFile(file string) ([]Outline, error) {
 	src, err := parse(file)
@@ -455,7 +455,7 @@ func InspectFile(file string) ([]Outline, error) {
 		return nil, err
 	}
 	fset, parsed := src.fset, src.file
-	// Types are used when LoadTypes already has them. Loading them here
+	// Types are used when SyncHazards already read them. Loading them here
 	// would run the go command once per file.
 	types := loaded(file)
 	var all []Outline

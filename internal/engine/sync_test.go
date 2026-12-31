@@ -1,4 +1,4 @@
-package go2tla_test
+package engine_test
 
 import (
 	"errors"
@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/engine"
 )
 
 const guarded = "testdata/guarded/guarded.go"
@@ -184,7 +185,7 @@ AlwaysLockedWrite == ~unlockedWrite
 		t.Errorf("want a name GoSync does not have refused, got %v", err)
 	}
 	// The module name belongs to the generator while Sync is in use.
-	go2tla.WriteTestFile(t, filepath.Join(filepath.Dir(path), "GoSync.tla"), "---- MODULE GoSync ----\n====\n", 0o600)
+	engine.WriteTestFile(t, filepath.Join(filepath.Dir(path), "GoSync.tla"), "---- MODULE GoSync ----\n====\n", 0o600)
 	if err := go2tla.Check(t.Context(), model, path); err == nil || !strings.Contains(err.Error(), "GoSync.tla is reserved") {
 		t.Errorf("want a GoSync.tla beside the contract refused, got %v", err)
 	}
@@ -574,7 +575,7 @@ func TestInspectRecognizesSyncTypes(t *testing.T) {
 		}},
 	} {
 		t.Run(test.file+"/"+test.function, func(t *testing.T) {
-			go2tla.ParallelGo(t)
+			engine.ParallelGo(t)
 			o := mustInspect(t, test.file, test.function)
 			if o.Untyped != "" {
 				t.Fatalf("types not loaded: %s", o.Untyped)
@@ -584,7 +585,7 @@ func TestInspectRecognizesSyncTypes(t *testing.T) {
 			}
 			for i, want := range test.want {
 				site := o.Sync[i]
-				if site.Key != want.key || site.Type != want.goType || site.Kind != want.kind || site.Object != want.object ||
+				if site.Key != want.key || site.Type != want.goType || go2tla.Kind(site.Kind) != want.kind || site.Object != want.object ||
 					(site.Kind == "") == (site.Unmodeled == "") || !strings.Contains(site.Unmodeled, want.why) {
 					t.Errorf("site %d: got %+v, want %+v", i, site, want)
 				}
@@ -639,7 +640,7 @@ func TestInspectWithoutTypesRecognizesNothing(t *testing.T) {
 	const code = "package box\n\nimport \"sync\"\n\ntype box struct {\n\tmu sync.Mutex\n\tn  missing\n}\n\nfunc (b *box) add() {\n\tb.mu.Lock()\n\tb.mu.Unlock()\n}\n"
 	broken := writeSource(t, "box.go", code)
 	outline = mustInspect(t, broken, "box.add")
-	if len(outline.Sync) != 1 || outline.Sync[0].Kind != go2tla.Mutex || !strings.Contains(outline.Untyped, "undefined: missing") {
+	if len(outline.Sync) != 1 || outline.Sync[0].Kind != engine.Mutex || !strings.Contains(outline.Untyped, "undefined: missing") {
 		t.Errorf("want b.mu recognized beside the reported error, got Sync %+v, Untyped %q", outline.Sync, outline.Untyped)
 	}
 }
@@ -844,7 +845,7 @@ func TestUnresolvedLiteralDoesNotStopRecognition(t *testing.T) {
 	const code = "package box\n\nimport \"sync\"\n\ntype box struct{ mu sync.Mutex }\n\nvar spare = missing{}\n\nfunc (b *box) add() {\n\tb.mu.Lock()\n\tb.mu.Unlock()\n}\n"
 	source := writeSource(t, "box.go", code)
 	outline := mustInspect(t, source, "box.add")
-	if len(outline.Sync) != 1 || outline.Sync[0].Kind != go2tla.Mutex || !strings.Contains(outline.Untyped, "undefined: missing") {
+	if len(outline.Sync) != 1 || outline.Sync[0].Kind != engine.Mutex || !strings.Contains(outline.Untyped, "undefined: missing") {
 		t.Errorf("want b.mu recognized beside the type error, got Sync %+v, Untyped %q", outline.Sync, outline.Untyped)
 	}
 }
@@ -872,27 +873,27 @@ func TestSyncValueOnlyInCodeThatNeverRunsIsNotOffered(t *testing.T) {
 	}
 }
 
-// LoadTypes loads what its patterns name.
-func TestLoadTypesKeepsOnlyWhatItRead(t *testing.T) {
+// SyncHazards keeps the types of what its patterns name, for InspectFile.
+func TestSyncHazardsKeepsOnlyTheTypesItRead(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
 		"go.mod":      "module example.test/load\n\ngo 1.27.3\n",
 		"box.go":      "package load\n\nimport \"sync\"\n\ntype box struct{ mu sync.Mutex }\n\nfunc (b *box) add() {\n\tb.mu.Lock()\n\tb.mu.Unlock()\n}\n",
 		"sub/flag.go": "package sub\n\nimport \"sync/atomic\"\n\ntype flag struct{ on atomic.Bool }\n\nfunc (f *flag) set() { f.on.Store(true) }\n",
 	})
 	typed := func(file string) bool {
-		outlines, err := go2tla.InspectFile(filepath.Join(dir, file))
+		outlines, err := engine.InspectFile(filepath.Join(dir, file))
 		if err != nil {
 			t.Fatal(err)
 		}
 		return outlines[0].Untyped == ""
 	}
-	if err := go2tla.LoadTypes(dir, "."); err != nil {
+	if _, err := engine.SyncHazards(dir, "."); err != nil {
 		t.Fatal(err)
 	}
 	if !typed("box.go") || typed("sub/flag.go") {
 		t.Errorf("want only the named package loaded")
 	}
-	if err := go2tla.LoadTypes(dir, "./..."); err != nil {
+	if _, err := engine.SyncHazards(dir, "./..."); err != nil {
 		t.Fatal(err)
 	}
 	if !typed("sub/flag.go") {
@@ -905,7 +906,7 @@ func TestLoadTypesKeepsOnlyWhatItRead(t *testing.T) {
 func writeSource(t *testing.T, name, code string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
-	go2tla.WriteTestFile(t, path, code, 0o600)
+	engine.WriteTestFile(t, path, code, 0o600)
 	return path
 }
 

@@ -64,7 +64,7 @@ import (
 	"slices"
 	"strings"
 
-	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/engine"
 	"go.kenn.io/go2tla/internal/everystate"
 )
 
@@ -211,7 +211,7 @@ func goFiles(ctx context.Context, dir string) ([]string, error) {
 // locks returns the receivers a function locks, such as "s.mu" for
 // s.mu.Lock(). Functions that take a lock are where callers that run at the
 // same time meet, so they are the first candidates for a check.
-func locks(o go2tla.Outline) []string {
+func locks(o engine.Outline) []string {
 	var held []string
 	for _, c := range o.Calls {
 		for _, method := range []string{".Lock", ".RLock", ".TryLock"} {
@@ -227,7 +227,7 @@ func locks(o go2tla.Outline) []string {
 // takes, by method name, and the sync types it uses, by the Go types. With
 // types, each lock is shown as the sync type it is, or as not one: a lock of
 // the code's own is still a lock. It is empty for a function with neither.
-func meets(o go2tla.Outline) string {
+func meets(o engine.Outline) string {
 	recognized, unmodeled := map[string]string{}, map[string]string{}
 	for _, site := range o.Sync {
 		if site.Kind != "" {
@@ -278,12 +278,12 @@ func scan(ctx context.Context, out io.Writer, dir string, all bool) error {
 		root, patterns = filepath.Dir(dir), []string{"."}
 	}
 	// SyncHazards loads the types InspectFile reads below, in the one run.
-	found, typesErr := go2tla.SyncHazards(root, patterns...)
+	found, typesErr := engine.SyncHazards(root, patterns...)
 	ready, blocked, untyped, read := 0, 0, 0, 0
 	missing := ""
 	reasons := map[string]int{}
 	for _, file := range files {
-		outlines, err := go2tla.InspectFile(file)
+		outlines, err := engine.InspectFile(file)
 		if err != nil || len(outlines) == 0 {
 			continue // not this tool's job to report a file that does not parse
 		}
@@ -345,7 +345,7 @@ func scan(ctx context.Context, out io.Writer, dir string, all bool) error {
 // hazards prints the sync values in a shape the check cannot follow, with a
 // count by kind. They are likely bugs of their own, so scan lists them for
 // the whole tree, not only for the functions that take a lock.
-func hazards(out io.Writer, found []go2tla.SyncHazard) {
+func hazards(out io.Writer, found []engine.SyncHazard) {
 	if len(found) == 0 {
 		return
 	}
@@ -372,7 +372,7 @@ func hazards(out io.Writer, found []go2tla.SyncHazard) {
 
 func inspect(out io.Writer, file, function string, follow map[string]string) error {
 	if function == "" {
-		outlines, err := go2tla.InspectFile(file)
+		outlines, err := engine.InspectFile(file)
 		if err != nil {
 			return err
 		}
@@ -392,16 +392,16 @@ func inspect(out io.Writer, file, function string, follow map[string]string) err
 		}
 		return nil
 	}
-	var outlines []go2tla.Outline
+	var outlines []engine.Outline
 	if len(follow) == 0 {
-		o, err := go2tla.Inspect(file, function)
+		o, err := engine.Inspect(file, function)
 		if err != nil {
 			return err
 		}
-		outlines = []go2tla.Outline{o}
+		outlines = []engine.Outline{o}
 	} else {
 		var err error
-		outlines, err = go2tla.InspectModel(go2tla.Model{File: file, Function: function, Actors: []string{"Caller"}, Follow: follow})
+		outlines, err = engine.InspectModel(engine.Model{File: file, Function: function, Actors: []string{"Caller"}, Follow: follow})
 		if err != nil {
 			return err
 		}
@@ -418,7 +418,7 @@ func inspect(out io.Writer, file, function string, follow map[string]string) err
 // describe prints what a function offers a model, then the same for the body
 // of each function literal a go statement in it starts. A function a
 // followed call runs says which call runs it.
-func describe(out io.Writer, file string, o go2tla.Outline, follow map[string]string) {
+func describe(out io.Writer, file string, o engine.Outline, follow map[string]string) {
 	if o.Call != "" {
 		fmt.Fprintf(out, "%s  %s:%d  run by %s at %s:%d\n", o.Function, o.Pos.Filename, o.Pos.Line, o.Call, filepath.Base(o.From.Filename), o.From.Line)
 		fmt.Fprintf(out, "Its keys are spelled as the caller spells what it passes. Write %q to bind a key in this function only.\n", o.Function+": KEY")
@@ -537,7 +537,7 @@ func describe(out io.Writer, file string, o go2tla.Outline, follow map[string]st
 	}
 }
 
-func channelNote(c go2tla.ChannelSite) string {
+func channelNote(c engine.ChannelSite) string {
 	var notes []string
 	if c.Uses > 1 {
 		notes = append(notes, fmt.Sprintf("%d uses", c.Uses))
@@ -567,7 +567,7 @@ func parenthesized(notes []string) string {
 	return "  (" + strings.Join(notes, "; ") + ")"
 }
 
-func callNote(c go2tla.CallSite) string {
+func callNote(c engine.CallSite) string {
 	var notes []string
 	if c.Uses > 1 {
 		notes = append(notes, fmt.Sprintf("%d uses", c.Uses))
@@ -600,8 +600,8 @@ func doctor(ctx context.Context, out io.Writer) error {
 	if checker.Passed != "" {
 		fmt.Fprintf(out, "not used, from PATH: %s\n", checker.Passed)
 	}
-	if version != go2tla.Version {
-		fmt.Fprintf(out, "warning: this go2tla is tested with everystate %s, and another version may miss a violation: unset EVERYSTATE_BIN to run %[1]s\n", go2tla.Version)
+	if version != everystate.Version {
+		fmt.Fprintf(out, "warning: this go2tla is tested with everystate %s, and another version may miss a violation: unset EVERYSTATE_BIN to run %[1]s\n", everystate.Version)
 	}
 	return nil
 }

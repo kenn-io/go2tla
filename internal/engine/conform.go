@@ -1,4 +1,4 @@
-package go2tla
+package engine
 
 import (
 	"context"
@@ -23,89 +23,38 @@ import (
 	_ "go.kenn.io/go2tla/probe"
 )
 
-// Conform runs the real code a model was read from and fails the test when
-// the model does not allow what the code did. It tests the model, where
-// Verify tests the code: a model that cannot take a step the code just took
-// is wrong, and a check of it proves nothing about the code.
-//
-// What it checks is what a recording states: which step each caller took
-// and in what order, which way each branch went, which case and which
-// function a call entered, where a caller had to wait, what a TryLock
-// returned, and that the program did not stop. It states no other value. So a wrong effect on state,
-// such as a lost Unlock, is caught only when a later step of the same run
-// depends on it, as another caller's Lock does. A run of a single caller
-// checks no such effect at its end.
-//
-// callers builds the objects of one run and returns each actor's call, with
-// its arguments, under the actor's name. The call must run the function the
-// model reads for that actor. Each run is a process of its own, in which
-// callers is called once, so every run starts from the same state, the
-// package's own variables included.
-//
-// Conform rewrites a copy of the source to report what it does, builds it
-// with go test -overlay, and runs the calling test once per order. The
-// files on disk do not change. In such a run it lets one actor go at a time,
-// and an actor waits for its turn only before a call on a Model.Sync value.
-// Each run is then given to the checker as a trace.
-//
-// With no Run it records one run for each actor going first, the others
-// following in the order of Model.Actors, each actor finishing before the
-// next starts.
-//
-// A test or subtest calls Conform once, because the second run finds its
-// callers by the test's name. In that second run Conform records and then
-// ends the test, so nothing after the call runs there.
-//
-// Like [Verify], Conform skips the test on a developer machine when no checker
-// is found and none can be fetched, and fails it in CI; see [ErrNoChecker].
-func Conform(t testing.TB, model Model, contract string, callers func() map[string]func(), runs ...Run) {
+// Conform is go2tla.Conform, and gives the error that fails the test.
+func Conform(t testing.TB, model Model, contract string, callers func() map[string]func(), runs ...Run) error {
 	t.Helper()
 	if dir := os.Getenv(recordDir); dir != "" {
 		recordHere(t, dir, model, callers, runs)
-		return
+		return nil
 	}
 	if earlier := claim(t); earlier != "" {
 		t.Fatalf("go2tla: Conform was already called in %s. The recording run finds its callers by the test's name, so call Conform once in a test: give each call a subtest of its own with t.Run", earlier)
 	}
-	if err := conform(t.Context(), model, contract, ".", t.Name()); err != nil {
-		unchecked(t, err)
-		t.Fatal(err)
-	}
+	return conform(t.Context(), model, contract, ".", t.Name())
 }
 
-// Run is one order in which Conform lets the actors run.
+// Run is go2tla.Run.
 type Run struct{ order record.Order }
 
-// OneAtATime is a run in which each actor finishes before the next starts,
-// in the order given. Actors left out follow in the order of Model.Actors.
+// OneAtATime is go2tla.OneAtATime.
 func OneAtATime(order ...string) Run {
 	return Run{record.Order{Name: "one at a time: " + strings.Join(order, ", then "), Then: order}}
 }
 
-// Interleave is a run of turns. Each turn lets the named actor run from
-// where it waits to its next call on a Model.Sync value, or to its end. An
-// actor's first turn takes it to its first such call. Actors left
-// unfinished then finish one at a time, in the order of Model.Actors.
-//
-// A turn the program cannot take, such as one for an actor about to lock a
-// mutex another actor holds, fails the check: it is not a run of the code.
+// Interleave is go2tla.Interleave.
 func Interleave(turns ...string) Run {
 	return Run{record.Order{Name: "interleaved: " + strings.Join(turns, ", "), Turns: turns}}
 }
 
-// Mismatch is a recorded run of the code that the model does not allow.
+// Mismatch is go2tla.Mismatch, whose comments say what each field means.
 type Mismatch struct {
-	// Run names the order the actors ran in.
-	Run string
-	// Actor, Pos and Step say what the code did that the model cannot do:
-	// who, where in the Go source, and which step. Actor and Pos are empty
-	// when it is the end of the run that the model cannot reach: every
-	// caller returned, and the model has no way to end there.
+	Run              string
 	Actor, Pos, Step string
-	// Message is the checker's reason, or the recorder's.
-	Message string
-	// Steps lists what was recorded before it, one line for each step.
-	Steps []string
+	Message          string
+	Steps            []string
 }
 
 func (m *Mismatch) Error() string {

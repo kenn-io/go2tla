@@ -1,4 +1,4 @@
-package go2tla_test
+package engine_test
 
 import (
 	"errors"
@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/engine"
 )
 
 const (
@@ -205,9 +206,9 @@ func TestCheckReadsTheTypesOfTheTestsBuild(t *testing.T) {
 	}
 	// Control: the build without the tag has a sync.Mutex, whatever tags
 	// this test runs with.
-	go2tla.BuildTagsForTest(t, "")
+	engine.BuildTagsForTest(t, "")
 	go2tla.Verify(t, model, path)
-	go2tla.BuildTagsForTest(t, "feature")
+	engine.BuildTagsForTest(t, "feature")
 	const want = "x.mu.Lock is a method of lock.gate, not sync.Mutex"
 	if err := go2tla.Check(t.Context(), model, path); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("want %q in the feature build, got %v", want, err)

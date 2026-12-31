@@ -42,9 +42,9 @@ This is the main tradeoff when enabling the option.
 
 ### How the checker selects a body
 
-The [loader](../../bodies.go#L289) reads the scenario's module from source
+The [loader](../../internal/engine/bodies.go#L191) reads the scenario's module from source
 and normally gets library types from Go export data. When a candidate needs
-a body, [compilation restarts](../../scenario.go#L196) with that package and
+a body, [compilation restarts](../../internal/engine/scenario.go#L165) with that package and
 its importers checked from source. This keeps one identity for each type
 without type-checking every dependency's source up front.
 

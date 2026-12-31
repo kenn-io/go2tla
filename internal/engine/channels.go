@@ -1,4 +1,4 @@
-package go2tla
+package engine
 
 import (
 	"errors"
@@ -384,9 +384,7 @@ func capturesPassed(literal *ast.FuncLit, outer *frame, key string) error {
 	return nil
 }
 
-// ErrUnboundGo marks the error for a go statement that is not bound in
-// Model.Go although its callee may run code of the package. go2tla init
-// writes a starter that stops on it, so the author decides what it starts.
+// ErrUnboundGo is go2tla.ErrUnboundGo.
 var ErrUnboundGo = errors.New("go statement not bound")
 
 // mayRun reports whether a go statement's callee may run a function or

@@ -1,4 +1,4 @@
-package go2tla
+package engine
 
 import (
 	"cmp"
@@ -18,8 +18,7 @@ import (
 	"golang.org/x/tools/go/cfg"
 )
 
-// Kind names a Go type whose calls the generator gives a meaning of its own,
-// so the contract does not have to describe them.
+// Kind is go2tla.Kind.
 type Kind string
 
 const (
@@ -34,21 +33,10 @@ const (
 	Once Kind = "Once"
 )
 
-// Primitive says that the calls on one Go value mean what the calls on a
-// sync type mean. It is the value of a Model.Sync entry. The entry's key is a
-// receiver as written, such as "c.mu", and each method called on it is taken
-// by its Go name: c.mu.Lock, c.mu.Unlock. The Go types must say the value is
-// of the Kind's type.
+// Primitive is go2tla.Primitive, whose comments say what each field means.
 type Primitive struct {
-	// Kind is the built-in Go sync type (Mutex, RWMutex, or Once).
-	Kind Kind
-	// Name says which object the key means. Entries with one Name are one
-	// object, so "r.mu" in a caller and "st.mu" in the function it calls can
-	// be the same mutex. Empty means the key.
-	Name string
-	// ByActor names the object for one actor, when the same expression is a
-	// different object for different callers: a lock per request or per key.
-	// An actor without an entry uses Name.
+	Kind    Kind
+	Name    string
 	ByActor map[string]string
 }
 
@@ -110,21 +98,11 @@ type entry struct {
 	places map[*routineBody][]place
 }
 
-// SyncChoiceError is returned by [Generate] and [Check] for a [Model.Sync]
-// entry of any [Kind] whose key the Go types place at more than one fixed
-// place, such as s.mu on two types. The model cannot tell whether the callers
-// share it, and either guess can hide a race, so the entry needs Name for one
-// shared value or ByActor for one value per caller. A value not at a fixed
-// place, such as a local mutex, is refused with a [*SyncPlaceError] instead; a
-// local holding a function made by sync.OnceFunc is each caller's own without
-// a choice.
+// SyncChoiceError is go2tla.SyncChoiceError, whose comments say what each field means.
 type SyncChoiceError struct {
-	// Key is the Model.Sync key. Kind is its Kind. Places describes where
-	// the types put the value.
 	Key    string
 	Kind   Kind
 	Places []string
-	// Actors are the callers that use it.
 	Actors []string
 }
 
@@ -423,7 +401,7 @@ func (b *builtins) at(ops *operands) (*builtinUse, error) {
 		}
 		site.entry.used = true
 		if call != ops.direct {
-			return nil, &SyncPlaceError{Key: site.entry.key, message: fmt.Sprintf("%s (%s) must be a whole statement, the single value assigned or returned, or a whole condition; otherwise leave %s out of Sync and bind its calls to actions in Calls", site.callee, site.label(), site.entry.key)}
+			return nil, &SyncPlaceError{Key: site.entry.key, Message: fmt.Sprintf("%s (%s) must be a whole statement, the single value assigned or returned, or a whole condition; otherwise leave %s out of Sync and bind its calls to actions in Calls", site.callee, site.label(), site.entry.key)}
 		}
 		found = site
 	}
@@ -772,7 +750,7 @@ func (b *builtins) emit(st *cursor, site *builtinUse, n ast.Node, actions []stri
 	}
 	_, isDeferred := n.(*ast.DeferStmt)
 	if isDeferred && (site.spec.runs || label == "RWMutex.Lock") {
-		return "", &SyncPlaceError{Key: e.key, message: fmt.Sprintf("a deferred %s is not supported: it takes more than one step; leave %s out of Sync and bind its calls to actions in Calls", label, e.key)}
+		return "", &SyncPlaceError{Key: e.key, Message: fmt.Sprintf("a deferred %s is not supported: it takes more than one step; leave %s out of Sync and bind its calls to actions in Calls", label, e.key)}
 	}
 
 	var effect string

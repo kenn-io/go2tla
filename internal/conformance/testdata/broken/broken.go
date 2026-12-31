@@ -1,6 +1,6 @@
 // Package broken holds tests that fail on purpose, each in a way Conform
 // must report. `go test ./...` does not reach a testdata directory. The
-// controls in the root package run these tests by name.
+// controls in internal/engine run these tests by name.
 package broken
 
 import "sync"

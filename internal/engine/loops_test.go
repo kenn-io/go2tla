@@ -1,16 +1,17 @@
-package go2tla_test
+package engine_test
 
 import (
 	"strings"
 	"testing"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/engine"
 )
 
 // contract writes a contract and its config, and returns the contract's path.
 func contract(t *testing.T, module, body string, invariants ...string) string {
 	t.Helper()
-	return go2tla.ContractForTest(t, module, body, invariants...)
+	return engine.ContractForTest(t, module, body, invariants...)
 }
 
 // A for loop repeats while its condition holds. Bound to the contract, the

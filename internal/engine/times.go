@@ -1,4 +1,4 @@
-package go2tla
+package engine
 
 import (
 	"regexp"

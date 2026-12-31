@@ -1,7 +1,7 @@
 // Package mixed holds programs whose paths leave values of different kinds in
 // one place of the model, which the checker must never order (see boxes.go in
 // internal/extract). The generated programs of TestPlacesThatHoldEveryKind, in
-// the root package, cover the kinds and the places. These are the ones people
+// internal/engine, cover the kinds and the places. These are the ones people
 // met.
 package mixed
 

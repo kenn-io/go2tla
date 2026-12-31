@@ -1,4 +1,4 @@
-package go2tla
+package engine
 
 import (
 	"cmp"
@@ -91,11 +91,11 @@ type typedFile struct {
 	shape syncshape.Package
 }
 
-// loadKey is a file as one build read it, for the types LoadTypes keeps.
+// loadKey is a file as one build read it, for the types SyncHazards keeps.
 type loadKey struct{ path, build string }
 
-// loads keeps the types LoadTypes read, for InspectFile. A file edited
-// after LoadTypes read it is read as it was then.
+// loads keeps the types SyncHazards read, for InspectFile. A file edited
+// after SyncHazards read it is read as it was then.
 var loads sync.Map
 
 // typeCache holds the types one call of Generate, Check or Inspect loaded,
@@ -138,15 +138,6 @@ func file(p *packages.Package, f *ast.File, shape syncshape.Package) *typedFile 
 	return tf
 }
 
-// LoadTypes type-checks every package under dir in one run of the go command,
-// for tooling such as go2tla scan that inspects many files. [InspectFile] then
-// recognizes sync types in those files without loading each package again. A
-// file it could not load is still read from syntax. [Inspect], [Generate], and
-// [Check] load what they read themselves on each call.
-func LoadTypes(dir string, patterns ...string) error {
-	return tree(dir, patterns, nil)
-}
-
 // tree loads every package patterns name under dir with one run of the go
 // command, and keeps each file's types for InspectFile.
 func tree(dir string, patterns []string, visit func(syncshape.Package)) error {
@@ -160,7 +151,7 @@ func tree(dir string, patterns []string, visit func(syncshape.Package)) error {
 		for _, f := range p.Syntax {
 			loads.Store(loadKey{p.Fset.File(f.Pos()).Name(), build}, file(p, f, shape))
 		}
-		if visit != nil && p.TypesInfo != nil && p.Types != nil {
+		if p.TypesInfo != nil && p.Types != nil {
 			visit(shape)
 		}
 	}
@@ -183,10 +174,10 @@ type SyncHazard struct {
 }
 
 // SyncHazards lists sync values in shapes a [Model] cannot follow across
-// packages under dir that patterns name, for tooling such as go2tla scan. It
-// loads packages as [LoadTypes] does and keeps each file's types for
-// [InspectFile], so a tool that needs both runs the go command once. Packages
-// without type information are left out.
+// packages under dir that patterns name, for go2tla scan. It loads them all in
+// one run of the go command and keeps each file's types, so that [InspectFile]
+// recognizes sync types in those files without loading each package again.
+// Packages without type information are left out.
 func SyncHazards(dir string, patterns ...string) ([]SyncHazard, error) {
 	var found []SyncHazard
 	err := tree(dir, patterns, func(p syncshape.Package) {
@@ -385,7 +376,7 @@ func rooted(root *types.Var) place {
 // a fixed place, by the rules of package syncshape.
 func (b *builtins) confirm(s *builtinUse) error {
 	if b.outside != "" {
-		return &SyncPlaceError{Key: s.entry.key, message: fmt.Sprintf("%s is declared %s in Sync, but the walk reaches it through the call %s, which is not a method called on the actor's own receiver. Sync gives a value its meaning only in the function an actor runs and in methods called directly on its receiver; bind its calls to actions in Calls", s.entry.key, s.kind(), b.outside)}
+		return &SyncPlaceError{Key: s.entry.key, Message: fmt.Sprintf("%s is declared %s in Sync, but the walk reaches it through the call %s, which is not a method called on the actor's own receiver. Sync gives a value its meaning only in the function an actor runs and in methods called directly on its receiver; bind its calls to actions in Calls", s.entry.key, s.kind(), b.outside)}
 	}
 	if b.types == nil || b.types.pkg == nil || b.types.pkg.TypesInfo == nil {
 		problem := "the package was not loaded"
@@ -412,7 +403,7 @@ func (b *builtins) confirm(s *builtinUse) error {
 			s.entry.key, s.kind(), s.callee, m.owner, want)
 	}
 	if why := syncshape.FixedFrom(info, ast.Unparen(call.Fun).(*ast.SelectorExpr), b.root); why != "" {
-		return &SyncPlaceError{Key: s.entry.key, message: fmt.Sprintf("%s is declared %s in Sync, but %s. Sync needs the value at a fixed place: a package variable, or a pointer receiver or pointer parameter to a struct, followed only by fields held by value. Bind its calls to actions in Calls instead", s.entry.key, s.kind(), why)}
+		return &SyncPlaceError{Key: s.entry.key, Message: fmt.Sprintf("%s is declared %s in Sync, but %s. Sync needs the value at a fixed place: a package variable, or a pointer receiver or pointer parameter to a struct, followed only by fields held by value. Bind its calls to actions in Calls instead", s.entry.key, s.kind(), why)}
 	}
 	s.place = m.place
 	return nil
@@ -525,9 +516,9 @@ func (b *builtins) holder(s *builtinUse, call *ast.CallExpr) error {
 			position := b.types.pkg.Fset.Position(at)
 			why = fmt.Sprintf("%s (%s:%d:%d)", why, filepath.Base(position.Filename), position.Line, position.Column)
 		}
-		return &SyncPlaceError{Key: s.entry.key, message: fmt.Sprintf("%s is declared Once in Sync, but %s; bind its calls to actions in Calls", s.entry.key, why)}
+		return &SyncPlaceError{Key: s.entry.key, Message: fmt.Sprintf("%s is declared Once in Sync, but %s; bind its calls to actions in Calls", s.entry.key, why)}
 	case h == nil:
-		return &SyncPlaceError{Key: s.entry.key, message: fmt.Sprintf("%s is declared Once in Sync, but it is neither a sync.Once nor a variable that holds a function made by sync.OnceFunc, OnceValue or OnceValues; bind its calls to actions in Calls", s.entry.key)}
+		return &SyncPlaceError{Key: s.entry.key, Message: fmt.Sprintf("%s is declared Once in Sync, but it is neither a sync.Once nor a variable that holds a function made by sync.OnceFunc, OnceValue or OnceValues; bind its calls to actions in Calls", s.entry.key)}
 	case h.Local && s.entry.explicit:
 		return fmt.Errorf("%s is declared Once in Sync with Name or ByActor, but it is a local, which each call of its function makes anew, so each caller has its own; leave out Name and ByActor", s.entry.key)
 	}
@@ -591,12 +582,12 @@ func (b *builtins) writes(fset *token.FileSet, body *ast.BlockStmt) error {
 			if b.types != nil {
 				problem = cmp.Or(b.types.problem, problem)
 			}
-			err = &SyncWriteError{message: fmt.Sprintf("%s: %s %s, and Sync needs the Go type of every write in the code it reads, which the types do not give it; %s", position, text, how, problem)}
+			err = &SyncWriteError{Message: fmt.Sprintf("%s: %s %s, and Sync needs the Go type of every write in the code it reads, which the types do not give it; %s", position, text, how, problem)}
 		case syncshape.Generic(t):
-			err = &SyncWriteError{message: fmt.Sprintf("%s: %s %s, and its type %s has a type parameter, which can be a mutex, so the model cannot follow it; leave the mutexes it can write out of Sync and bind their calls to actions in Calls", position, text, how, named(t))}
+			err = &SyncWriteError{Message: fmt.Sprintf("%s: %s %s, and its type %s has a type parameter, which can be a mutex, so the model cannot follow it; leave the mutexes it can write out of Sync and bind their calls to actions in Calls", position, text, how, named(t))}
 		default:
 			if what, through := syncshape.Held(t, wanted, true); what != "" {
-				err = &SyncWriteError{Type: what, message: fmt.Sprintf("%s: %s, which the model does not follow; leave the %s values out of Sync and bind their calls to actions in Calls", position, syncshape.Replaced(text, how, what, through), what)}
+				err = &SyncWriteError{Type: what, Message: fmt.Sprintf("%s: %s, which the model does not follow; leave the %s values out of Sync and bind their calls to actions in Calls", position, syncshape.Replaced(text, how, what, through), what)}
 			}
 		}
 	}
@@ -625,31 +616,21 @@ func named(t types.Type) string {
 	return types.TypeString(t, func(p *types.Package) string { return p.Name() })
 }
 
-// SyncPlaceError is returned by [Generate] and [Check] for a [Model.Sync]
-// entry whose value is not at a fixed place the check can follow, or whose
-// call cannot be modeled in place (for example, a deferred call that takes
-// multiple steps). Leaving Key out of Sync and binding its calls in Calls
-// avoids it.
+// SyncPlaceError is go2tla.SyncPlaceError, whose comments say what each field means.
 type SyncPlaceError struct {
-	// Key is the Model.Sync key that was refused.
 	Key     string
-	message string
+	Message string
 }
 
-func (e *SyncPlaceError) Error() string { return e.message }
+func (e *SyncPlaceError) Error() string { return e.Message }
 
-// SyncWriteError is returned by [Generate] and [Check] when code a [Model]
-// walks can overwrite a declared sync value (such as a mutex or Once) with a
-// new one, or writes a target whose type the check needs and cannot read.
-// Leaving those values out of Sync and binding their calls in Calls avoids it.
+// SyncWriteError is go2tla.SyncWriteError, whose comments say what each field means.
 type SyncWriteError struct {
-	// Type is the Go type the target holds, such as "sync.Mutex", when the
-	// write holds one, or "" when its type cannot be read.
 	Type    string
-	message string
+	Message string
 }
 
-func (e *SyncWriteError) Error() string { return e.message }
+func (e *SyncWriteError) Error() string { return e.Message }
 
 // foreign reports a call on a declared value that belongs to another sync
 // type, such as CompareAndSwap on a value declared Mutex. The declaration is

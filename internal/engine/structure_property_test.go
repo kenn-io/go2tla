@@ -1,6 +1,6 @@
 //go:build (linux && !android && (amd64 || arm64)) || (darwin && !ios && arm64) || (windows && (amd64 || arm64))
 
-package go2tla
+package engine
 
 import (
 	"errors"

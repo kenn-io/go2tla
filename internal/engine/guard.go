@@ -1,4 +1,4 @@
-package go2tla
+package engine
 
 import (
 	"fmt"
@@ -7,26 +7,14 @@ import (
 	"slices"
 )
 
-// ErrorGuard reads an inline error-returning callback passed to Call within
-// Function, for use with a [Model] contract when the function under check
-// receives its guard as a parameter. Its ordered "if predicate { return error }"
-// clauses and final return are read from source.
+// ErrorGuard is go2tla.ErrorGuard, whose comments say what each field means.
 type ErrorGuard struct {
-	// File is the Go source file, Function selects the function holding the
-	// call, and Call is the callee expression as written whose inline callback
-	// is read.
 	File, Function, Call string
-	// Conditions maps Go predicate expressions in the callback's if statements
-	// to TLA+ predicates, with the same composition rules as Model.Conditions.
-	Conditions map[string]string
-	// Refused lists returned error expressions, as written in source, that
-	// count as non-nil rejections.
-	Refused []string
+	Conditions           map[string]string
+	Refused              []string
 }
 
-// Predicate returns a TLA+ expression that is true when the callback rejects
-// (returns an expression listed in Refused). If the callback returns an
-// expression that is neither nil nor in Refused, Predicate returns an error.
+// Predicate is go2tla.ErrorGuard.Predicate.
 func (g ErrorGuard) Predicate() (string, error) {
 	src, fn, err := sources{}.lookup(g.File, g.Function)
 	if err != nil {

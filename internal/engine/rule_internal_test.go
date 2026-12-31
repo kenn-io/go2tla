@@ -1,17 +1,14 @@
-package go2tla
+package engine
 
 import (
 	"context"
-	_ "embed"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"go.kenn.io/go2tla/internal/extract"
 )
-
-//go:embed internal/scenarios/rules/rules.go
-var ruleFixture string
 
 // A generated rule has no function value in the test binary. Read it and
 // the actors from the same file, so they share the type of box.
@@ -46,8 +43,12 @@ func (r guardedRule) read(ctx context.Context) (*scenario, error) {
 
 func writeGuardedRule(t testing.TB, file string, n int) {
 	t.Helper()
+	fixture, err := os.ReadFile("../scenarios/rules/rules.go")
+	if err != nil {
+		t.Fatal(err)
+	}
 	const guard = "if b.n >= 0 { if b.n > 2 { return false } }\n"
-	WriteTestFile(t, file, ruleFixture+"\nfunc long(b *box) bool {\n"+strings.Repeat(guard, n)+"return true\n}\n", 0o600)
+	WriteTestFile(t, file, string(fixture)+"\nfunc long(b *box) bool {\n"+strings.Repeat(guard, n)+"return true\n}\n", 0o600)
 }
 
 // Exercise the full checker with the long rule, including the control

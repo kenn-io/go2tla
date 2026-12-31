@@ -1,4 +1,8 @@
-package go2tla
+// Package engine does the work of package go2tla, which declares the public
+// API and converts between its types and these. It reads Go, writes the model,
+// runs the checker and says what it found. cmd/go2tla uses it directly, for
+// the inspection of a function that is no part of the public API.
+package engine
 
 import (
 	"cmp"
@@ -23,28 +27,26 @@ import (
 	"go.kenn.io/go2tla/internal/tla"
 )
 
-// Verify runs [Check] on a [Model] and its .tla contract, failing t on a
-// counterexample or incomplete check. On a developer machine it skips t when
-// no checker is found and none can be fetched; in CI (or with
-// GO2TLA_REQUIRE_EVERYSTATE set) it fails t. See [ErrNoChecker].
+// Verify is go2tla.Verify, for the tests of this package.
 func Verify(t testing.TB, model Model, contract string, opts ...Option) {
 	t.Helper()
-	if err := Check(testContext(t), model, contract, opts...); err != nil {
+	Report(t, Check(TestContext(t), model, contract, opts...))
+}
+
+// Report ends the test for an error of a check, and does nothing without
+// one. A missing checker skips the test on a developer machine.
+func Report(t testing.TB, err error) {
+	t.Helper()
+	if err != nil {
 		unchecked(t, err)
 		t.Fatal(err)
 	}
 }
 
-// ExpectViolation requires a counterexample for the named invariant or
-// property (or "" for a deadlock) on a [Model] and returns it. Use it for a
-// control: a copy of the model with the guard under test removed or misplaced,
-// which must fail for the passing check to mean anything. It skips on a
-// developer machine when no checker is found and none can be fetched, fails in
-// CI (see [ErrNoChecker]), and fails with the [*Unfinished] error alone when
-// the search stopped early.
+// ExpectViolation is go2tla.ExpectViolation.
 func ExpectViolation(t testing.TB, model Model, contract, name string, opts ...Option) *Violation {
 	t.Helper()
-	return expected(t, Check(testContext(t), model, contract, opts...), contract, name)
+	return expected(t, Check(TestContext(t), model, contract, opts...), contract, name)
 }
 
 // expected returns the counterexample for the rule called name that err
@@ -72,17 +74,8 @@ func expected(t testing.TB, err error, contract, name string) *Violation {
 	return nil
 }
 
-// ErrNoChecker reports that there is no Everystate checker to run, so nothing
-// was checked: this machine has none and it could not be fetched. Verify and
-// ExpectViolation skip the test for it, unless the CI or
-// GO2TLA_REQUIRE_EVERYSTATE environment variable is set: a missing checker must
-// not pass where the result gates a merge.
+// ErrNoChecker is go2tla.ErrNoChecker.
 var ErrNoChecker = everystate.ErrNone
-
-// Version is the Everystate release this package runs. The first check on a
-// machine fetches it from GitHub into the user's cache directory, unless PATH
-// has the same release. EVERYSTATE_BIN names another checker to run.
-const Version = everystate.Version
 
 func unchecked(t testing.TB, err error) {
 	t.Helper()
@@ -92,76 +85,47 @@ func unchecked(t testing.TB, err error) {
 	t.Skip(err)
 }
 
-// DefaultMaxStates is the number of distinct states a search may find unless
-// MaxStates says otherwise. It is low because one state can be large: a
-// contract that appends to a sequence on every trip of a loop used 1.5 GB to
-// reach it.
+// DefaultMaxStates is go2tla.DefaultMaxStates.
 const DefaultMaxStates = 100_000
 
-// Option changes how Check, Verify and ExpectViolation run one search.
-type Option func(*options)
+// Option is go2tla.Option.
+type Option func(*Options)
 
-type options struct{ maxStates int }
+// Options is what an Option sets. go2tla.Option sets the same struct.
+type Options struct{ MaxStates int }
 
 func (s *search) configure(opts []Option) error {
-	o := options{maxStates: DefaultMaxStates}
+	o := Options{MaxStates: DefaultMaxStates}
 	for _, opt := range opts {
 		opt(&o)
 	}
-	if o.maxStates < 0 {
-		return fmt.Errorf("go2tla: MaxStates(%d): want a positive limit, or 0 for none", o.maxStates)
+	if o.MaxStates < 0 {
+		return fmt.Errorf("go2tla: MaxStates(%d): want a positive limit, or 0 for none", o.MaxStates)
 	}
-	s.maxStates = o.maxStates
+	s.maxStates = o.MaxStates
 	return nil
 }
 
-// MaxStates stops the search once it has found more than n distinct states,
-// and Check then returns an *Unfinished error. MaxStates(0) removes the limit:
-// a search that does not end then runs until its context is cancelled.
-func MaxStates(n int) Option { return func(o *options) { o.maxStates = n } }
+// MaxStates is go2tla.MaxStates.
+func MaxStates(n int) Option { return func(o *Options) { o.MaxStates = n } }
 
-// Unfinished reports a search that stopped with states left to explore, so
-// the check neither passed nor found a counterexample.
+// Unfinished is go2tla.Unfinished, whose comments say what each field means.
 type Unfinished struct {
-	// Contract is the path Check was given.
-	Contract string
-	// Limit is the MaxStates value in force. 0 means there was none.
-	Limit int
-	// States counts the distinct states found. Depth is how many steps the
-	// search had gone from the initial state.
+	Contract      string
+	Limit         int
 	States, Depth int
-	// Loops lists the loops in the selected functions that the control flow
-	// reaches, without evaluating the contract. A search that never ends goes
-	// around one of them.
-	Loops []LoopSite
-	// Reason says why a scenario check stopped before any limit on states:
-	// a step that ran too long or can be in too many states, a place that
-	// made too many objects, or an integer that left the range of its type. Loops then holds the loop
-	// the step was in, when it is known to have been in one, and is empty
-	// otherwise.
-	Reason string
-	// scenario marks a check of a Scenario, whose loops have no key to bind.
-	scenario bool
+	Loops         []LoopSite
+	Reason        string
+	// Scenario marks a check of a Scenario, whose loops have no key to bind.
+	Scenario bool
 }
 
-// LoopSite describes a loop reported in [Unfinished.Loops].
+// LoopSite is go2tla.LoopSite, whose comments say what each field means.
 type LoopSite struct {
-	// Function names the function that holds it, as Selector writes it.
 	Function string
-	// Pos is the loop's position in the Go source.
-	Pos token.Position
-	// Key is the Model.Conditions key that binds the loop. It is empty for a
-	// for statement with no condition or with the condition true, which only
-	// a branch inside it leaves.
-	Key string
-	// Bound is what the model reads to decide on another trip. For a
-	// condition bound as a whole it is that expression. For one whose
-	// operands are read one at a time, it lists each bound operand as
-	// "key: expression" in the order Go reads them, joined by ", then ";
-	// another actor can run between two reads. Bound covers only the loop's
-	// own condition and is empty when no binding of it can end the loop. A
-	// branch inside the loop may still end it.
-	Bound string
+	Pos      token.Position
+	Key      string
+	Bound    string
 }
 
 func (u *Unfinished) Error() string {
@@ -171,7 +135,7 @@ func (u *Unfinished) Error() string {
 		return fmt.Sprintf("go2tla: the search of %s was stopped: %s Nothing was proven.", searched, u.Reason)
 	}
 	fmt.Fprintf(&b, "go2tla: the search of %s was stopped after %s, %s from the initial state, with more left to explore. Nothing was proven.", searched, count(u.States, "distinct state"), count(u.Depth, "step"))
-	if u.scenario && u.Limit > 0 && u.States > u.Limit && u.Depth > 0 && len(u.Loops) > 0 {
+	if u.Scenario && u.Limit > 0 && u.States > u.Limit && u.Depth > 0 && len(u.Loops) > 0 {
 		fmt.Fprintf(&b, "\nThe limit is %s.\nThese loops are in the code the callers run. One that keeps counting across calls on a sync type makes a new state on each turn, and the search then never ends:", count(u.Limit, "state"))
 		for _, l := range u.Loops {
 			fmt.Fprintf(&b, "\n  %s  %s", l.Pos, l.Function)
@@ -368,26 +332,13 @@ func boundReads(out *strings.Builder, e ast.Expr, bindings map[string]string) {
 	}
 }
 
-// Violation is a counterexample returned by [Check] or [Scenario.Check] when a
-// rule breaks, callers deadlock, or code stops the program.
+// Violation is go2tla.Violation, whose comments say what each field means.
 type Violation struct {
-	// Status is the failure kind: "invariant", "invariant-init",
-	// "action-property", "implied-init", "liveness", "deadlock", or "panic".
-	// Name is the broken invariant or property, or empty for "deadlock" and
-	// "panic".
 	Status, Name string
-	// Steps holds one line per step starting from "Initial state", with the
-	// actor, Go position, step text, and variables changed by that step.
-	Steps []string
-	// State holds the final variable values. For "panic" (and fatal sync
-	// errors in a Model), it holds Go's message under "fatal error".
-	State map[string]string
-	// Waiting lists, for Status "deadlock", each unfinished caller and the
-	// steps it is waiting to take.
-	Waiting []string
-	// Broke holds, for Status "panic", the rule that the stopped state also
-	// breaks when the checker reached that state through that rule.
-	Broke string
+	Steps        []string
+	State        map[string]string
+	Waiting      []string
+	Broke        string
 }
 
 func (v *Violation) Error() string {
@@ -552,11 +503,7 @@ func counter(pcs, actor string) (int, bool) {
 	return pc, err == nil
 }
 
-// Check generates a fresh GoFlow module from model and checks it against
-// contract (.tla) with its sibling .cfg file. It returns nil on pass, a
-// [*Violation], an [*Unfinished] (by default after [DefaultMaxStates] distinct
-// states; [MaxStates] changes that limit), an error wrapping [ErrNoChecker],
-// or a setup error. See [Version] for the checker it runs.
+// Check is go2tla.Check.
 func Check(ctx context.Context, model Model, contract string, opts ...Option) (err error) {
 	ctx, check := startCheck(ctx, contract)
 	defer func() { check.close(err) }()

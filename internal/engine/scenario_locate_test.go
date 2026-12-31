@@ -1,4 +1,4 @@
-package go2tla
+package engine
 
 import (
 	"go/ast"
@@ -188,7 +188,7 @@ func TestSourceKnowsTheFunctionsPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if at.pkg != "go.kenn.io/go2tla" || at.name != "declaredCaller" {
+	if at.pkg != "go.kenn.io/go2tla/internal/engine" || at.name != "declaredCaller" {
 		t.Errorf("got package %q and name %q", at.pkg, at.name)
 	}
 }
@@ -280,7 +280,7 @@ func TestPackageOfTheFunctionsReadTogether(t *testing.T) {
 	external := here
 	external.pkg += "_test"
 	trimmed := here
-	trimmed.file = "go.kenn.io/go2tla/scenario_locate_test.go"
+	trimmed.file = "go.kenn.io/go2tla/internal/engine/scenario_locate_test.go"
 	places := []placed{trimmed}
 	src, err := packageOf(t.Context(), places)
 	if err != nil {
