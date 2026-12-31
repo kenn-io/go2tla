@@ -234,7 +234,7 @@ func TestFiveCandidates(t *testing.T) {
 			"e": func(e *election) { newCandidate("e", e).campaign() },
 		},
 		Rules: rules,
-	}.Verify(t, "")
+	}.Verify(t)
 }
 EOF
 workload leaderelection-5 leaderelection "$(basename "$scratch")" TestFiveCandidates \
