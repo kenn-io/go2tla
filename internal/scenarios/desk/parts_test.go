@@ -100,8 +100,8 @@ func TestEveryNewObjectNamesItsLine(t *testing.T) {
 	}, "Rule")
 	text := strings.Join(v.Steps, "\n")
 	for _, want := range []string{
-		"new sync.OnceFunc: not run  (kinds.go:30)", "new sync.OnceValue: not run, results {checker: <<0>>}  (kinds.go:37)", "characters}  (kinds.go:40)",
-		"new chan int#Ann.1 {buffer: [], capacity: 1}  (kinds.go:44)", `new error "no store: gone" wrapping errGone  (kinds.go:45)`,
+		"new sync.OnceFunc: not run  (kinds.go:31)", "new sync.OnceValue: not run  (kinds.go:38)", "characters}  (kinds.go:41)",
+		"new chan int#Ann.1 {buffer: [], capacity: 1}  (kinds.go:45)", `new error "no store: gone" wrapping errGone  (kinds.go:46)`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the text has no %q:\n%s", want, text)
@@ -173,14 +173,15 @@ func TestAWriteToASharedArrayShows(t *testing.T) {
 // The line of a variable that is done with does not stand in for a field that has
 // the same array: the field is where others read the write.
 func TestADeadVariableHidesNoWrite(t *testing.T) {
-	v := scenariotest.Printed(t, go2tla.Scenario[*Shelf]{
-		Setup: threeItems, Actors: map[string]func(*Shelf){"Ann": (*Shelf).Second, "Bob": (*Shelf).Shrink}, Rules: map[string]func(*Shelf) bool{"Rule": notThree},
-	}, "Rule")
-	text := strings.Join(v.Steps, "\n")
-	for _, want := range []string{"Bob's xs: [1, 2, 3] -> [1, 3]", "Shelf.items[1] ([]int#1): 2 -> 3  (parts.go:184)"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("the text has no %q:\n%s", want, text)
-		}
+	for name, run := range map[string]func(*Shelf){"a variable": (*Shelf).Shrink, "a parameter": (*Shelf).Helps, "slices.Delete": (*Shelf).Deletes} {
+		t.Run(name, func(t *testing.T) {
+			v := scenariotest.Printed(t, go2tla.Scenario[*Shelf]{
+				Setup: threeItems, Actors: map[string]func(*Shelf){"Ann": (*Shelf).Second, "Bob": run}, Rules: map[string]func(*Shelf) bool{"Rule": notThree},
+			}, "Rule")
+			if text := strings.Join(v.Steps, "\n"); !strings.Contains(text, "Shelf.items[1] ([]int#1): 2 -> 3  (") {
+				t.Errorf("the text does not have the write to the field's array:\n%s", text)
+			}
+		})
 	}
 }
 
@@ -221,5 +222,16 @@ func TestATextWithoutTheWayClaimsNoChangeInAnotherCall(t *testing.T) {
 	if !strings.Contains(text, "Ann's ok is false") || !strings.Contains(text, "a second call of a function is not told from the first") ||
 		strings.Contains(text, "true -> false") || strings.Contains(text, "Hall -> nil") {
 		t.Errorf("want values and no change:\n%s", text)
+	}
+}
+
+// What sync.OnceValues makes reads in words, before and after it has run.
+func TestAOnceValuesSaysWhatItGave(t *testing.T) {
+	v := scenariotest.Printed(t, go2tla.Scenario[*Store]{
+		Setup: emptyStore, Actors: map[string]func(*Store){"Ann": (*Store).Uses},
+		Rules: map[string]func(*Store) bool{"Rule": func(*Store) bool { return !go2tla.Done("Ann") }},
+	}, "Rule")
+	if text := strings.Join(v.Steps, "\n"); !strings.Contains(text, "sync.OnceValues: not run -> done, gave 4s, errGone\n") {
+		t.Errorf("want words for what became of it:\n%s", text)
 	}
 }

@@ -41,6 +41,29 @@ var onceState = map[string]string{"0": "not run", "1": "running", "2": "done"}
 
 var digits = regexp.MustCompile(`^-?\d+$`)
 
+// once says where a function of the type t is that sync.OnceFunc or one of its
+// like made, and what it gave once it has run.
+func (w *writer) once(n *node, t types.Type) (string, bool) {
+	f, ok := n.fields("o", "r")
+	if !ok {
+		return "", false
+	}
+	state, ok := onceState[f[0].text]
+	if !ok || state != "done" || len(f[1].items) == 0 {
+		return state, ok
+	}
+	made, _ := under[*types.Signature](t)
+	gave := make([]string, len(f[1].items))
+	for i, one := range f[1].items {
+		var result types.Type
+		if made != nil && i < made.Results().Len() {
+			result = made.Results().At(i).Type()
+		}
+		gave[i] = w.value(one, result)
+	}
+	return state + ", gave " + strings.Join(gave, ", "), true
+}
+
 // value shows a value of the Go type t in Go, or as the checker prints it
 // where t is nil, where the model knows only part of it, or where it does not
 // have the form such a value has.

@@ -19,6 +19,7 @@ type Store struct {
 	line  chan int
 	err   error
 	left  int
+	wait  time.Duration
 }
 
 func emptyStore() *Store { return &Store{} }
@@ -43,5 +44,14 @@ func (s *Store) Fill() {
 	s.ctx, s.end = context.WithCancel(context.Background())
 	s.line = make(chan int, 1)
 	s.err = fmt.Errorf("no store: %w", errGone)
+	s.mu.Unlock()
+}
+
+// Uses runs one that gives two results, once.
+func (s *Store) Uses() {
+	open := sync.OnceValues(func() (time.Duration, error) { return 4 * time.Second, errGone })
+	s.mu.Lock()
+	long, err := open()
+	s.wait, s.err = long, err
 	s.mu.Unlock()
 }

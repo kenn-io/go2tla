@@ -203,3 +203,14 @@ func (s *Shelf) Widen() {
 	s.count = head[1]
 	s.mu.Unlock()
 }
+
+// Helps has a function take the second item out, which still has its lock when
+// the step ends.
+func (s *Shelf) Helps() { s.take2(s.items) }
+
+func (s *Shelf) take2(xs []int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	xs = append(xs[:1], xs[2:]...)
+	s.count = len(xs)
+}

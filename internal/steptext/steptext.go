@@ -842,6 +842,14 @@ func (s *step) makes(id string, is *node) {
 // change says what differs in one object.
 func (s *step) change(id string, o extract.Object, was, is *node) {
 	name := s.names[id]
+	if o.Kind != extract.StructObject {
+		before, ok1 := s.before().once(was, o.Type)
+		after, ok2 := s.after().once(is, o.Type)
+		if ok1 && ok2 && before != after {
+			s.say("%s: %s -> %s", name, before, after)
+			return
+		}
+	}
 	switch o.Kind {
 	case extract.StructObject:
 		s.object = true
@@ -896,13 +904,6 @@ func (s *step) change(id string, o extract.Object, was, is *node) {
 			return
 		}
 		if len(was.keys) > 0 && was.kind == is.kind && slices.Equal(slices.Sorted(slices.Values(was.keys)), slices.Sorted(slices.Values(is.keys))) {
-			if a, ok := was.fields("o", "r"); ok {
-				b, _ := is.fields("o", "r")
-				if before, after := onceState[a[0].text], onceState[b[0].text]; before != after && before != "" && after != "" && same(a[1], b[1]) {
-					s.say("%s: %s -> %s", name, before, after)
-					return
-				}
-			}
 			for i, key := range is.keys {
 				field, ok := tla.Unquote(key)
 				if !ok {
@@ -1473,14 +1474,8 @@ func (s *step) whole(id string, n *node) string {
 			return name + " = " + w.value(v, nil)
 		}
 	}
-	if f, ok := n.fields("o", "r"); ok {
-		// What sync.OnceFunc and its like made: where it is, and its results.
-		if state, ok := onceState[f[0].text]; ok {
-			if f[1].text != "<<>>" {
-				state += ", results " + s.raw(f[1].text, 0)
-			}
-			return name + ": " + state
-		}
+	if text, ok := w.once(n, o.Type); ok {
+		return name + ": " + text
 	}
 	return name + " " + s.raw(n.text, 0)
 }
