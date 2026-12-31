@@ -115,8 +115,14 @@ func (s Span) holds(at token.Position) bool {
 const (
 	// first keeps clear of registers a contract may use for itself.
 	first = 730_001
-	// values starts the registers that keep the first value of each watch.
+	// values starts the registers that keep the first value of each watch, and
+	// the spots each statement changed. spots starts those that keep the spot
+	// of a watched count.
 	values = 700_001
+	spots  = 670_001
+	// starts starts those that keep whether it was first read in the first
+	// state.
+	starts = 640_001
 	name   = "GoOneWay"
 )
 
@@ -161,8 +167,7 @@ func (m *Marks) Module() (module, config string) {
 		return "", ""
 	}
 	registers := fmt.Sprintf("(%d..%d)", first, m.last())
-	return fmt.Sprintf("ASSUME \\A i \\in %[2]s : TLCSet(i, FALSE)\n%[1]s == PrintT(<<\"%[1]s\", {i \\in %[2]s : ~TLCGet(i)}>>) /\\ \\A i \\in {%[3]s} : TLCGet(i) => PrintT(<<\"%[1]sValue\", i, TLCGet(i - %[4]d)>>)\n",
-			name, registers, strings.Join(m.watched(), ", "), first-values),
+	return fmt.Sprintf("ASSUME \\A i \\in %[2]s : TLCSet(i, FALSE)\n%[1]s == PrintT(<<\"%[1]s\", {i \\in %[2]s : ~TLCGet(i)}>>)%[3]s\n", name, registers, m.asks()),
 		"POSTCONDITION " + name + "\n"
 }
 
@@ -182,7 +187,7 @@ func (m *Marks) Read(out []byte) Report {
 	if !ok {
 		return Report{Unread: true}
 	}
-	return m.report(unset, readValues(out))
+	return m.report(unset, readFacts(out))
 }
 
 // unset reads the registers nothing wrote, and reports whether the answer is
@@ -306,11 +311,11 @@ func (m *Marks) findings(unset map[int]bool) []finding {
 // report sorts the findings into those to list and those to count. A condition
 // that was never evaluated is not listed where another finding explains it: it
 // is in code that one kept the search from.
-func (m *Marks) report(unset map[int]bool, values map[int]string) Report {
+func (m *Marks) report(unset map[int]bool, known facts) Report {
 	var r Report
 	var causes []cause
 	for _, rule := range m.rules {
-		c, ok := rule.still(unset, values)
+		c, ok := rule.still(unset, known)
 		if ok {
 			c.rules = []string{rule.name}
 		} else if c, ok = rule.untested(unset); !ok {

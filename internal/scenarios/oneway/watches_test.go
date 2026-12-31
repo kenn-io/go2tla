@@ -1,0 +1,150 @@
+package oneway
+
+import (
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"go.kenn.io/go2tla"
+)
+
+func gauged(setup func() *gauge, call func(*gauge), rule func(*gauge) bool) go2tla.Scenario[*gauge] {
+	return go2tla.Scenario[*gauge]{
+		Setup:  setup,
+		Actors: map[string]func(*gauge){"a": call},
+		Rules:  map[string]func(*gauge) bool{"R": rule},
+	}
+}
+
+func bare() *gauge { return &gauge{} }
+func fitted() *gauge {
+	return &gauge{level: &atomic.Int64{}, child: &entry{n: 2}, byN: map[int]int{2: 0}}
+}
+
+func levelOK(g *gauge) bool { return g.level == nil || g.level.Load() >= 0 }
+
+func keyOK(g *gauge) bool { return g.child == nil || g.byN[g.child.n] == 0 }
+
+func childOK(g *gauge) bool {
+	if g.child == nil {
+		return true
+	}
+	n := g.child.n
+	return n >= 0
+}
+
+// A rule asks whether a pointer is nil before it reads through it. The log
+// follows what the rule reads in every state, and must not read through it
+// either: a check that passes has to pass.
+func TestWhatARuleGuardsIsNotReadWithoutTheGuard(t *testing.T) {
+	for name, rule := range map[string]func(*gauge) bool{
+		"an atomic behind a pointer": levelOK,
+		"the key of a map entry":     keyOK,
+		"a variable of the rule":     childOK,
+	} {
+		t.Run(name, func(t *testing.T) {
+			gauged(bare, (*gauge).read, rule).Verify(t)
+			gauged(fitted, (*gauge).read, rule).Verify(t)
+		})
+	}
+	// Control: the rule breaks once there is something to read.
+	gauged(bare, (*gauge).fill, childOK).ExpectViolation(t, "R")
+}
+
+func newHalls() *halls {
+	return &halls{left: &pool{limit: 2}, right: &pool{limit: 2}, east: counter{max: 2}, west: counter{max: 2}}
+}
+
+// A change of one count is none of another one with the same name.
+func TestACountIsThatOfItsObject(t *testing.T) {
+	check := go2tla.Scenario[*halls]{
+		Setup:  newHalls,
+		Actors: map[string]func(*halls){"a": (*halls).busyRight},
+		Rules: map[string]func(*halls) bool{
+			"Left":  func(h *halls) bool { return h.left.running <= h.left.limit },
+			"Right": func(h *halls) bool { return h.right.running <= h.right.limit },
+			"East":  func(h *halls) bool { return h.east.n <= h.east.max },
+			"West":  func(h *halls) bool { return h.west.n <= h.west.max },
+		},
+	}
+	want := untested + `  h.right.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  Right
+  h.west.n  is 0 wherever a rule reads it, though the code changes it at  X, X:  West
+`
+	if got := text(t, check); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
+// Two values that nobody sets have a line each, though their fields have one
+// name.
+func TestTwoCausesDoNotShareALine(t *testing.T) {
+	check := go2tla.Scenario[*halls]{
+		Setup: func() *halls {
+			h := newHalls()
+			h.right.paused = true
+			return h
+		},
+		Actors: map[string]func(*halls){"a": func(h *halls) {}},
+		Rules: map[string]func(*halls) bool{
+			"Left":  func(h *halls) bool { return !h.left.paused },
+			"Right": func(h *halls) bool { return h.right.paused },
+		},
+	}
+	want := untested + `  h.left.paused  is false wherever a rule reads it, and no caller sets it:  Left
+  h.right.paused  is true wherever a rule reads it, and no caller sets it:  Right
+`
+	if got := text(t, check); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
+func byVariables(p *pool) bool {
+	n := p.running
+	limit := p.limit
+	return n <= limit
+}
+
+func noneByVariable(p *pool) bool {
+	none := 0
+	return p.running <= none
+}
+
+// How a count, its limit and its change are written makes no difference.
+func TestACountHoweverItIsWritten(t *testing.T) {
+	const idle = "p.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  R"
+	for name, tc := range map[string]struct {
+		limit int
+		run   func(*pool)
+		rule  func(*pool) bool
+		want  string
+	}{
+		"in variables of the rule": {2, (*pool).run, byVariables, idle},
+		"n = n + 1":                {2, (*pool).spelled, plain, idle},
+		"the limit first":          {2, (*pool).run, func(p *pool) bool { return p.limit >= p.running }, idle},
+		// These are about no job being seen.
+		"no more than a variable of 0": {2, (*pool).run, noneByVariable, ""},
+		"no more than a limit of 0":    {0, (*pool).run, plain, ""},
+		"less than 1":                  {2, (*pool).run, func(p *pool) bool { return p.running < 1 }, ""},
+		// 0 is where this one would break.
+		"no less than 0": {2, (*pool).run, func(p *pool) bool { return p.running >= 0 }, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			check := jobs(tc.run, tc.rule)
+			limit := tc.limit
+			if limit == 0 {
+				check.Setup = func() *pool { return &pool{} }
+			}
+			want := tc.want
+			if want != "" {
+				want = untested + "  " + want + "\n"
+			}
+			if got := text(t, check); got != want {
+				t.Errorf("got\n%swant\n%s", got, want)
+			}
+		})
+	}
+	// Control: seen from outside, the counts that say nothing do break a rule.
+	if v := jobs((*pool).runApart, noneByVariable).ExpectViolation(t, "R"); !strings.Contains(v.Error(), "R violated") {
+		t.Error(v)
+	}
+}

@@ -823,7 +823,7 @@ The first part covers `Rules`, naming rules that hold and were never put to the 
 
 ```text
 go2tla: the rules hold, but these were not put to the test in any state:
-  p.running  is 0 in every state, though the code changes it at  pool.go:14:2, pool.go:15:2:  AtMostOne, WithinLimit
+  p.running  is 0 wherever a rule reads it, though the code changes it at  pool.go:14:2, pool.go:15:2:  AtMostOne, WithinLimit
   p.paused  is never true:  PausedIsIdle (pool_test.go:12:43) never came to  p.running == 0
 ```
 

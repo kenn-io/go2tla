@@ -133,7 +133,7 @@ func (l *lowerer) assignOp(s *ast.AssignStmt) {
 			}
 			value = l.arithmetic(s.Pos(), op, p.typ, p.read(), read(s.Rhs[0], p.typ), s.Rhs[0])
 			if op == token.ADD || op == token.SUB {
-				l.markChange(s.Lhs[0])
+				l.markChange(s.Lhs[0], p)
 			}
 		}
 		l.update(s.Pos(), p.store(value)...)
@@ -205,6 +205,9 @@ func (l *lowerer) assignValues(s *ast.AssignStmt, a *assignment, values []string
 	}
 	for i, st := range a.stores {
 		l.checks = append(l.checks, st.checks...)
+		if addsToItself(s) {
+			l.markChange(s.Lhs[0], st.place)
+		}
 		clauses := st.place.store(values[st.i])
 		if i == len(a.stores)-1 {
 			clauses = append(clauses, wipe...)

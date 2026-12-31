@@ -11,183 +11,146 @@ import (
 	"go.kenn.io/go2tla/internal/oneway"
 )
 
-// watched puts the watches of what a rule reads in front of the rule. They are
-// true in every state, so the rule keeps its value.
-func (t *translator) watched(body *ast.BlockStmt, rule string) string {
-	if t.marks == nil || len(t.refusals) > 0 {
-		return rule
-	}
-	if t.model.unknowns() {
-		// A number the check does not know cannot be compared with another.
-		t.marks.rule.Unwatched()
-		return rule
-	}
-	// The rule's conditions are read here outside the place Go reads them at, so
-	// their own marks must not be set.
-	names, refusals, marks := t.names, t.refusals, t.marks
-	defer func() { t.names, t.refusals, t.marks = names, refusals, marks }()
-	t.marks = nil
-	t.names = map[types.Object]string{}
-	for obj, name := range names {
-		t.names[obj] = name
-	}
-	w := &watcher{t: t, marks: marks, seen: map[string]bool{}, counts: map[string]bool{}}
-	w.findCounts()
-	w.stmts(body.List)
-	if len(w.all) == 0 {
-		return rule
-	}
-	return "(" + strings.Join(w.all, " /\\ ") + " /\\ " + rule + ")"
-}
-
+// watcher records each value a rule reads, in the place where the rule reads
+// it. It adds no read of its own: a rule asks whether a pointer is nil before
+// it reads through it, and a read outside of that would end a check that
+// passes. So a value the rule never comes to is never recorded.
 type watcher struct {
-	t     *translator
-	marks *ruleMarks
+	t    *translator
+	rule *oneway.Rule
 	// loops are the ranges around what is read, outermost first.
 	loops []rangeInfo
-	all   []string
-	seen  map[string]bool
-	// counts holds the numbers the rule sets a bound above 0, as written.
-	counts map[string]bool
+	// known holds the watch of each value, by its text in the model.
+	known map[string]int
+	// given holds what each variable of the rule stands for.
+	given map[types.Object]ast.Expr
+	// bounds holds the upper bounds of the numbers the rule can fail at, by the
+	// number as written.
+	bounds map[string][]oneway.Bound
 }
 
-func (w *watcher) stmts(list []ast.Stmt) {
-	for _, st := range list {
-		switch s := st.(type) {
-		case *ast.ReturnStmt:
-			for _, e := range s.Results {
-				w.reads(e)
-			}
-		case *ast.IfStmt:
-			w.reads(s.Cond)
-			w.stmts(s.Body.List)
-			w.stmts(elseOf(s))
-		case *ast.BlockStmt:
-			w.stmts(s.List)
-		case *ast.AssignStmt:
-			// A variable stands for what it was given.
-			if name, value, ok := w.t.declared(s); ok && name != "" {
-				w.reads(s.Rhs[0])
-				if id, ok := s.Lhs[0].(*ast.Ident); ok {
-					w.t.names[w.t.info.Defs[id]] = "(" + value + ")"
-				}
-			}
-		case *ast.RangeStmt:
-			loop, ok := w.t.ranged(s)
-			if !ok || loop.empty {
-				continue
-			}
-			w.loops = append(w.loops, loop)
-			w.stmts(s.Body.List)
-			w.loops = w.loops[:len(w.loops)-1]
-		}
-	}
+func newWatcher(t *translator, m *ruleMarks, body *ast.BlockStmt) *watcher {
+	w := &watcher{t: t, rule: m.rule, known: map[string]int{}, given: map[types.Object]ast.Expr{}, bounds: map[string][]oneway.Bound{}}
+	w.findBounds(body, m.failing)
+	return w
 }
 
-// reads watches each value an expression reads from the state, and each
-// pointer on the way to one.
-func (w *watcher) reads(e ast.Expr) {
+// read gives value, which is what the rule reads for e, so that it is also
+// recorded. An expression that is no read of the state it gives as it is.
+func (w *watcher) read(e ast.Expr, value string) string {
 	info := w.t.info
-	if info.Types[e].Value != nil || info.Types[e].IsNil() {
-		return
-	}
+	path := e
 	switch x := e.(type) {
-	case *ast.ParenExpr:
-		w.reads(x.X)
-	case *ast.UnaryExpr:
-		w.reads(x.X)
-	case *ast.BinaryExpr:
-		w.reads(x.X)
-		w.reads(x.Y)
-	case *ast.SelectorExpr:
-		w.watch(x, x)
-	case *ast.IndexExpr:
-		w.reads(x.Index)
-		w.watch(x, x)
+	case *ast.SelectorExpr, *ast.IndexExpr:
 	case *ast.CallExpr:
-		if sel, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr); ok && sel.Sel.Name == "Load" && len(x.Args) == 0 {
-			w.watch(x, sel.X)
+		sel, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Load" || len(x.Args) != 0 {
+			return value
 		}
+		path = sel.X
+	default:
+		return value
 	}
-}
-
-// watch follows e, which is read at the place path.
-func (w *watcher) watch(e, path ast.Expr) {
-	t := w.t
-	var fields []any
-	var guards []string
-	follows := true
-	for at := ast.Unparen(path); ; {
-		switch x := at.(type) {
-		case *ast.SelectorExpr:
-			sel := t.info.Selections[x]
-			if sel == nil || sel.Kind() != types.FieldVal {
-				w.marks.rule.Unwatched()
-				return
-			}
-			_, pointer := t.info.TypeOf(x.X).Underlying().(*types.Pointer)
-			// A pointer embedded in the struct may be nil too, and the source
-			// does not name it.
-			follows = follows && (!sel.Indirect() || pointer && len(sel.Index()) == 1)
-			fields = append(fields, sel.Obj().(*types.Var).Origin())
-			if _, root := ast.Unparen(x.X).(*ast.Ident); pointer {
-				guards = append(guards, t.expr(x.X)+` # ""`)
-				if !root {
-					w.reads(x.X)
-				}
-			}
-			at = ast.Unparen(x.X)
-			continue
-		case *ast.IndexExpr:
-			at = ast.Unparen(x.X)
-			continue
-		case *ast.Ident:
-		default:
-			follows = false
-		}
-		break
+	typ := info.TypeOf(e)
+	if info.Types[e].Value != nil || typ == nil {
+		return value
 	}
-	typ := t.info.TypeOf(e)
-	if !follows || !simple(typ) || isDuration(typ) || t.model.handle(typ) || len(fields) == 0 {
-		w.marks.rule.Unwatched()
-		return
+	if _, table := typ.Underlying().(*types.Map); table {
+		return value // read for its entry, which is recorded
 	}
-	value := t.expr(e)
-	text := value
+	fields := w.fields(path)
+	// A number the check does not know cannot be compared with another.
+	if len(fields) == 0 || !simple(typ) || isDuration(typ) || w.t.model.handle(typ) || w.t.model.unknowns() {
+		w.rule.Unwatched()
+		return value
+	}
+	key := value
 	for _, l := range w.loops {
-		text += " " + l.objects
+		key += " " + l.objects
 	}
-	if w.seen[text] {
-		return
-	}
-	w.seen[text] = true
-	slices.Reverse(fields)
-	slices.Reverse(guards)
-	c := w.marks.condition(e)
-	if _, ok := typ.Underlying().(*types.Pointer); ok {
-		c.Kind = oneway.Nil
-	}
-	watch := w.marks.rule.Watch(c, fields, w.counts[types.ExprString(e)], value)
-	if len(guards) > 0 {
-		watch = "((" + strings.Join(guards, " /\\ ") + ") => " + watch + ")"
-	}
-	for _, l := range slices.Backward(w.loops) {
-		in := ""
-		if l.inHeap {
-			in = l.bound + " \\in DOMAIN goHeap => "
+	n, ok := w.known[key]
+	if !ok {
+		c := oneway.Condition{Pos: w.t.model.position(e.Pos()), Text: types.ExprString(e)}
+		if isPointer(typ) {
+			c.Kind = oneway.Nil
 		}
-		watch = "(\\A " + l.bound + " \\in " + l.objects + " : " + in + watch + ")"
+		n = w.rule.Watch(c, fields, w.count(e))
+		w.known[key] = n
 	}
-	w.all = append(w.all, watch)
+	name := w.t.fresh("read")
+	return "(LET " + name + " == " + value + " IN IF " + w.rule.Read(n, name) + " THEN " + name + " ELSE " + name + ")"
 }
 
-// findCounts finds the numbers that a comparison at which the rule can fail
-// sets a bound. A rule that allows no more than 0 is about the number not
-// being seen above it, so it says something where the number stays 0.
-func (w *watcher) findCounts() {
+// fields gives the fields a value is read from, outermost first, or nil where
+// it is not read from fields alone.
+func (w *watcher) fields(path ast.Expr) []any {
+	var fields []any
+	for {
+		switch x := ast.Unparen(path).(type) {
+		case *ast.SelectorExpr:
+			sel := w.t.info.Selections[x]
+			if sel == nil || sel.Kind() != types.FieldVal {
+				return nil
+			}
+			fields = append(fields, sel.Obj().(*types.Var).Origin())
+			path = x.X
+		case *ast.IndexExpr:
+			path = x.X
+		case *ast.Ident:
+			slices.Reverse(fields)
+			return fields
+		default:
+			return nil
+		}
+	}
+}
+
+// enter notes a loop around what is read until the function it returns runs.
+func (t *translator) enter(loop rangeInfo) func() {
+	if t.marks == nil {
+		return func() {}
+	}
+	w := t.marks.watcher
+	w.loops = append(w.loops, loop)
+	return func() { w.loops = w.loops[:len(w.loops)-1] }
+}
+
+// isPointer reports a pointer. A rule with a type error has no types, and is
+// refused where its value is written.
+func isPointer(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	_, ok := t.Underlying().(*types.Pointer)
+	return ok
+}
+
+// resolve follows a variable of the rule to what it was given.
+func (w *watcher) resolve(e ast.Expr) ast.Expr {
+	for {
+		e = ast.Unparen(e)
+		id, ok := e.(*ast.Ident)
+		if !ok || w.given[w.t.info.Uses[id]] == nil {
+			return e
+		}
+		e = w.given[w.t.info.Uses[id]]
+	}
+}
+
+// findBounds finds the numbers that a comparison at which the rule can fail
+// gives an upper bound.
+func (w *watcher) findBounds(body *ast.BlockStmt, failing map[ast.Expr]bool) {
+	ast.Inspect(body, func(n ast.Node) bool {
+		if s, ok := n.(*ast.AssignStmt); ok && len(s.Lhs) == 1 && len(s.Rhs) == 1 {
+			if id, ok := s.Lhs[0].(*ast.Ident); ok && w.t.info.Defs[id] != nil {
+				w.given[w.t.info.Defs[id]] = s.Rhs[0]
+			}
+		}
+		return true
+	})
 	flip := map[token.Token]token.Token{token.LSS: token.GTR, token.GTR: token.LSS, token.LEQ: token.GEQ, token.GEQ: token.LEQ}
 	not := map[token.Token]token.Token{token.LSS: token.GEQ, token.GEQ: token.LSS, token.GTR: token.LEQ, token.LEQ: token.GTR}
-	for e, onTrue := range w.marks.failing {
+	for e, onTrue := range failing {
 		x, ok := e.(*ast.BinaryExpr)
 		if !ok || flip[x.Op] == 0 {
 			continue
@@ -196,20 +159,65 @@ func (w *watcher) findCounts() {
 			number, bound ast.Expr
 			op            token.Token
 		}{{x.X, x.Y, x.Op}, {x.Y, x.X, flip[x.Op]}} {
-			op := side.op
+			op, number, bound := side.op, w.resolve(side.number), w.resolve(side.bound)
 			if onTrue {
 				op = not[op]
 			}
-			if v := w.t.info.Types[side.bound].Value; v != nil {
-				if n, exact := constant.Int64Val(constant.ToInt(v)); exact && (op == token.LEQ && n <= 0 || op == token.LSS && n <= 1) {
-					continue
-				}
+			if op != token.LEQ && op != token.LSS || numberField(w.t.info, number) == nil {
+				continue
 			}
-			if numberField(w.t.info, side.number) != nil {
-				w.counts[types.ExprString(ast.Unparen(side.number))] = true
+			b := oneway.Bound{Text: types.ExprString(bound), Strict: op == token.LSS}
+			if v := w.t.info.Types[bound].Value; v != nil {
+				b.Text, b.Constant = constant.ToInt(v).ExactString(), true
 			}
+			text := types.ExprString(number)
+			w.bounds[text] = append(w.bounds[text], b)
 		}
 	}
+}
+
+// count gives what is known of a number with an upper bound, or nil for any
+// other value and for a number whose object the check cannot name.
+func (w *watcher) count(e ast.Expr) *oneway.Count {
+	bounds := w.bounds[types.ExprString(ast.Unparen(e))]
+	x, ok := ast.Unparen(e).(*ast.SelectorExpr)
+	if !ok || len(bounds) == 0 || numberField(w.t.info, x) == nil {
+		return nil
+	}
+	if len(w.loops) > 0 {
+		// Every object of the loop is watched, so any change is one of them.
+		id, ok := ast.Unparen(x.X).(*ast.Ident)
+		if !ok || w.t.info.Uses[id] != w.loops[len(w.loops)-1].obj {
+			return nil
+		}
+		return &oneway.Count{Bounds: bounds}
+	}
+	chain, base := []*ast.SelectorExpr{x}, ast.Unparen(x.X)
+	for {
+		inner, ok := base.(*ast.SelectorExpr)
+		if !ok {
+			break
+		}
+		chain, base = append(chain, inner), ast.Unparen(inner.X)
+	}
+	if _, ok := base.(*ast.Ident); !ok {
+		return nil
+	}
+	p, _, entry, ok := w.t.placeOf(x, chain, base, false)
+	at := spot(p)
+	if !ok || entry != nil || at == "" {
+		return nil
+	}
+	return &oneway.Count{Spot: at, Bounds: bounds}
+}
+
+// spot names a number in the heap: its object, and the fields that lead to it
+// there. It gives "" for one that is not in an object of its own.
+func spot(p place) string {
+	if p.object == "" || p.index != "" || p.mapOf != "" || len(p.cells) != 0 {
+		return ""
+	}
+	return "<<" + p.object + ", " + quote(strings.NewReplacer(`["`, ".", `"]`, "").Replace(p.field)) + ">>"
 }
 
 // numberField gives the field a selector of an integer names, or nil.
@@ -227,13 +235,23 @@ func numberField(info *types.Info, e ast.Expr) *types.Var {
 
 // markChange notes a statement that adds to a number a rule reads, or takes
 // from it. The check it adds never holds.
-func (l *lowerer) markChange(to ast.Expr) {
+func (l *lowerer) markChange(to ast.Expr, p place) {
 	if l.p.marks == nil || l.pkg.Pkg != l.home.Pkg || l.r.index == 0 {
 		return
 	}
-	if v := numberField(l.info.base, to); v != nil && l.ruleFields[v] {
-		l.check(l.p.marks.Change(oneway.Condition{Pos: l.position(to.Pos()), Text: types.ExprString(to)}, v), "GoHalt(s, "+quote("a mark of the check stopped it")+")")
+	at := spot(p)
+	if v := numberField(l.info.base, to); v != nil && l.ruleFields[v] && at != "" {
+		l.check(l.p.marks.Change(oneway.Condition{Pos: l.position(to.Pos()), Text: types.ExprString(to)}, v, at), "GoHalt(s, "+quote("a mark of the check stopped it")+")")
 	}
+}
+
+// addsToItself reports n = n + x and n = n - x.
+func addsToItself(s *ast.AssignStmt) bool {
+	if s.Tok != token.ASSIGN || len(s.Lhs) != 1 || len(s.Rhs) != 1 {
+		return false
+	}
+	x, ok := ast.Unparen(s.Rhs[0]).(*ast.BinaryExpr)
+	return ok && (x.Op == token.ADD || x.Op == token.SUB) && types.ExprString(ast.Unparen(x.X)) == types.ExprString(s.Lhs[0])
 }
 
 // markWrites notes the fields the body of a function sets, for a function a

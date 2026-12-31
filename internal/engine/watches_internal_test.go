@@ -1,0 +1,315 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"go/ast"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+
+	"go.kenn.io/go2tla/internal/everystate"
+	"go.kenn.io/go2tla/internal/extract"
+	"go.kenn.io/go2tla/internal/oneway"
+)
+
+// guardedWorld is what the generated rules read. Much of it may be nil, and
+// the callers make some of it come and go.
+const guardedWorld = `package guarded
+
+import (
+	"context"
+	"sync"
+	"sync/atomic"
+
+	"go.kenn.io/go2tla"
+)
+
+type node struct {
+	n     int
+	ok    bool
+	next  *node
+	level *atomic.Int64
+}
+
+type world struct {
+	mu    sync.Mutex
+	a, b  *node
+	n, m  int
+	ok    bool
+	byN   map[int]int
+	at    atomic.Int64
+	level *atomic.Int64
+	list  []int
+	some  any
+}
+
+func empty() *world { return &world{} }
+
+func full() *world {
+	return &world{
+		a: &node{n: 1, next: &node{n: 2, ok: true}, level: &atomic.Int64{}}, b: &node{ok: true},
+		m: 2, byN: map[int]int{0: 1, 1: 0}, level: &atomic.Int64{}, list: []int{1, 2}, some: 1,
+	}
+}
+
+func swaps(w *world) {
+	w.mu.Lock()
+	w.n++
+	w.a, w.b = w.b, w.a
+	w.n--
+	w.mu.Unlock()
+}
+
+func makes(w *world) {
+	w.mu.Lock()
+	w.m++
+	w.mu.Unlock()
+	w.mu.Lock()
+	w.b = &node{n: w.m}
+	w.at.Add(1)
+	w.mu.Unlock()
+}
+`
+
+// ruleWriter writes rules in Go that read through what may be nil, mostly
+// after they asked, and sometimes not.
+type ruleWriter struct {
+	*rand.Rand
+	vars int
+}
+
+func (r *ruleWriter) pick(of ...string) string { return of[r.IntN(len(of))] }
+
+func (r *ruleWriter) number(from string) string {
+	if from != "" && r.IntN(4) > 0 {
+		return from + ".n"
+	}
+	return r.pick("w.n", "w.m", "0", "1", "2", "w.at.Load()", "w.byN[0]", "w.byN[w.m]")
+}
+
+// about writes a condition that may read through the pointer from.
+func (r *ruleWriter) about(from string, depth int) string {
+	if depth > 0 {
+		switch r.IntN(6) {
+		case 0:
+			return "(" + r.about(from, depth-1) + " && " + r.about(from, depth-1) + ")"
+		case 1:
+			return "(" + r.about(from, depth-1) + " || " + r.about(from, depth-1) + ")"
+		case 2:
+			return "!" + r.about(from, depth-1)
+		case 3, 4:
+			return r.guarded(from, depth-1)
+		}
+	}
+	a := r.number(from)
+	if strings.Contains(a, "Load") {
+		return "(" + a + " " + r.pick("<", "<=", "==", ">=") + " " + r.pick("0", "1", "2") + ")"
+	}
+	if from != "" && r.IntN(5) == 0 {
+		return from + ".ok"
+	}
+	return "(" + a + " " + r.pick("<", "<=", "==", "!=", ">", ">=") + " " + r.pick("0", "1", "2", "w.n", "w.m") + ")"
+}
+
+// guarded writes a condition on something that may be nil.
+func (r *ruleWriter) guarded(from string, depth int) string {
+	of := "w"
+	if from != "" {
+		of = from
+	}
+	p, about := r.pick("w.a", "w.b"), ""
+	switch r.IntN(5) {
+	case 0:
+		p = of + ".level"
+		about = "(" + p + ".Load() " + r.pick("<=", ">=", "==") + " 0)"
+	case 1:
+		about = "(w.byN[" + p + ".n] " + r.pick("<=", "==") + " 1)"
+	case 2:
+		if from != "" {
+			p = from + ".next"
+		}
+		about = r.about(p, depth)
+	default:
+		about = r.about(p, depth)
+	}
+	switch r.IntN(12) {
+	case 0, 11:
+		return about // the guard is missing
+	case 1, 2, 3, 4, 5:
+		return "(" + p + " != nil && " + about + ")"
+	}
+	return "(" + p + " == nil || " + about + ")"
+}
+
+func (r *ruleWriter) rule(name string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\nfunc %s(w *world) bool {\n", name)
+	from := ""
+	for range r.IntN(4) {
+		switch r.IntN(6) {
+		case 0, 1:
+			r.vars++
+			v := fmt.Sprintf("v%d", r.vars)
+			fmt.Fprintf(&b, "\t%s := %s\n\tif %[1]s == nil {\n\t\treturn true\n\t}\n", v, r.pick("w.a", "w.b"))
+			from = v
+		case 2:
+			if from != "" {
+				r.vars++
+				fmt.Fprintf(&b, "\tn%d := %s.n\n\tif n%[1]d < 0 {\n\t\treturn false\n\t}\n", r.vars, from)
+			}
+		case 3:
+			fmt.Fprintf(&b, "\tif %s {\n\t\treturn true\n\t}\n", r.about(from, 1))
+		case 4:
+			r.vars++
+			v := fmt.Sprintf("o%d", r.vars)
+			fmt.Fprintf(&b, "\tfor _, %s := range go2tla.All[*node]() {\n\t\tif %s {\n\t\t\treturn false\n\t\t}\n\t}\n", v, r.guarded(v, 1))
+		case 5:
+			if r.IntN(6) == 0 {
+				// A rule reads neither of these, with a log or without.
+				fmt.Fprintf(&b, "\tif %s {\n\t\treturn true\n\t}\n", r.pick("w.list[0] == 1", "w.some.(int) == 1"))
+			}
+		}
+	}
+	fmt.Fprintf(&b, "\treturn %s\n}\n", r.about(from, 2))
+	return b.String()
+}
+
+var (
+	guardedRules = flag.Int("guarded.rules", 400, "how many rules to write")
+	guardedSeed  = flag.Uint64("guarded.seed", 1, "the seed to write them from")
+)
+
+type oneRule struct{ scenario }
+
+func (o oneRule) read(context.Context) (*scenario, error) { s := o.scenario; return &s, nil }
+
+// The log follows what a rule reads, and may read nothing the rule does not: a
+// rule asks for nil first, and a read outside of that would end the check. So
+// the result and every word of its message are the same without the log.
+func TestTheLogReadsNothingTheRuleDoesNot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the wrapper around the checker is a shell script")
+	}
+	rules := *guardedRules
+	if testing.Short() {
+		rules = min(rules, 40)
+	}
+	r := &ruleWriter{Rand: rand.New(rand.NewPCG(*guardedSeed, 2))}
+	var source strings.Builder
+	source.WriteString(guardedWorld)
+	texts := make([]string, rules)
+	for i := range texts {
+		texts[i] = r.rule(fmt.Sprintf("rule%d", i))
+		source.WriteString(texts[i])
+	}
+	// In this module, so that go2tla.All means what it does for a user.
+	dir, err := os.MkdirTemp("testdata", "guarded")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	file := filepath.Join(dir, "guarded.go")
+	WriteTestFile(t, file, source.String(), 0o600)
+	src, err := parseFresh(t.Context(), file, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(name string) ast.Node {
+		fn, err := find(src.file, file, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fn
+	}
+	found, err := everystate.Find(t.Context(), os.Stderr)
+	Report(t, err)
+	t.Setenv("TMPDIR", t.TempDir())
+
+	verdict := func(setup, rule string, opts ...Option) string {
+		s := oneRule{scenario{
+			src: src, setup: at(setup), rules: []extract.GoRule{{Name: "Rule", Func: at(rule)}},
+			actors: []extract.Actor{{Name: "a", Func: at("swaps")}, {Name: "b", Func: at("makes")}},
+		}}
+		return said(checkScenario(t.Context(), s, "", opts))
+	}
+	var mu sync.Mutex
+	results := map[string]int{}
+	var group sync.WaitGroup
+	slots := make(chan bool, 4)
+	for i := range texts {
+		for _, setup := range []string{"empty", "full"} {
+			group.Go(func() {
+				slots <- true
+				defer func() { <-slots }()
+				name := fmt.Sprintf("rule%d", i)
+				var seen oneway.Report
+				without, with := verdict(setup, name), verdict(setup, name, OneWay(&seen))
+				if without != with {
+					t.Errorf("from %s, the log changes the result of%s\nwithout: %s\nwith:    %s", setup, texts[i], without, with)
+				}
+				kind, _, _ := strings.Cut(without, " ")
+				mu.Lock()
+				defer mu.Unlock()
+				results[kind]++
+			})
+		}
+	}
+	group.Wait()
+	t.Log(results)
+	// Rules that all end one way, or are mostly refused, would say little.
+	for _, kind := range []string{"pass", "violated", "failed", "refused"} {
+		if results[kind] == 0 || results["refused"] > rules/2 {
+			t.Errorf("want some rules to end as %q, and few refused, got %v", kind, results)
+		}
+	}
+
+	// Control: a log that reads w.a.n in front of the rule, outside any guard.
+	careless := filepath.Join(t.TempDir(), "everystate")
+	WriteTestFile(t, careless, `#!/bin/sh
+for last; do :; done
+sed -i.bak 's/^GoRule1 == GoSetUp => /&(goHeap[goHeap[goRoot]["a"]]["n"] = 0 \\\/ TRUE) \/\\ /' "$last"
+exec '`+found.Path+`' "$@"
+`, 0o700)
+	rest := "\nfunc asks(w *world) bool { return w.a == nil || w.a.n >= 0 }\n"
+	WriteTestFile(t, file, source.String()+rest, 0o600)
+	if src, err = parseFresh(t.Context(), file, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := verdict("empty", "asks", OneWay(&oneway.Report{})); got != "pass " {
+		t.Fatalf("want the rule to pass, got %s", got)
+	}
+	t.Setenv("EVERYSTATE_BIN", careless)
+	if got := verdict("empty", "asks", OneWay(&oneway.Report{})); !strings.HasPrefix(got, "failed ") {
+		t.Errorf("a read outside the guard has to show, got %s", got)
+	}
+}
+
+var (
+	modelPlace = regexp.MustCompile(`line \d+, col \d+ to line \d+, col \d+ of module \w+|the generated model is kept in \S+`)
+	limitName  = regexp.MustCompile(`GoLimit\w+`)
+)
+
+// said is a check's result with its message, without the places in the
+// generated files.
+func said(err error) string {
+	kind := "stopped"
+	switch {
+	case err == nil:
+		return "pass "
+	case errors.As(err, new(*Violation)):
+		kind = "violated"
+	case errors.As(err, new(*checkerFailure)):
+		kind = "failed"
+	case errors.As(err, new(*extract.Refused)):
+		kind = "refused"
+	}
+	return kind + " " + limitName.ReplaceAllString(modelPlace.ReplaceAllString(err.Error(), "PLACE"), "LIMIT")
+}

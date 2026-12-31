@@ -22,6 +22,7 @@ type ruleMarks struct {
 	// failing holds each condition at which the rule can fail, and whether it
 	// fails where that is true.
 	failing map[ast.Expr]bool
+	watcher *watcher
 }
 
 // of marks what the rule writes for a condition or, with TRUE, for an object
@@ -55,6 +56,7 @@ func (t *translator) markRule(name string, body *ast.BlockStmt) {
 	if r := t.model.p.marks.Rule(name); r != nil {
 		t.marks = &ruleMarks{t: t, rule: r, parts: map[ast.Expr]int{}, loops: map[*ast.RangeStmt]int{}, failing: map[ast.Expr]bool{}}
 		t.marks.block(body.List, breaks, where{top: true, open: true, first: true, outer: -1})
+		t.marks.watcher = newWatcher(t, t.marks, body)
 	}
 }
 
@@ -340,7 +342,7 @@ func (m *ruleMarks) telling(e ast.Expr) bool {
 		case *ast.BinaryExpr:
 			_, a := ast.Unparen(x.X).(*ast.Ident)
 			_, b := ast.Unparen(x.Y).(*ast.Ident)
-			_, pointers := m.t.info.TypeOf(x.X).Underlying().(*types.Pointer)
+			pointers := isPointer(m.t.info.TypeOf(x.X))
 			tells = tells || !(a && b && pointers) && !m.isNil(x.X) && !m.isNil(x.Y)
 		default:
 			tells = true

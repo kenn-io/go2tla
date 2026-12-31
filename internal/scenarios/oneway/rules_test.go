@@ -143,32 +143,32 @@ func peakToo(p *pool) bool { return p.running <= p.limit && p.peak <= p.limit }
 // running. Nobody closes it.
 func TestARuleThatIsNeverPutToTheTest(t *testing.T) {
 	// What the rules read, with the places that change the count.
-	idle := "p.running  is 0 in every state, though the code changes it at  X, X:  R"
-	closed := "p.closed  is never true:  R (X) never came to  p.running "
+	idle := "p.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  R"
+	early := "p.running == 0  is never false:  R (X) never came to  p.running <= p.limit"
+	closed := "p.closed  is false wherever a rule reads it, and no caller sets it:  R"
 	for name, tc := range map[string]struct {
 		rule        func(*pool) bool
 		step, apart string
 	}{
 		// No guard: each condition is read and holds.
 		"a count under a limit":       {plain, idle, ""},
-		"an early return":             {idleFirst, idle, ""},
-		"an early return as an or":    {idleOr, idle, ""},
+		"an early return":             {idleFirst, early, ""},
+		"an early return as an or":    {idleOr, early, ""},
 		"a guard against nil":         {notNil, idle, ""},
-		"once a caller is done":       {onceDone, idle, ""},
-		"a rule for each case":        {byCase, idle, ""},
 		"after a check of the limit":  {afterACheck, idle, ""},
+		"a rule for each case":        {byCase, idle, ""},
 		"a second count that changes": {peakToo, idle, ""},
 
-		"a condition that never holds": {ifClosed, closed + "== 0", closed + "== 0"},
-		"an if that is never entered":  {afterClose, closed + "> 0", closed + "> 0"},
-		"a state that never begins":    {closedAndBusy, closed + "> 0", closed + "> 0"},
+		"a condition that never holds": {ifClosed, closed, closed},
+		"an if that is never entered":  {afterClose, closed, closed},
+		"a state that never begins":    {closedAndBusy, closed, closed},
 
 		"a flag no caller sets": {
-			neverPaused, "p.paused  is false in every state, and no caller sets it:  R", "p.paused  is false in every state, and no caller sets it:  R",
+			neverPaused, "p.paused  is false wherever a rule reads it, and no caller sets it:  R", "p.paused  is false wherever a rule reads it, and no caller sets it:  R",
 		},
 		"a flag and a limit no caller sets": {
-			openPool, "p.closed  is false, p.limit  is 2 in every state, and no caller sets them:  R",
-			"p.closed  is false, p.limit  is 2 in every state, and no caller sets them:  R",
+			openPool, "p.closed  is false, p.limit  is 2 wherever a rule reads them, and no caller sets them:  R",
+			"p.closed  is false, p.limit  is 2 wherever a rule reads them, and no caller sets them:  R",
 		},
 		// The code would set it if something went wrong, and nothing did.
 		"a flag that marks a fault": {neverBroken, "", ""},
@@ -176,6 +176,9 @@ func TestARuleThatIsNeverPutToTheTest(t *testing.T) {
 		// is let go it breaks.
 		"no job may be seen": {atMostNone, "", "breaks"},
 
+		// It reads the count only once a caller is done, and may see then what
+		// the caller left.
+		"once a caller is done": {onceDone, "", ""},
 		// Always the first of the values that are allowed.
 		"a list of values":           {allowed, "", ""},
 		"a list of values, by an if": {allowedOneByOne, "", ""},
@@ -186,7 +189,7 @@ func TestARuleThatIsNeverPutToTheTest(t *testing.T) {
 		// The pool is open, so the early return is not what kept the rule from
 		// a desk. There is none, and nobody closes the pool.
 		"an early return before an empty loop": {
-			everyDesk, "p.closed  is false in every state, and no caller sets it:  R", "p.closed  is false in every state, and no caller sets it:  R",
+			everyDesk, "p.closed  is false wherever a rule reads it, and no caller sets it:  R", "p.closed  is false wherever a rule reads it, and no caller sets it:  R",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -215,13 +218,13 @@ func TestARuleThatIsNeverPutToTheTest(t *testing.T) {
 func TestRulesOfOneCauseShareALine(t *testing.T) {
 	check := jobs((*pool).run, nil)
 	check.Rules = map[string]func(*pool) bool{
-		"Early": idleFirst,
+		"Most":  func(p *pool) bool { return p.running <= 1 },
 		"Limit": func(q *pool) bool { return q.running <= q.limit },
 		"Open":  ifClosed,
 		"Shut":  closedAndBusy,
 	}
-	want := untested + `  p.running  is 0 in every state, though the code changes it at  X, X:  Early, Limit
-  p.closed  is never true:  Open (X) never came to  p.running == 0, Shut (X) never came to  p.running > 0
+	want := untested + `  q.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  Limit, Most
+  p.closed  is false wherever a rule reads it, and no caller sets it:  Open, Shut
 `
 	if got := text(t, check); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
@@ -245,12 +248,20 @@ func (o *order) charge() {
 	o.charged = o.quote
 }
 
+func (o *order) chargeMuch() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.quote > 100 {
+		o.charged = o.quote
+	}
+}
+
 // n == 0 || n == m && ... is no list of the values n may have: with nothing
 // charged the rule says nothing of the quote.
 func TestAComparisonOfTwoValuesIsNoList(t *testing.T) {
 	check := go2tla.Scenario[*order]{
 		Setup:  func() *order { return &order{price: 7} },
-		Actors: map[string]func(*order){"asks": (*order).ask},
+		Actors: map[string]func(*order){"asks": (*order).ask, "charges": (*order).chargeMuch},
 		Rules: map[string]func(*order) bool{
 			"ChargedAsQuoted": func(o *order) bool {
 				return o.charged == 0 || o.charged == o.quote && o.quote == o.price

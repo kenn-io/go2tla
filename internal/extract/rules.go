@@ -114,7 +114,7 @@ func (t *translator) rule(r GoRule) string {
 	if !r.State {
 		t.markRule(r.Name, body)
 	}
-	return t.watched(body, t.block(body.List, "FALSE", false))
+	return t.block(body.List, "FALSE", false)
 }
 
 // simplifyIf simplifies a boolean IF-THEN-ELSE when either branch is a
@@ -228,7 +228,9 @@ func (t *translator) block(stmts []ast.Stmt, next string, search bool) string {
 				return "FALSE"
 			}
 		}
+		leave := t.enter(rng)
 		pred := t.rangeExists(rng, s)
+		leave()
 		cont := t.block(rest, next, search)
 		if rng.empty {
 			return cont
@@ -312,6 +314,7 @@ func (t *translator) rangeExists(outer rangeInfo, s *ast.RangeStmt) string {
 	if !ok {
 		return "FALSE"
 	}
+	defer t.enter(inner)()
 	if outer.typeKey != inner.typeKey {
 		return outer.exists(t.object(s, inner.exists(t.object(loop, t.block(loop.Body.List, "FALSE", true)))))
 	}
@@ -516,6 +519,7 @@ func (t *translator) helper(call *ast.CallExpr, name string) bool {
 func (t *translator) expr(e ast.Expr) string {
 	text := t.plain(e)
 	if t.marks != nil {
+		text = t.marks.watcher.read(e, text)
 		if n, ok := t.marks.parts[e]; ok {
 			return t.marks.of(n, text)
 		}

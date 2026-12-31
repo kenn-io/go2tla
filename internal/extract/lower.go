@@ -853,7 +853,7 @@ func (l *lowerer) node(n ast.Node, parent ast.Stmt, tags map[*ast.SwitchStmt]str
 			}
 			l.knownPlace(s.Pos(), p)
 			value := l.arithmetic(s.Pos(), op, p.typ, p.read(), by, one)
-			l.markChange(s.X)
+			l.markChange(s.X, p)
 			l.update(s.Pos(), p.store(value)...)
 		}
 	case *ast.ValueSpec:
