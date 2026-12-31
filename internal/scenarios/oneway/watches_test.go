@@ -160,17 +160,17 @@ func TestTwoPoolsOfOneNameDoNotShareALine(t *testing.T) {
 	}
 }
 
-type meter struct{ running, max int }
-
-func (m *meter) tick() { m.running++; m.running-- }
-
 // A field is told by where it is declared, and an entry of a map by its key.
 func TestValuesOfOneNameDoNotShareALine(t *testing.T) {
 	counts := go2tla.Scenario[*halls]{
-		Setup: newHalls,
+		Setup: func() *halls {
+			h := newHalls()
+			h.meter = &meter{}
+			return h
+		},
 		Actors: map[string]func(*halls){
 			"a": func(h *halls) { h.left.run() },
-			"b": func(h *halls) { (&meter{max: 2}).tick() },
+			"b": func(h *halls) { h.meter.tick() },
 		},
 		Rules: map[string]func(*halls) bool{
 			"Pools": func(h *halls) bool {
@@ -191,8 +191,9 @@ func TestValuesOfOneNameDoNotShareALine(t *testing.T) {
 			},
 		},
 	}
-	if got := text(t, counts); strings.Contains(got, "Meters, Pools") {
-		t.Errorf("two fields named running have one line: %s", got)
+	each := "  x.running  is 0 wherever a rule reads it, though the code changes it at  X, X:  "
+	if got, want := text(t, counts), untested+each+"Meters\n"+each+"Pools\n"; got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
 	}
 	entries := gauged(fitted, (*gauge).read, nil)
 	entries.Setup = func() *gauge { return &gauge{byN: map[int]int{}} }

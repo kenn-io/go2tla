@@ -30,6 +30,15 @@ func (g *gauge) fill() {
 type halls struct {
 	left, right *pool
 	east, west  counter
+	meter       *meter
+}
+
+// meter counts by a field with the name of the one of a pool.
+type meter struct{ running int }
+
+func (m *meter) tick() {
+	m.running++
+	m.running--
 }
 
 type counter struct{ n, max int }
