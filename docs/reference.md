@@ -925,7 +925,7 @@ The following rules apply to comparisons and map keys.
   - A lookup in a map, `slices.Contains` and `cmp.Compare`, where the other side is not a constant.
   - A value a library gives a function it runs, as a parameter of a callback. It takes one value of its own.
   - Two fields of one struct, each at a value of its own, in a struct with more than 64 combinations.
-  - A comparison behind another one of the same value, as `n > 0 && n%2 == 0`. Each is taken by itself: -1, 0 and 1 settle both, and none makes both true. Such a condition shows among those that [only went one way](#conditions-that-only-went-one-way), which `go test -v` prints.
+  - A comparison behind another one of the same value, as `n > 0 && n%2 == 0`. Each is taken by itself: -1, 0 and 1 settle both, and none makes both true. Where an `if` or another branch asks it, it shows among the conditions that [only went one way](#conditions-that-only-went-one-way), which `go test -v` prints.
   - A comparison of an interface with a number or a text, beyond the constants it names.
   - A number that a conversion wraps around, as for `int8(n) < 0` of an unsigned `n`.
   - A number changed in place more than once, as by `n++` in a loop. The check follows one of those steps.

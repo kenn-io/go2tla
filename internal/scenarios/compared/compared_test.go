@@ -141,6 +141,7 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 		"a number as text":      {(*box).digits, "3", "compares what the code computes from"},
 		"a byte of a text":      {(*box).first, "X", "s[0] == 'X' at compared.go"},
 		"a part of its bytes":   {(*box).lettered, "X", "string(raw[:1]) == \"X\" at compared.go"},
+		"a length kept first":   {(*box).measuredLater, "abc", "compares what the code computes from"},
 		"its length as text":    {(*box).measured, "abc", "compares what the code computes from"},
 		"elements of one array": {(*box).elements, "48", "sum[1] != sum[2] at compared.go"},
 		"a product in place":    {(*box).multiplied, "3", "n == 30 at compared.go"},

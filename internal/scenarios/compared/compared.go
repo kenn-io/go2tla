@@ -349,6 +349,12 @@ func (b *box) lettered() {
 
 func (b *box) measured() { b.setHit(strconv.Itoa(len(strings.TrimSpace(b.in))) == "3") }
 
+// measuredLater keeps the length before it writes it.
+func (b *box) measuredLater() {
+	n := len(strings.TrimSpace(b.in))
+	b.setHit(strconv.Itoa(n) == "3")
+}
+
 // elements compares two of one made-up array.
 func (b *box) elements() {
 	sum := sha256.Sum256([]byte(b.in))

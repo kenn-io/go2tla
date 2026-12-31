@@ -312,6 +312,8 @@ func (f *flow) then(r, next flowRef) flowRef {
 		next.computed = next.steps != nil && next.steps.n > maxFlowSteps
 	}
 	if next.computed {
+		// The digits of a length do not show the text.
+		next.cut = next.cut || next.steps.measures() || r.steps.measures()
 		next.steps = nil
 	}
 	return next
