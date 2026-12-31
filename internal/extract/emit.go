@@ -919,7 +919,9 @@ type plannedStep struct {
 }
 
 func planRoutine(r *routine) routineFlow {
-	return routineFlow{lay: buildLocalLayout(r), prefix: r.fromPrefix(), frames: map[int]bool{}}
+	lay := buildLocalLayout(r)
+	r.planned, r.nested = true, lay.nested
+	return routineFlow{lay: lay, prefix: r.fromPrefix(), frames: map[int]bool{}}
 }
 
 // A routine compiled entirely to direct actions has no GoFrom operators.

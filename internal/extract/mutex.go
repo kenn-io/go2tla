@@ -34,10 +34,14 @@ func (l *lowerer) mutex(call *ast.CallExpr, method string, receiver ast.Expr, em
 			free += ` /\ ` + readers + " = 0"
 			owner = `"Setup"`
 		}
-		l.syncStep(call.Pos(), stop, free, tla.Transition(next, "!"+writer+" = "+owner))
 		if rw && !setup {
-			l.syncStep(call.Pos(), stop, readers+" = 0", tla.Transition(l.next()))
+			first, second := *stop, *stop
+			first.Part, second.Part = 1, 2
+			l.syncStep(call.Pos(), &first, free, tla.Transition(next, "!"+writer+" = "+owner))
+			l.syncStep(call.Pos(), &second, readers+" = 0", tla.Transition(l.next()))
+			return
 		}
+		l.syncStep(call.Pos(), stop, free, tla.Transition(next, "!"+writer+" = "+owner))
 	case method == "Unlock":
 		// Any caller may unlock a held mutex.
 		l.unlock(call, stop, free, unlocked, "!"+writer+` = ""`)

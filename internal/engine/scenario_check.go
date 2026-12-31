@@ -173,7 +173,7 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 			states[i] = step.State
 		}
 		steps := steptext.New(p, states, func(text string) string { return readableNumbers(readableTimes(p, text)) })
-		for _, step := range report.Trace {
+		for i, step := range report.Trace {
 			label := cmp.Or(step.Action, "Initial state")
 			if actor, pc := p.Action(step.Action); actor != "" {
 				if pc == 0 {
@@ -182,15 +182,18 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 				}
 				if stop, ok := p.StopAt(actor, pc); ok {
 					last = actor
-					label = fmt.Sprintf("%s  %s  %s", actor, stop.Pos, stop.Text)
+					label = fmt.Sprintf("%s  %s  %s%s", actor, stop.Pos, stop.Text, []string{"", "  (waits for the readers)", "  (has the lock)"}[stop.Part])
+					if at, ok := p.CalledAt(actor, pc); ok {
+						label += "  (called from " + at.String() + ")"
+					}
 				}
 			} else if step.Action == extract.StartStep {
 				last, label = started(p, step.State["goPC"])
 			}
-			v.Steps = append(v.Steps, steps.Step(label, final, step.State))
+			v.Steps = append(v.Steps, steps.Step(i, label))
 			final = step.State
 		}
-		v.State, v.Final = visible(p, final), steps.Final(final)
+		v.State, v.Final = visible(p, final), steps.Final()
 		// A step that could not go on stopped part way, so the state it left
 		// is not one the program reaches, whatever rule it happens to break.
 		if reason := unquoted(final["goStop"]); reason != "" {
@@ -218,7 +221,7 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 			for _, actor := range p.Runners() {
 				if pc, ok := counter(final["goPC"], actor); ok {
 					if stop, ok := p.StopAt(actor, pc); ok {
-						v.Waiting = append(v.Waiting, fmt.Sprintf("%s waits at %s  %s", actor, stop.Pos, stop.Text))
+						v.Waiting = append(v.Waiting, fmt.Sprintf("%s waits at %s  %s%s", actor, stop.Pos, stop.Text, cmp.Or(steps.Holder(actor), []string{"", "", ", for the readers to leave"}[stop.Part])))
 					}
 				}
 			}

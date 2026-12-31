@@ -643,15 +643,17 @@ go2tla: invariant Counted violated after 9 steps
           Second enters counter.addRelocked(c: counter)
    2  First  counter.go:24:2  c.mu.Lock
           counter.mu: unlocked -> locked by First
+          First's n is 0  (counter.go:25)
    3  First  counter.go:26:2  c.mu.Unlock
           counter.mu: locked by First -> unlocked
    4  Second  counter.go:24:2  c.mu.Lock
           counter.mu: unlocked -> locked by Second
+          Second's n is 0  (counter.go:25)
    5  Second  counter.go:26:2  c.mu.Unlock
           counter.mu: locked by Second -> unlocked
    6  First  counter.go:27:2  c.mu.Lock
+          counter.n: 0 -> 1  (counter.go:28)
           counter.mu: unlocked -> locked by First
-          counter.n: 0 -> 1
    7  First  counter.go:29:2  c.mu.Unlock
           counter.mu: locked by First -> unlocked
           First returns
@@ -661,7 +663,7 @@ go2tla: invariant Counted violated after 9 steps
           counter.mu: locked by Second -> unlocked
           Second returns
 final state:
-      counter {mu: unlocked, n: 1}
+      counter {n: 1}
 ```
 
 A step is named by the synchronization point it starts at. Step 6 is the second `Lock` of `First` and the write after it. Step 8 writes 1 over 1, and an update is lost.
@@ -670,33 +672,42 @@ Step 1 is where the callers start. Every caller runs its code up to its first sy
 
 #### What a step changed
 
-The indented lines under a step list what it changed, one line per change. Each entry in `Violation.Steps` is one string: the step line and the indented lines under it.
+The indented lines under a step list what it changed, one line per change. Each entry in `Violation.Steps` is one string: the step line and the indented lines under it. Changes other callers can see come first, then locks, new objects, and the caller's own variables.
+
+A change ends with the Go line that made it, as in `(account.go:24)`, unless the step's own line or the change itself already names that line. `(store.go:76 or 77)` means either line could have made the change. When more than two lines could have made it, the change leaves out the position. A change made by code in a test file, such as a fake, shows the line in the code under check that calls it, if there is one. A synchronization point in a test file, such as a lock in a fake, keeps its own position and adds that call: `(called from store.go:40:7)`.
 
 | Line | Meaning |
 |---|---|
-| `account.balance: 100 -> 20` | A field of an object. An object takes its type name and keeps the same name in every step. When a run has several objects of one type, each gets a different name by adding a number (`candidate#a.1` for the first one caller `a` made at one place in the code) or the place that made it (`job@stepwords.go:62`). |
+| `account.balance: 100 -> 20  (account.go:24)` | A field of an object. An object takes its type name and keeps the same name in every step. When a run has several objects of one type, each gets a different name by adding a number (`candidate#a.1` for the first one caller `a` made at one place in the code) or the place that made it (`job@stepwords.go:62`). |
+| `lease.phase: ready (3) -> draining (4)` | A value with a named constant. The name appears when exactly one constant of that type has the value. |
 | `ann's enough: false -> true` | A local variable of a caller. Where the caller's code has two variables of one name, the function follows, as in `a's next in candidate.campaign`. |
-| `new job {id: 7, next: nil}` | An object the step made. |
+| `ann's full is false` | A variable that the step certainly set to its zero value, such as when the caller reads a field that is still false. This line does not appear for a nil error, for variables in a test file, or when the step may have skipped the assignment. |
+| `new job {id: 7}` | An object the step made. A struct leaves out zero fields, so `{}` means every field is zero. |
 | `desk.count["a"]: 1 -> 2`, `desk.byID[1] = job`, `desk.count["a"] deleted, was 2` | A map entry: changed, added, or deleted. |
 | `desk.ids[0]: 5 -> 9` | An element of a slice. |
 | `desk.ids: [5] -> [5, 6] ([]int#1 -> []int#A.1)` | A slice, with its old and new backing arrays. |
 | `desk.old: nil -> [6] of []int#A.1 from element 1` | A slice that names its backing array when the array existed before the step, another slice shares it, or the slice shows only part of it. A starting element past 0 follows. |
 | `desk.calls buffer: [] -> [3]` | A channel: its buffer, whether it is closed, and callers waiting to send or receive. |
-| `account.mu: unlocked -> locked by ann` | A mutex. A `sync.RWMutex` also shows the number of readers, as in `1 reading`. |
+| `account.mu: unlocked -> locked by ann` | A mutex. A `sync.RWMutex` also shows the number of readers, as in `1 reading`. Its `Lock` is two steps: one marked `(waits for the readers)`, which keeps new readers out, and one marked `(has the lock)`. |
 | `a enters election.claim(e: election, read: 1, next: 1, id: "a")` | The caller entered this call. A parameter shows its value only when the check knows what the call passed. Otherwise its name stands alone, and a line below such as `A's n is 2` may give its value after the step. A variable that starts at zero appears only once it changes. |
 | `a returns` | The caller finished running. |
 | `a defers e.mu.Unlock() with e = election` | A `defer` statement ran, with the values the deferred call keeps. |
-| `A holds 2.result: 0 -> 1` | A value the model keeps for code that has not run yet, such as the result of a call inside an expression. |
+| `A is about to return 1 from desk.locked` | The value of a `return` whose deferred calls have not run yet. |
+| `A has the result of load(...), not used yet: 3` | The result of a call whose surrounding expression has not finished yet. |
 | `a woken with: <<>> -> <<1, 7, TRUE, FALSE>>` | A channel operation woke this caller. The four values are the `select` case, the value, whether the channel gave it, and whether the channel was closed. |
 
-When a value cannot be written in Go, or the model holds only part of it, the step shows it as the checker prints it. So a step never leaves out a change to an object or to a variable of a running call. Steps do not list variables of a call that has ended. A clock reading shows who took it and where, not whether it carries a monotonic reading.
+When a value cannot be written in Go, or the model holds only part of it, the step shows it as the checker prints it, in the form `{checker: ...}`. The step cuts a long value to 60 characters around the change, followed by its full length. `Violation.State` holds the full value.
+
+A step never leaves out a change to an object or to a variable of a running call. It leaves out only values the check keeps for itself, such as a call result that a variable receives in the same step or a later one. One line at the end of the final state counts those values. Steps do not list variables of a call that has ended. A clock reading shows who took it and where, not whether it carries a monotonic reading.
+
+The final state lists the objects that some step made or changed, and counts the others.
 
 #### Synchronization points
 
 - `Lock` waits until the mutex is free. `Unlock` frees it, whoever holds it.
 - `TryLock` returns whether it took the mutex. It never takes one that is held. On a free mutex it has two results: it takes the mutex, or it returns false and leaves the mutex free. Go's memory model says `TryLock` "may be considered to be able to return false even when the mutex l is unlocked", so a rule that needs it to succeed fails, with the failed call as the last step of the counterexample. A check written with `Model` still takes a free mutex every time, which the [limits](#limits-of-the-tool) list.
 - Unlocking a mutex nobody holds stops the program, as in Go. The check ends with a `*Violation` whose `Status` is `panic`, and the final state has `fatal error` with `sync: unlock of unlocked mutex` and where the caller stopped.
-- When every caller is stuck, the counterexample lists each one as `Left waits at steps.go:35:2  t.right.Lock`.
+- When every caller is stuck, the counterexample lists each one and names who holds the lock it waits for, as in `Left waits at steps.go:35:2  t.right.Lock, held by Right`. If that holder has returned, the line says so: `held by Right, which has returned`.
 - A lock taken in `Setup`, as a constructor that loads state under its lock takes one, is taken and released at once, since `Setup` runs alone. One `Setup` leaves held stays held, and the callers wait on it. One it would wait for ends the check with an `*Unfinished`, and one it releases unheld stops the program, as in Go. `TryLock` in `Setup` is refused.
 - **`sync.RWMutex`** is held to read by any number of callers, or to write by one. `RLock` waits while a caller holds it to write or waits to. `Lock` takes the writer's place at once, which keeps new readers out, and then waits for the readers already in to leave, as Go's does: so a caller that takes the read lock again while a writer waits deadlocks. `TryLock` and `TryRLock` may fail though they could take it, as `TryLock` on a `sync.Mutex` may. Letting go of a lock nobody holds stops the program with `sync: Unlock of unlocked RWMutex` or `sync: RUnlock of unlocked RWMutex`. Its state in a contract is `[w |-> writer, r |-> readers]`: the caller that holds it to write or waits for the readers to leave so it can, or `""`, and how many hold it to read. `RLocker` is refused.
 - **`sync/atomic`**: the typed atomics `atomic.Int32`, `Int64`, `Uint32`, `Uint64`, `Bool` and `Pointer`, with `Load`, `Store`, `Add`, `Swap` and `CompareAndSwap`, and the functions `atomic.LoadInt64(&x)`, `StoreInt64`, `AddInt64`, `SwapInt64` and `CompareAndSwapInt64`, and their other widths, on a plain integer. Each operation is a synchronization point: another caller can run before it, and it reads and writes its value in one step. So two `Add(1)` calls lose nothing, while a `Load` and a `Store` in two steps can lose an update. `Add` gives the new value, `Swap` the old one, and `CompareAndSwap` whether it swapped. A typed atomic holds its integer or boolean, as in `goHeap[goRoot]["n"]`, and a rule reads it with `c.n.Load()`. In `Setup`, which runs alone, an atomic operation is no synchronization point, so `Setup` can store a starting value. A deferred atomic call runs on return, as `defer c.n.Add(-1)` and `defer atomic.AddInt64(&c.n, -1)` do, on the place the `defer` named. An `atomic.Pointer[T]` holds its `*T` as the model holds that pointer, so `Load` gives the object last stored, or nil, and `CompareAndSwap(nil, &T{})` lets one caller publish. It reads where the check reads a `*T`, so an `atomic.Pointer[map[string]bool]` holds a cell, and `Store(&map[string]bool{"a": true})` publishes a map whole. For a library object such as a `*regexp.Regexp`, `CompareAndSwap` requires `nil` as its first argument, even when the check knows the object's identity. A pointer to a typed atomic, as the `*atomic.Bool` that `new(atomic.Bool)` makes, the `*atomic.Int64` that `&atomic.Int64{}` makes or a `*atomic.Pointer[T]`, is a cell that holds the atomic's value. Every copy of the pointer works on that one value, also one in a struct passed by value, so two callers that `CompareAndSwap(false, true)` through their copies have one winner. A method called on a nil one stops the program, as in Go. Copying or comparing a typed atomic, also through a pointer as `n := *p`, is refused, and so are `And`, `Or` and `atomic.Value`.

@@ -2,13 +2,16 @@
 // words of its Go code: which field, variable, element or channel a step
 // changed, and from what to what.
 //
-// It never leaves a change out and never guesses. A value it cannot show in
-// Go is shown as the checker prints it. So are two values that differ and
-// would read the same.
+// It never leaves a change of the program out and never guesses. A value it
+// cannot show in Go is shown as the checker prints it. So are two values that
+// differ and would read the same. A value of the model's own that the program
+// gets too, or that only serves an expression, is counted and not shown.
 package steptext
 
 import (
+	"cmp"
 	"fmt"
+	"go/token"
 	"go/types"
 	"maps"
 	"slices"
@@ -26,6 +29,11 @@ type Program interface {
 	BoxedType(name string) types.Type
 	Caller(actor string) bool
 	FuncName(name string) string
+	StopAt(actor string, pc int) (extract.Stop, bool)
+	Assigned(actor string, from, to int, key string) (places []token.Position, certain bool)
+	Wrote(actor string, from, to int, field string) []token.Position
+	WaitsFor(actor string, pc int) (slot, object string, fields []string, ok bool)
+	Variable(name string) string
 }
 
 // Reader writes the steps of one counterexample.
@@ -34,6 +42,17 @@ type Reader struct {
 	readable func(string) string
 	names    map[string]string
 	slots    map[at][]extract.Slot
+	states   []state
+	// taken keeps what a caller's step gave to the program's own places.
+	taken map[turn]map[string]bool
+	left  leftOut
+}
+
+// leftOut counts the values of the model's own that the steps do not show.
+type leftOut struct {
+	// passing is on its way to a variable or an object, which gets it in the
+	// same step or a later one. working only serves an expression or a loop.
+	passing, working int
 }
 
 // at is a caller at a program counter.
@@ -58,56 +77,180 @@ const indent = "\n          "
 // all of its steps. readable writes the times and the large integers in the
 // checker's text of one value.
 func New(p Program, states []map[string]string, readable func(string) string) *Reader {
-	r := &Reader{p: p, readable: readable, names: map[string]string{}, slots: map[at][]extract.Slot{}}
-	r.name(states)
+	r := &Reader{p: p, readable: readable, names: map[string]string{}, slots: map[at][]extract.Slot{}, taken: map[turn]map[string]bool{}}
+	for _, text := range states {
+		r.states = append(r.states, r.state(text))
+	}
+	r.name(r.states)
 	return r
 }
 
-// Step gives the line of a step, and under it a line for each change.
-func (r *Reader) Step(line string, before, after map[string]string) string {
-	if before == nil {
+// Step gives the line of the nth step, and under it a line for each change. A
+// long line goes on in the next, set in further.
+func (r *Reader) Step(n int, line string) string {
+	if n == 0 {
 		return line
 	}
-	return strings.Join(append([]string{line}, r.Changes(before, after)...), indent)
+	lines, left := r.changes(line, r.states[n-1], r.states[n], func(actor, value string) bool { return r.gets(n, actor, value) })
+	r.left.passing += left.passing
+	r.left.working += left.working
+	for _, change := range lines {
+		line += indent + wrap(change, indent[1:])
+	}
+	return line
 }
 
-// Changes lists what differs between two states.
-func (r *Reader) Changes(before, after map[string]string) []string {
-	s := r.step(before, after)
-	for _, name := range slices.Sorted(maps.Keys(after)) {
-		old, known := before[name]
-		if known && old == after[name] {
-			continue
-		}
-		switch name {
-		case "goHeap":
-			s.heap()
-		case "goLocals":
-		case "goPC", "goAlloc", "goRanged", "goStop", "goFatal":
-			// Where a caller is follows below, and why a run stopped is the
-			// result itself. The others only serve the model.
-		case "goWake":
-			s.wakes(parse(old), parse(after[name]))
-		default:
-			s.add(name, nil, parse(old), parse(after[name]))
-		}
-	}
+// changes lists what differs between two states. header is the step's own line. gets reports a value that a
+// caller gives to a variable or an object in this step or a later one.
+func (r *Reader) changes(header string, was, is state, gets func(actor, value string) bool) ([]string, leftOut) {
+	s := r.step(was, is)
+	s.gets, s.header = gets, header
+	s.heap()
+	s.wakes()
 	s.locals()
 	s.arrays()
-	return s.lines
+	for _, name := range slices.Sorted(maps.Keys(is.rest)) {
+		if old, ok := was.rest[name]; ok {
+			s.add(name, nil, parse(old), parse(is.rest[name]))
+		}
+	}
+	return slices.Concat(s.parts[:]...), s.left
 }
 
-// Final lists what each object holds in a state.
-func (r *Reader) Final(state map[string]string) []string {
-	s := r.step(nil, state)
+// The parts of a step's text, in the order a reader needs them: what other
+// callers can see comes before a caller's own variables.
+const (
+	shared = iota
+	locks
+	made
+	own
+	parts
+)
+
+// Final lists what each object that a step made or changed holds in the last
+// state, and then what this and the steps leave out.
+func (r *Reader) Final() []string {
+	if len(r.states) == 0 {
+		// A rule can fail before the checker has a state to print.
+		return nil
+	}
+	last := r.states[len(r.states)-1]
+	s := r.step(state{}, last)
 	var lines []string
-	for i, id := range s.is.heap.keys {
-		if name, _ := tla.Unquote(id); name != clock {
-			lines = append(lines, s.whole(name, s.is.heap.items[i]))
+	still, held := 0, r.errorsHeld(last)
+	for i, id := range last.heap.keys {
+		switch name, _ := tla.Unquote(id); {
+		case name == clock:
+		case !r.touched(id) && !held[id]:
+			still++
+		default:
+			lines = append(lines, wrap(s.whole(name, last.heap.items[i]), "      "))
 		}
 	}
 	slices.Sort(lines)
-	return lines
+	if still > 0 {
+		lines = append(lines, fmt.Sprintf("(objects that no step changed, not shown: %d)", still))
+	}
+	return append(lines, r.left.text()...)
+}
+
+// errorsHeld finds the errors that the objects a step changed hold, and those
+// that they wrap. Nothing changes an error, and its text says what went wrong.
+func (r *Reader) errorsHeld(last state) map[string]bool {
+	held := map[string]bool{}
+	var walk func(n *node)
+	walk = func(n *node) {
+		for _, item := range n.items {
+			walk(item)
+		}
+		id, ok := tla.Unquote(n.text)
+		if n.kind != leaf || !ok || held[n.text] || r.object(id).Kind != extract.ErrorObject {
+			return
+		}
+		if of, ok := last.object(id); ok {
+			held[n.text] = true
+			walk(of)
+		}
+	}
+	for i, key := range last.heap.keys {
+		if key != strconv.Quote(clock) && r.touched(key) {
+			walk(last.heap.items[i])
+		}
+	}
+	return held
+}
+
+// Holder says who has the lock that a caller waits for in the last state, as
+// the end of a sentence about the wait, or "" where it waits for no lock or
+// the state does not say.
+func (r *Reader) Holder(actor string) string {
+	if len(r.states) == 0 {
+		return ""
+	}
+	last := r.states[len(r.states)-1]
+	key, id, fields, ok := r.p.WaitsFor(actor, last.pc(actor))
+	if !ok {
+		return ""
+	}
+	if key != "" {
+		locals, _ := last.locals.at(actor)
+		for _, slot := range r.calls(actor, last.pc(actor)) {
+			if v, ok := find(locals, slot); ok && slot.Key == key {
+				id, _ = tla.Unquote(v.text)
+			}
+		}
+	}
+	n, ok := last.object(id)
+	for _, field := range fields {
+		if ok {
+			n, ok = n.at(field)
+		}
+	}
+	if !ok {
+		return ""
+	}
+	holder, _ := tla.Unquote(n.text)
+	pc := last.pc(holder)
+	switch stop, _ := r.p.StopAt(holder, pc); {
+	case holder == "":
+		return ""
+	case holder == actor:
+		return ", which " + actor + " itself holds"
+	case stop.Part == 2:
+		return ", which " + holder + " has asked for"
+	case pc == 0:
+		return ", held by " + holder + ", which has returned"
+	}
+	return ", held by " + holder
+}
+
+// touched reports an object that a step made or changed.
+func (r *Reader) touched(key string) bool {
+	was, ok := r.states[0].heap.entry(key)
+	if !ok {
+		return true
+	}
+	for _, in := range r.states[1:] {
+		if is, _ := in.heap.entry(key); !same(was, is) {
+			return true
+		}
+	}
+	return false
+}
+
+// text says what is left out, in one line, or in none.
+func (l leftOut) text() []string {
+	var parts []string
+	if l.passing > 0 {
+		parts = append(parts, fmt.Sprintf("%d on their way to a variable or an object that gets them", l.passing))
+	}
+	if l.working > 0 {
+		parts = append(parts, fmt.Sprintf("%d that serve an expression or a loop", l.working))
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return []string{"(the steps leave out values the check keeps for itself: " + strings.Join(parts, ", and ") + ")"}
 }
 
 // clock is the entry of the heap that holds what the model knows of the
@@ -115,10 +258,23 @@ func (r *Reader) Final(state map[string]string) []string {
 const clock = "goClock"
 
 // state is one state of the checker, parsed.
-type state struct{ heap, locals, pcs *node }
+type state struct {
+	heap, locals, pcs, wake *node
+	// rest holds the variables the model does not have.
+	rest map[string]string
+}
 
 func (r *Reader) state(text map[string]string) state {
-	return state{heap: parse(text["goHeap"]), locals: parse(text["goLocals"]), pcs: parse(text["goPC"])}
+	s := state{heap: parse(text["goHeap"]), locals: parse(text["goLocals"]), pcs: parse(text["goPC"]), wake: parse(text["goWake"]), rest: maps.Clone(text)}
+	for _, name := range []string{
+		"goHeap", "goLocals", "goPC", "goWake",
+		// goRoot never changes. Why a run stopped is the result itself, and
+		// the others only serve the model.
+		"goRoot", "goAlloc", "goRanged", "goStop", "goFatal",
+	} {
+		delete(s.rest, name)
+	}
+	return s
 }
 
 func (s state) object(id string) (*node, bool) { return s.heap.at(id) }
@@ -138,11 +294,11 @@ func (s state) pc(actor string) int {
 // name gives each object the shortest name that no other object of the run
 // has: its type or its variable, that with its number, that with the place
 // that makes it, or all of its identity.
-func (r *Reader) name(states []map[string]string) {
+func (r *Reader) name(states []state) {
 	var ids []string
 	met := map[string]bool{}
-	for _, text := range states {
-		for _, key := range parse(text["goHeap"]).keys {
+	for _, in := range states {
+		for _, key := range in.heap.keys {
 			if id, ok := tla.Unquote(key); ok && !met[id] {
 				met[id] = true
 				ids = append(ids, id)
@@ -239,10 +395,19 @@ func (r *Reader) object(id string) extract.Object {
 type step struct {
 	*Reader
 	was, is state
-	lines   []string
+	// parts holds the lines, and part is where say puts one.
+	parts [parts][]string
+	part  int
+	gets  func(actor, value string) bool
+	left  leftOut
+	// header is the step's own line, and at the place in the code that made
+	// the change the next line is about.
+	header, at string
+	// object is set while the fields compared are an object's own.
+	object bool
 	// shown holds the elements of arrays that the lines so far show as they
-	// are after the step, and left those they show as they were before it.
-	shown, left map[cellOf]bool
+	// are after the step, and past those they show as they were before it.
+	shown, past map[cellOf]bool
 	// fresh lists the arrays the step made, and written the elements of
 	// others it changed.
 	fresh   []string
@@ -265,12 +430,69 @@ type element struct {
 	was, is *node
 }
 
-func (r *Reader) step(before, after map[string]string) *step {
-	return &step{Reader: r, was: r.state(before), is: r.state(after), shown: map[cellOf]bool{}, left: map[cellOf]bool{}}
+func (r *Reader) step(was, is state) *step {
+	return &step{Reader: r, was: was, is: is, shown: map[cellOf]bool{}, past: map[cellOf]bool{}}
 }
 
 func (s *step) say(format string, args ...any) {
-	s.lines = append(s.lines, fmt.Sprintf(format, args...))
+	line := fmt.Sprintf(format, args...)
+	if s.at != "" && !names(line, s.at) {
+		line += "  (" + s.at + ")"
+	}
+	s.parts[s.part] = append(s.parts[s.part], line)
+}
+
+// names reports a line that has a place in it already.
+func names(line, place string) bool {
+	_, after, found := strings.Cut(line, place)
+	return found && (after == "" || after[0] < '0' || after[0] > '9')
+}
+
+// from sets the place in the code that the lines do says come from. The step
+// starts at the place of its header, which needs no second mention.
+func (s *step) from(places []token.Position, do func()) {
+	defer func(before string) { s.at = before }(s.at)
+	s.at = s.place(places)
+	do()
+}
+
+// place names the line of a change, or the two that can have made it.
+func (s *step) place(places []token.Position) string {
+	if len(places) == 0 || len(places) > 2 || !places[0].IsValid() {
+		return ""
+	}
+	places = inOrder(places)
+	line := func(p token.Position) string { return p.Filename + ":" + strconv.Itoa(p.Line) }
+	at := line(places[0])
+	if len(places) == 2 {
+		if places[0].Filename == places[1].Filename {
+			return at + " or " + strconv.Itoa(places[1].Line)
+		}
+		return at + " or " + line(places[1])
+	}
+	if strings.Contains(s.header, at+":") {
+		return ""
+	}
+	return at
+}
+
+func inOrder(places []token.Position) []token.Position {
+	return slices.SortedFunc(slices.Values(places), func(a, b token.Position) int {
+		return cmp.Or(strings.Compare(a.Filename, b.Filename), a.Line-b.Line)
+	})
+}
+
+// wrote lists the places at which the callers that went on in the step can
+// have written a field of an object.
+func (s *step) wrote(field string) []token.Position {
+	var places []token.Position
+	for _, key := range s.is.pcs.keys {
+		actor, _ := tla.Unquote(key)
+		if from, to := s.was.pc(actor), s.is.pc(actor); from != to && from > 0 {
+			places = append(places, s.p.Wrote(actor, from, to, field)...)
+		}
+	}
+	return slices.CompactFunc(inOrder(places), func(a, b token.Position) bool { return a.Filename == b.Filename && a.Line == b.Line })
 }
 
 // add compares two values part by part, and says each that differs.
@@ -278,12 +500,26 @@ func (s *step) add(path string, t types.Type, was, is *node) {
 	if same(was, is) {
 		return
 	}
-	if st := structType(t); st != nil && !special(t) && len(was.keys) > 0 && len(was.keys) == len(is.keys) {
+	if name := typeName(t); s.part == shared && (name == "sync.Mutex" || name == "sync.RWMutex") {
+		// The step's own line says what became of the lock.
+		s.part = locks
+		defer func() { s.part = shared }()
+	}
+	// A value that was zero, or becomes so, is one line and not one for each
+	// field, and so is an array of which more than two numbers differ.
+	// The fields of an object are mostly written one by one, each at a place of
+	// its own.
+	many, most := differences(was, is), 1
+	if s.object {
+		most = 6
+	}
+	whole := many > most && (zero(was, t) || zero(is, t))
+	if st := structType(t); !whole && st != nil && !special(t) && len(was.keys) > 0 && len(was.keys) == len(is.keys) {
 		if s.addFields(path, st, was, is) {
 			return
 		}
 	}
-	if a := arrayType(t); a != nil && was.kind == tuple && is.kind == tuple && len(was.items) == len(is.items) {
+	if a := arrayType(t); !whole && a != nil && (many < 3 || !number(a.Elem())) && was.kind == tuple && is.kind == tuple && len(was.items) == len(is.items) {
 		for i := range is.items {
 			s.add(fmt.Sprintf("%s[%d]", path, i), a.Elem(), was.items[i], is.items[i])
 		}
@@ -312,7 +548,13 @@ func (s *step) addFields(path string, st *types.Struct, was, is *node) bool {
 	if len(pairs) != len(is.keys) {
 		return false
 	}
+	object := s.object
+	s.object = false
 	for _, p := range pairs {
+		if object && !same(p.was, p.is) {
+			s.from(s.wrote(p.f.Name()), func() { s.add(path+"."+p.f.Name(), p.f.Type(), p.was, p.is) })
+			continue
+		}
 		s.add(path+"."+p.f.Name(), p.f.Type(), p.was, p.is)
 	}
 	return true
@@ -329,14 +571,11 @@ func (s *step) pair(t types.Type, was, is *node, said bool) (string, string) {
 	old.shown, now.shown = map[cellOf]bool{}, map[cellOf]bool{}
 	before, after := old.value(was, t), now.value(is, t)
 	if before != after || said {
-		maps.Copy(s.left, old.shown)
+		maps.Copy(s.past, old.shown)
 		maps.Copy(s.shown, now.shown)
 		return before, after
 	}
-	if before, after = s.readable(was.text), s.readable(is.text); before != after {
-		return before, after
-	}
-	return was.text, is.text
+	return s.rawPair(was.text, is.text)
 }
 
 // moved says which array a slice is now a part of, where that changed and the
@@ -353,11 +592,11 @@ func (s *step) moved(t types.Type, was, is *node) string {
 	case a[0].text == `""`:
 		return s.after().of(b[0], b[1], b[2])
 	}
-	return " (" + s.part(a[0], a[1]) + " -> " + s.part(b[0], b[1]) + ")"
+	return " (" + s.startsAt(a[0], a[1]) + " -> " + s.startsAt(b[0], b[1]) + ")"
 }
 
-// part names the part of an array that a slice starts at.
-func (r *Reader) part(array, from *node) string {
+// startsAt names the part of an array that a slice starts at.
+func (r *Reader) startsAt(array, from *node) string {
 	if from.text == "0" {
 		return r.reference(array)
 	}
@@ -366,7 +605,7 @@ func (r *Reader) part(array, from *node) string {
 
 // before and after write values of the state on either side of the step.
 func (s *step) before() *writer {
-	return &writer{Reader: s.Reader, heap: s.was, shown: s.left}
+	return &writer{Reader: s.Reader, heap: s.was, shown: s.past}
 }
 
 func (s *step) after() *writer {
@@ -401,13 +640,15 @@ func (s *step) heap() {
 		}
 		is := s.is.heap.items[i]
 		was, old := s.was.object(id)
-		o := s.object(id)
+		o := s.Reader.object(id)
 		switch {
 		case old && same(was, is):
 		case !old && o.Kind == extract.ArrayObject:
 			s.fresh = append(s.fresh, id)
 		case !old:
-			s.say("new %s", s.whole(id, is))
+			s.part = made
+			s.from(s.madeAt(id, o), func() { s.say("new %s", s.whole(id, is)) })
+			s.part = shared
 		default:
 			s.change(id, o, was, is)
 		}
@@ -419,17 +660,27 @@ func (s *step) heap() {
 	}
 }
 
+// madeAt gives the place that made an object, unless its name has it.
+func (s *step) madeAt(id string, o extract.Object) []token.Position {
+	if strings.Contains(s.names[id], "@") {
+		return nil
+	}
+	return []token.Position{o.Pos}
+}
+
 // change says what differs in one object.
 func (s *step) change(id string, o extract.Object, was, is *node) {
 	name := s.names[id]
 	switch o.Kind {
 	case extract.StructObject:
+		s.object = true
 		s.add(name, o.Type, was, is)
+		s.object = false
 		return
 	case extract.CellObject:
 		a, b := cell(was), cell(is)
 		if a != nil && b != nil {
-			s.add(name, o.Type, a, b)
+			s.from(s.wrote("v"), func() { s.add(name, o.Type, a, b) })
 			return
 		}
 		if arrayType(o.Type) != nil {
@@ -441,7 +692,9 @@ func (s *step) change(id string, o extract.Object, was, is *node) {
 			}
 		}
 	case extract.MapObject:
-		if s.changeMap(id, o.Type, was, is) {
+		done := false
+		s.from(s.wrote(extract.MapWrite), func() { done = s.changeMap(id, o.Type, was, is) })
+		if done {
 			return
 		}
 	case extract.ChanObject:
@@ -451,7 +704,10 @@ func (s *step) change(id string, o extract.Object, was, is *node) {
 	case extract.ArrayObject:
 		a, ok1 := was.fields("e", "c")
 		b, ok2 := is.fields("e", "c")
-		if ok1 && ok2 && a[0].kind == tuple && b[0].kind == tuple && len(a[0].items) <= len(b[0].items) && same(a[1], b[1]) {
+		if ok1 && ok2 && a[0].kind == tuple && b[0].kind == tuple && len(a[0].items) <= len(b[0].items) {
+			if !same(a[1], b[1]) {
+				s.say("%s capacity: %s -> %s", name, a[1].text, b[1].text)
+			}
 			for i, item := range b[0].items {
 				var old *node
 				if i < len(a[0].items) {
@@ -471,6 +727,13 @@ func (s *step) change(id string, o extract.Object, was, is *node) {
 			return
 		}
 		if len(was.keys) > 0 && was.kind == is.kind && slices.Equal(slices.Sorted(slices.Values(was.keys)), slices.Sorted(slices.Values(is.keys))) {
+			if a, ok := was.fields("o", "r"); ok {
+				b, _ := is.fields("o", "r")
+				if before, after := onceState[a[0].text], onceState[b[0].text]; before != after && before != "" && after != "" && same(a[1], b[1]) {
+					s.say("%s: %s -> %s", name, before, after)
+					return
+				}
+			}
 			for i, key := range is.keys {
 				field, ok := tla.Unquote(key)
 				if !ok {
@@ -545,18 +808,45 @@ func (s *step) changeChan(id string, t types.Type, was, is *node) bool {
 	return true
 }
 
-// wakes says what a channel operation left for a caller that waits, in the
-// checker's text: which case went ahead, and with what.
-func (s *step) wakes(was, is *node) {
-	for i, key := range is.keys {
-		old, ok := was.entry(key)
-		if !ok {
-			old = &node{text: "<<>>"}
-		}
-		if actor, ok := tla.Unquote(key); ok && !same(old, is.items[i]) {
-			s.say("%s woken with: %s -> %s", actor, s.readable(old.text), s.readable(is.items[i].text))
-		}
+// wakes says what a channel operation left for a caller that waits: the case
+// of its select that went ahead, the value, whether the channel gave it, and
+// whether the channel was closed.
+func (s *step) wakes() {
+	s.part = own
+	if s.is.wake == nil {
+		return
 	}
+	for i, key := range s.is.wake.keys {
+		is := s.is.wake.items[i]
+		old, ok := s.was.wake.entry(key)
+		if !ok {
+			old = &node{text: "<<>>", kind: tuple}
+		}
+		actor, ok := tla.Unquote(key)
+		if !ok || same(old, is) {
+			continue
+		}
+		if is.text == "<<>>" {
+			s.say("%s goes on from its wait, woken with %s", actor, s.woken(old))
+			continue
+		}
+		s.say("%s is woken with %s", actor, s.woken(is))
+	}
+}
+
+func (s *step) woken(n *node) string {
+	if len(n.items) != 4 {
+		return s.raw(n.text, 0)
+	}
+	value := (&writer{Reader: s.Reader, heap: s.is, shown: map[cellOf]bool{}}).value(n.items[1], nil)
+	text := "case " + n.items[0].text + ": " + value
+	if n.items[2].text != "TRUE" {
+		text += ", which is no value the channel gave"
+	}
+	if n.items[3].text != "FALSE" {
+		text += ", as the channel is closed"
+	}
+	return text
 }
 
 // find reads a slot in a caller's locals.
@@ -575,6 +865,7 @@ func find(locals *node, slot extract.Slot) (*node, bool) {
 // locals says what changed in the calls each caller is in. The variables of a
 // call that has returned are gone, and a caller that has returned is in none.
 func (s *step) locals() {
+	s.part = own
 	for _, key := range s.is.pcs.keys {
 		actor, ok := tla.Unquote(key)
 		if !ok {
@@ -591,10 +882,11 @@ func (s *step) locals() {
 		}
 		// A caller at 1 has not begun. A goroutine at 1 has what the go
 		// statement gave it.
-		live := map[int]bool{}
+		live, readable := map[int]bool{}, map[string]bool{}
 		if from > 1 || from == 1 && !s.p.Caller(actor) {
 			for _, slot := range s.calls(actor, from) {
 				live[slot.Frame] = true
+				readable[slot.Key] = slot.Live
 			}
 		}
 		if to == 1 && s.p.Caller(actor) {
@@ -603,11 +895,12 @@ func (s *step) locals() {
 		slots := s.calls(actor, to)
 		for i, slot := range slots {
 			if !live[slot.Frame] && (i == 0 || slots[i-1].Frame != slot.Frame) {
-				s.enter(actor, is, slots[i:])
+				s.from([]token.Position{slot.At}, func() { s.enter(actor, is, slots[i:]) })
 			}
+			assigned, always := s.p.Assigned(actor, from, to, slot.Key)
 			now, ok := find(is, slot)
 			if !ok {
-				s.say("%s's locals: %s -> %s", actor, text(was), s.readable(is.text))
+				s.say("%s's locals: %s -> %s", actor, text(was), s.raw(is.text, 0))
 				break
 			}
 			old := s.earlier(slot, live[slot.Frame], was)
@@ -617,15 +910,28 @@ func (s *step) locals() {
 				// The line of the call has the value, or the name alone. Then
 				// what the parameter holds now has a line of its own.
 				if !certain && !slot.Place {
-					s.say("%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after()))
+					s.from(assigned, func() { s.say("%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after())) })
 				}
 				continue
 			case slot.Part != "" && certain && s.arms(slot, slots, live[slot.Frame], was, is):
 				continue
 			}
-			s.local(actor, slot, old, now, func() string { return s.kept(slot, slots, is) })
+			s.from(assigned, func() {
+				if same(old, now) && slot.Var != "" && !slot.Shared && !slot.Beside && !readable[slot.Key] && (slot.Live || always) && !noError(slot.Type, now) {
+					// No code could read the variable before the step. Where
+					// some can after it, the step gave it this value too.
+					s.say("%s's %s is %s", actor, slot.Var, s.slotValue(slot, now, s.after()))
+					return
+				}
+				s.local(actor, slot, old, now, func() string { return s.kept(slot, slots, is) })
+			})
 		}
 	}
+}
+
+// noError reports a nil error, which is what a reader takes for granted.
+func noError(t types.Type, n *node) bool {
+	return t != nil && types.Identical(t, types.Universe.Lookup("error").Type()) && zero(n, t)
 }
 
 // earlier gives what a slot held before the step. A call that is new started
@@ -749,20 +1055,32 @@ func (s *step) local(actor string, slot extract.Slot, was, is *node, kept func()
 	case slot.Part != "":
 		s.add(actor+" keeps for a deferred call "+slot.Part, slot.Type, was, is)
 	case slot.Live:
-		// The model's own slot: the value of an expression whose statement a
-		// synchronization point cuts in two, or a result on its way.
-		if slot.Type == nil && was.text == `""` {
-			s.say("%s holds %s = %s", actor, slot.Key, s.after().value(is, nil))
-			return
-		}
-		s.add(actor+" holds "+slot.Key, slot.Type, was, is)
+		s.keeps(actor, slot, is)
+	}
+}
+
+// keeps handles a slot of the model's own, which has no name in the code. What
+// a function returns, and a result the code has not used, are shown where no
+// variable or object gets the value. All the others are counted.
+func (s *step) keeps(actor string, slot extract.Slot, is *node) {
+	switch {
+	case !slot.Returns && slot.From == "":
+		s.left.working++
+	case s.gets(actor, is.canon()):
+		s.left.passing++
+	case slot.Returns:
+		s.say("%s is about to return %s from %s", actor, s.after().value(is, slot.Type), slot.Func)
+	default:
+		s.say("%s has the result of %s, not used yet: %s", actor, slot.From, s.after().value(is, slot.Type))
 	}
 }
 
 // arrays says what changed in arrays, last: a slice that is itself shown shows
 // its elements.
 func (s *step) arrays() {
+	s.part = made
 	for _, id := range s.fresh {
+		s.at = s.place(s.madeAt(id, s.Reader.object(id)))
 		is, _ := s.is.object(id)
 		parts, ok := is.fields("e", "c")
 		all := ok && parts[0].kind == tuple
@@ -776,8 +1094,10 @@ func (s *step) arrays() {
 			s.say("new %s", s.whole(id, is))
 		}
 	}
+	s.part = shared
+	s.at = s.place(s.wrote("e"))
 	for _, e := range s.written {
-		if at := (cellOf{e.array, e.index}); s.shown[at] && (s.left[at] || e.was == nil) {
+		if at := (cellOf{e.array, e.index}); s.shown[at] && (s.past[at] || e.was == nil) {
 			// The line of a slice shows what the element was and is.
 			continue
 		}
@@ -805,7 +1125,7 @@ func capacity(parts []*node) string {
 
 // whole writes an object with everything it holds.
 func (s *step) whole(id string, n *node) string {
-	o := s.object(id)
+	o := s.Reader.object(id)
 	name := s.names[id]
 	w := s.after()
 	switch o.Kind {
@@ -854,5 +1174,14 @@ func (s *step) whole(id string, n *node) string {
 			return name + " = " + w.value(v, nil)
 		}
 	}
-	return name + " " + s.readable(n.text)
+	if f, ok := n.fields("o", "r"); ok {
+		// What sync.OnceFunc and its like made: where it is, and its results.
+		if state, ok := onceState[f[0].text]; ok {
+			if f[1].text != "<<>>" {
+				state += ", results " + s.raw(f[1].text, 0)
+			}
+			return name + ": " + state
+		}
+	}
+	return name + " " + s.raw(n.text, 0)
 }

@@ -37,11 +37,14 @@ type Violation struct {
 	// State holds the final variable values. For "panic" (and fatal sync
 	// errors in a Model), it holds Go's message under "fatal error".
 	State map[string]string
-	// Final holds, for a Scenario check, one line for each object of the
-	// final state in the words of the Go code. It is nil for a Model check.
+	// Final holds, for a Scenario check, one line for each object that a step
+	// made or changed, as the final state has it, in the words of the Go code.
+	// Its last lines count the other objects, and the values of the check's
+	// own that Steps leaves out. It is nil for a Model check.
 	Final []string
 	// Waiting lists, for Status "deadlock", each unfinished caller and the
-	// steps it is waiting to take.
+	// steps it is waiting to take. In a Scenario check it also says who has
+	// the lock the caller waits for.
 	Waiting []string
 	// Broke holds, for Status "panic", the rule that the stopped state also
 	// breaks when the checker reached that state through that rule.

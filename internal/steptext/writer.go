@@ -1,6 +1,7 @@
 package steptext
 
 import (
+	"cmp"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -31,6 +32,9 @@ type writer struct {
 	depth int
 }
 
+// onceState says where a sync.Once is, which the model holds as a number.
+var onceState = map[string]string{"0": "not run", "1": "running", "2": "done"}
+
 var digits = regexp.MustCompile(`^-?\d+$`)
 
 // value shows a value of the Go type t in Go, or as the checker prints it
@@ -45,7 +49,7 @@ func (w *writer) value(n *node, t types.Type) string {
 			return "<unknown, from " + text + ">"
 		}
 	}
-	return w.readable(n.text)
+	return w.raw(n.text, 0)
 }
 
 func (w *writer) inGo(n *node, t types.Type) (string, bool) {
@@ -63,9 +67,9 @@ func (w *writer) inGo(n *node, t types.Type) (string, bool) {
 		}
 		return "locked by " + text, true
 	case "sync.RWMutex":
-		return rwMutex(n)
+		return w.rwMutex(n)
 	case "sync.Once":
-		state, ok := map[string]string{"0": "not run", "1": "running", "2": "done"}[n.text]
+		state, ok := onceState[n.text]
 		return state, ok
 	case "sync.WaitGroup":
 		return n.text, digits.MatchString(n.text)
@@ -80,7 +84,7 @@ func (w *writer) inGo(n *node, t types.Type) (string, bool) {
 		shown := w.readable(n.text)
 		return shown, shown != n.text
 	case "time.Duration":
-		return duration(n)
+		return w.duration(n)
 	case "sync/atomic.Bool":
 		return w.inGo(n, types.Typ[types.Bool])
 	case "sync/atomic.Int32", "sync/atomic.Int64", "sync/atomic.Uint32", "sync/atomic.Uint64":
@@ -96,7 +100,13 @@ func (w *writer) inGo(n *node, t types.Type) (string, bool) {
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
-		return w.basic(n, u, text, quoted)
+		shown, ok := w.basic(n, u, text, quoted)
+		if name := ""; ok && u.Info()&types.IsInteger != 0 {
+			if name = constantName(t, shown); name != "" {
+				shown = name + " (" + shown + ")"
+			}
+		}
+		return shown, ok
 	case *types.Pointer, *types.Map, *types.Chan:
 		if !quoted {
 			return "", false
@@ -110,6 +120,9 @@ func (w *writer) inGo(n *node, t types.Type) (string, bool) {
 	case *types.Array:
 		if n.kind != tuple || int64(len(n.items)) != u.Len() {
 			return "", false
+		}
+		if zero(n, t) {
+			return w.typeText(t) + "{}", true
 		}
 		return w.list(n.items, u.Elem()), true
 	case *types.Struct:
@@ -165,7 +178,10 @@ func (w *writer) basic(n *node, u *types.Basic, text string, quoted bool) (strin
 	return "", false
 }
 
-func rwMutex(n *node) (string, bool) {
+// rwMutex says who holds the lock. A writer that has asked for it is in w
+// already while it waits for the readers inside to leave, or has not yet gone
+// on since they left.
+func (w *writer) rwMutex(n *node) (string, bool) {
 	f, ok := n.fields("w", "r")
 	if !ok || !digits.MatchString(f[1].text) {
 		return "", false
@@ -175,20 +191,27 @@ func rwMutex(n *node) (string, bool) {
 		return "", false
 	}
 	readers := f[1].text + " reading"
+	stop, _ := w.p.StopAt(writer, w.heap.pc(writer))
+	waits := stop.Part == 2
 	switch {
 	case writer == "" && f[1].text == "0":
 		return "unlocked", true
 	case writer == "":
 		return readers, true
-	case f[1].text == "0":
+	case f[1].text == "0" && !waits:
 		return "locked by " + writer, true
+	case f[1].text == "0":
+		return writer + " waits to write", true
 	}
 	return readers + ", " + writer + " waits to write", true
 }
 
 // duration reads the days, seconds and nanoseconds of a time.Duration. One the
 // model cannot say the length of has more parts.
-func duration(n *node) (string, bool) {
+func (w *writer) duration(n *node) (string, bool) {
+	if n.kind == tuple && len(n.items) == 5 {
+		return w.gap(n)
+	}
 	if n.kind != tuple || len(n.items) != 3 {
 		return "", false
 	}
@@ -203,10 +226,47 @@ func duration(n *node) (string, bool) {
 	return time.Duration(total.Int64()).String(), total.IsInt64()
 }
 
+// gap shows the time between two readings of the clock, whose length the check
+// does not know: what it adds to that, and the two readings.
+func (w *writer) gap(n *node) (string, bool) {
+	reading := func(origin *node) (string, bool) {
+		text := w.readable("[at |-> <<0, 0, 0>>, by |-> " + origin.text + "]")
+		return text, !checkers.MatchString(text)
+	}
+	extra, ok := w.duration(&node{kind: tuple, items: n.items[:3]})
+	to, ok1 := reading(n.items[3])
+	from, ok2 := reading(n.items[4])
+	if !ok || !ok1 || !ok2 {
+		return "", false
+	}
+	if extra != "0s" {
+		extra = " + " + extra
+	} else {
+		extra = ""
+	}
+	return "(" + to + " - " + from + extra + ")", true
+}
+
+// number reports a type whose zero is 0.
+func number(t types.Type) bool {
+	b, ok := under[*types.Basic](t)
+	return ok && b.Info()&types.IsNumeric != 0
+}
+
 func (w *writer) list(items []*node, elem types.Type) string {
-	parts := make([]string, len(items))
-	for i, item := range items {
-		parts[i] = w.value(item, elem)
+	var parts []string
+	for i := 0; i < len(items); i++ {
+		// A run of zero numbers, as in an identifier made up for the check.
+		run := i
+		for number(elem) && run < len(items) && zero(items[run], elem) {
+			run++
+		}
+		if run-i > 3 {
+			parts = append(parts, strconv.Itoa(run-i)+" zeros")
+			i = run - 1
+			continue
+		}
+		parts = append(parts, w.value(items[i], elem))
 	}
 	return "[" + strings.Join(parts, ", ") + "]"
 }
@@ -257,7 +317,7 @@ func (w *writer) of(array, from, size *node) string {
 	if from.text == "0" && w.own != nil && w.own(id, size.text) {
 		return ""
 	}
-	return " of " + w.part(array, from)
+	return " of " + w.startsAt(array, from)
 }
 
 func (w *writer) structure(n *node, st *types.Struct) (string, bool) {
@@ -265,13 +325,17 @@ func (w *writer) structure(n *node, st *types.Struct) (string, bool) {
 		// The model holds none of the fields.
 		return "{}", true
 	}
+	// A field with its zero value is left out, as in a literal.
 	var parts []string
+	found := 0
 	for f := range st.Fields() {
 		if v, ok := n.at(f.Name()); ok {
-			parts = append(parts, f.Name()+": "+w.value(v, f.Type()))
+			if found++; !zero(v, f.Type()) {
+				parts = append(parts, f.Name()+": "+w.value(v, f.Type()))
+			}
 		}
 	}
-	if len(parts) == 0 || len(parts) != len(n.keys) {
+	if found == 0 || found != len(n.keys) {
 		return "", false
 	}
 	return "{" + strings.Join(parts, ", ") + "}", true
@@ -304,29 +368,68 @@ func (w *writer) boxed(n *node) (string, bool) {
 		of := w.object(id).Type
 		return shown, of != nil && types.Identical(of, p.Elem())
 	}
+	if structType(t) != nil && strings.HasPrefix(shown, "{") {
+		return w.typeText(t) + shown, true
+	}
+	if name == "string" || name == "bool" {
+		// Written as it is, the value has no other type.
+		return shown, true
+	}
 	return name + "(" + shown + ")", true
 }
 
 // library shows an interface value of a type the model makes: an error of the
 // errors or the fmt package, or a value of another package.
 func (w *writer) library(name string, n *node) (string, bool) {
-	if name == "context.backgroundCtx" && n.text == "<<>>" {
-		return "context.Background()", true
+	if name == "context.backgroundCtx" {
+		return w.context(n)
 	}
 	id, ok := tla.Unquote(n.text)
 	if !ok {
 		return "", false
 	}
 	if strings.HasSuffix(name, " of another package") {
+		if variable, ok := extract.Sentinel(id); ok {
+			return w.p.Variable(variable), true
+		}
 		if id != "" {
 			id = " " + id
 		}
 		return "<" + name + id + ">", true
 	}
 	if sentinel, ok := extract.Sentinel(id); ok {
-		return sentinel, name == "*errors.errorString"
+		return cmp.Or(w.names[id], w.p.Variable(sentinel)), name == "*errors.errorString"
 	}
 	return w.names[id], w.names[id] != "" && strings.HasPrefix(id, name+"@")
+}
+
+// context shows a context by the values it carries. The checker has those in
+// the order a lookup meets them.
+func (w *writer) context(n *node) (string, bool) {
+	if n.kind != tuple {
+		return "", false
+	}
+	var values []string
+	for _, item := range n.items {
+		f, ok := item.fields("key", "value")
+		if !ok {
+			return "", false
+		}
+		if f[0].text == `<<"", "">>` {
+			values = append(values, "values the check does not know")
+			continue
+		}
+		key, ok1 := w.boxed(f[0])
+		value, ok2 := w.boxed(f[1])
+		if !ok1 || !ok2 {
+			return "", false
+		}
+		values = append(values, key+" = "+value)
+	}
+	if len(values) == 0 {
+		return "context.Background()", true
+	}
+	return "context with " + strings.Join(values, ", "), true
 }
 
 // failure shows an error the model made: its text, whether the model knows all
@@ -385,6 +488,9 @@ func (w *writer) function(n *node) (string, bool) {
 		held := make([]string, len(n.items)-1)
 		for i, item := range n.items[1:] {
 			held[i] = w.reference(item)
+			if inner, ok := w.function(item); ok {
+				held[i] = inner
+			}
 		}
 		return called(name) + " with " + strings.Join(held, ", "), true
 	}
@@ -438,7 +544,7 @@ func (w *writer) queue(name string, n *node, list types.Type) string {
 			return "[" + strings.Join(callers, ", ") + "]"
 		}
 	}
-	return w.readable(n.text)
+	return w.raw(n.text, 0)
 }
 
 func typeName(t types.Type) string {

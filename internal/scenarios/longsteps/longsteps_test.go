@@ -1,0 +1,232 @@
+package longsteps
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"go.kenn.io/go2tla"
+)
+
+func lines(text string) string { return strings.TrimSpace(text) }
+
+func compare(t *testing.T, what string, got []string, want string) {
+	t.Helper()
+	if text := strings.Join(got, "\n"); text != lines(want) {
+		t.Errorf("got %s\n%s\nwant\n%s", what, text, lines(want))
+	}
+}
+
+// The whole text of a failure in a service with large values, two copies of
+// one caller and a read-write lock.
+func TestALongFailureKeepsWhatAReaderNeeds(t *testing.T) {
+	v := go2tla.Scenario[*service]{
+		Setup:  newService,
+		Actors: map[string]func(*service){"Client": client, "Second": client, "Admin": admin},
+		Rules:  map[string]func(*service) bool{"NoTunnelOnAGoneLease": noTunnelOnAGoneLease},
+	}.ExpectViolation(t, "NoTunnelOnAGoneLease")
+	compare(t, "steps", v.Steps[1:], `
+Admin  longsteps.go:149:1  starts; Client  longsteps.go:144:1  starts; Second  longsteps.go:144:1  starts
+          Admin enters admin(s: service)
+          Admin enters service.revoke(s: service, name: "eu")
+          Admin enters service.move(s: service, to: draining (4))  (longsteps.go:130)
+          Client enters client(s: service)
+          Client's ctx in client: nil -> context with peerKey{} = "client"  (longsteps.go:145)
+          Client enters service.open(s: service, ctx: context with peerKey{} = "client",
+              r: {name: "eu", peer: "client", wanted: 1})  (longsteps.go:146)
+          Client enters service.admit(s: service, ctx: context with peerKey{} = "client",
+              r: {name: "eu", peer: "client", wanted: 1})  (longsteps.go:118)
+          Client enters service.lookup(s: service, r: {name: "eu", peer: "client", wanted: 1})  (longsteps.go:108)
+          Second enters client(s: service)
+          Second's ctx in client: nil -> context with peerKey{} = "client"  (longsteps.go:145)
+          Second enters service.open(s: service, ctx: context with peerKey{} = "client",
+              r: {name: "eu", peer: "client", wanted: 1})  (longsteps.go:146)
+          Second enters service.admit(s: service, ctx: context with peerKey{} = "client",
+              r: {name: "eu", peer: "client", wanted: 1})  (longsteps.go:118)
+          Second enters service.lookup(s: service, r: {name: "eu", peer: "client", wanted: 1})  (longsteps.go:108)
+Admin  longsteps.go:139:2  s.mu.Lock  (waits for the readers)
+          service.mu: unlocked -> Admin waits to write
+Admin  longsteps.go:139:2  s.mu.Lock  (has the lock)
+          service.phase: ready (3) -> draining (4)  (longsteps.go:141)
+          Admin defers s.mu.Unlock() with s = service  (longsteps.go:140)
+Admin  longsteps.go:140:8  s.mu.Unlock
+          service.mu: locked by Admin -> unlocked
+Client  longsteps.go:97:2  s.mu.RLock
+          service.mu: unlocked -> 1 reading
+          Client is about to return {owner: "eu", version: 3, limit: 2,
+              ttl: 1m0s} from service.lookup  (longsteps.go:101 or 103)
+          Client defers s.mu.RUnlock() with s = service  (longsteps.go:98)
+          Client's found: nil -> lease  (longsteps.go:99)
+          Client's ok: false -> true  (longsteps.go:99)
+Admin  longsteps.go:131:2  s.mu.Lock  (waits for the readers)
+          service.mu: 1 reading -> 1 reading, Admin waits to write
+Client  longsteps.go:98:8  s.mu.RUnlock
+          service.mu: 1 reading, Admin waits to write -> Admin waits to write
+          Client's a: {} -> {lease: {owner: "eu", version: 3, attempt: 1, limit: 2, ttl: 1m0s},
+              granted: true}  (longsteps.go:118)
+Admin  longsteps.go:131:2  s.mu.Lock  (has the lock)
+          service.leases["eu"] deleted, was lease  (longsteps.go:132)
+Admin  longsteps.go:134:2  s.mu.Unlock
+          service.mu: locked by Admin -> unlocked
+          Admin enters service.move(s: service, to: checking (2))  (longsteps.go:135)
+Client  longsteps.go:119:2  s.mu.Lock  (waits for the readers)
+          service.mu: unlocked -> Client waits to write
+Client  longsteps.go:119:2  s.mu.Lock  (has the lock)
+          service.tunnels: 0 -> 1  (longsteps.go:125)
+          Client defers s.mu.Unlock() with s = service  (longsteps.go:120)
+`)
+	compare(t, "the final state", v.Final, `
+map[string]*lease#1 {}
+service {mu: locked by Client, phase: draining (4), leases: map[string]*lease#1, tunnels: 1,
+          stop: func sync.OnceFunc at longsteps.go:87:126 with sync.OnceFunc, func literal at longsteps.go:87:140}
+(objects that no step changed, not shown: 3)
+`)
+}
+
+// Two callers read that there is room before either takes it. Each read gives
+// the zero value, and is all there is to see of the bug.
+func TestAReadOfAZeroValueShows(t *testing.T) {
+	v := twoClaims().ExpectViolation(t, "OneSeat")
+	compare(t, "steps", v.Steps[1:], `
+A  fakes_test.go:45:9  starts; B  fakes_test.go:46:9  starts
+          A enters function literal(s: seats)
+          A enters seats.claim(s: seats, name: "a")
+          B enters function literal(s: seats)
+          B enters seats.claim(s: seats, name: "b")
+A  seats.go:17:2  s.mu.Lock
+          seats.mu: unlocked -> locked by A
+          A's full is false  (seats.go:18)
+          A's held is false  (seats.go:19)
+A  seats.go:20:2  s.mu.Unlock
+          seats.mu: locked by A -> unlocked
+B  seats.go:17:2  s.mu.Lock
+          seats.mu: unlocked -> locked by B
+          B's full is false  (seats.go:18)
+          B's held is false  (seats.go:19)
+B  seats.go:20:2  s.mu.Unlock
+          seats.mu: locked by B -> unlocked
+A  seats.go:24:2  s.mu.Lock
+          seats.taken: nil -> ["a"]  (seats.go:25)
+          seats.mu: unlocked -> locked by A
+A  seats.go:27:2  s.mu.Unlock
+          seats.mu: locked by A -> unlocked
+          A returns
+B  seats.go:24:2  s.mu.Lock
+          seats.taken: ["a"] -> ["a", "b"]  (seats.go:25)
+          seats.over: false -> true  (seats.go:26)
+          seats.mu: unlocked -> locked by B
+`)
+}
+
+// A step that may have gone around the assignment does not say it was made.
+func TestAnAssignmentThatMayNotHaveRunIsNotStated(t *testing.T) {
+	resized := func(taken ...string) string {
+		check := go2tla.Scenario[*seats]{
+			Setup:  func() *seats { return &seats{max: 1} },
+			Actors: map[string]func(*seats){"A": func(s *seats) { s.resize(true) }},
+			Rules:  map[string]func(*seats) bool{"Never": func(*seats) bool { return !go2tla.Done("A") }},
+		}
+		if len(taken) > 0 {
+			check.Setup = func() *seats { return &seats{max: 1, taken: []string{"a"}} }
+		}
+		return strings.Join(check.ExpectViolation(t, "Never").Steps, "\n")
+	}
+	if text := resized(); strings.Contains(text, "A's by") {
+		t.Errorf("the text has a value for by, though the step may have gone around it:\n%s", text)
+	}
+	// Control: a value that did change has its line.
+	if text := resized("a"); !strings.Contains(text, "A's by: 0 -> 1  (seats.go:66)") {
+		t.Errorf("the text does not say what by got:\n%s", text)
+	}
+}
+
+// The locks of a fake are lines of the test. Each names the call in the code
+// under check that leads to it, and so does what the fake writes. The fake's
+// own variables that hold zero stay out.
+func TestAStepInAFakeNamesTheCallThatLeadsThere(t *testing.T) {
+	v := twoCounts().ExpectViolation(t, "BothCount")
+	compare(t, "steps", v.Steps[1:], `
+A  fakes_test.go:56:9  starts
+          A enters function literal(c: tally)
+          A enters counts.add(c: counts, key: "a")
+          A enters fakeTable.read(f: fakeTable, key: "a")  (seats.go:40)
+A  fakes_test.go:19:2  f.mu.Lock  (called from seats.go:40:7)
+          fakeTable.mu: unlocked -> locked by A
+          A defers f.mu.Unlock() with f = fakeTable
+A  fakes_test.go:20:8  f.mu.Unlock  (called from seats.go:40:7)
+          fakeTable.mu: locked by A -> unlocked
+          A's n in counts.add is 0
+          A enters fakeTable.write(f: fakeTable, key: "a", n: 1)  (seats.go:41)
+B  fakes_test.go:57:9  starts
+          B enters function literal(c: tally)
+          B enters counts.add(c: counts, key: "a")
+          B enters fakeTable.read(f: fakeTable, key: "a")  (seats.go:40)
+B  fakes_test.go:19:2  f.mu.Lock  (called from seats.go:40:7)
+          fakeTable.mu: unlocked -> locked by B
+          B defers f.mu.Unlock() with f = fakeTable
+B  fakes_test.go:20:8  f.mu.Unlock  (called from seats.go:40:7)
+          fakeTable.mu: locked by B -> unlocked
+          B's n in counts.add is 0
+          B enters fakeTable.write(f: fakeTable, key: "a", n: 1)  (seats.go:41)
+A  fakes_test.go:26:2  f.mu.Lock  (called from seats.go:41:2)
+          fakeTable.rows["a"]: 0 -> 1
+          fakeTable.mu: unlocked -> locked by A
+A  fakes_test.go:28:2  f.mu.Unlock  (called from seats.go:41:2)
+          fakeTable.mu: locked by A -> unlocked
+          A returns
+B  fakes_test.go:26:2  f.mu.Lock  (called from seats.go:41:2)
+          fakeTable.mu: unlocked -> locked by B
+B  fakes_test.go:28:2  f.mu.Unlock  (called from seats.go:41:2)
+          fakeTable.mu: locked by B -> unlocked
+          B returns
+`)
+	compare(t, "the final state", v.Final, `
+fakeTable {rows: map[string]int#1}
+map[string]int#1 {"a": 1}
+(objects that no step changed, not shown: 2)
+`)
+}
+
+// A deadlock names who has the lock, and says where no caller is left to let
+// go of it.
+func TestADeadlockSaysWhoHasTheLock(t *testing.T) {
+	spend := func(callers ...string) func(testing.TB) *go2tla.Violation {
+		return func(t testing.TB) *go2tla.Violation {
+			actors := map[string]func(*quota){
+				"A":     func(q *quota) { q.spend() },
+				"B":     func(q *quota) { q.spend() },
+				"Twice": func(q *quota) { q.spend(); q.spend() },
+			}
+			for name := range actors {
+				if !slices.Contains(callers, name) {
+					delete(actors, name)
+				}
+			}
+			return go2tla.Scenario[*quota]{
+				Setup: func() *quota { return &quota{} }, Actors: actors,
+				Rules: map[string]func(*quota) bool{"NoDebt": func(q *quota) bool { return q.left >= 0 }},
+			}.ExpectViolation(t, "")
+		}
+	}
+	for name, test := range map[string]struct {
+		run  func(testing.TB) *go2tla.Violation
+		want string
+	}{
+		"a caller that returned": {spend("A", "B"), `B waits at seats.go:52:2  q.mu.Lock, held by A, which has returned`},
+		"the caller itself":      {spend("Twice"), `Twice waits at seats.go:52:2  q.mu.Lock, which Twice itself holds`},
+		"a writer that waits": {func(t testing.TB) *go2tla.Violation {
+			return go2tla.Scenario[*board]{
+				Setup: func() *board { return &board{} },
+				Actors: map[string]func(*board){
+					"Reader": func(b *board) { b.readTwice() },
+					"Writer": func(b *board) { b.write("new") },
+				},
+				Rules: map[string]func(*board) bool{"Known": func(b *board) bool { return b.text == "" || b.text == "new" }},
+			}.ExpectViolation(t, "")
+		}, `
+Reader waits at seats.go:82:2  b.mu.RLock, which Writer has asked for
+Writer waits at seats.go:88:2  b.mu.Lock, for the readers to leave`},
+	} {
+		t.Run(name, func(t *testing.T) { compare(t, "callers", test.run(t).Waiting, test.want) })
+	}
+}

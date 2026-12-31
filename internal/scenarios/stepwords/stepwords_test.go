@@ -23,13 +23,13 @@ func TestStepsSayWhatChangedInGo(t *testing.T) {
 A  stepwords.go:47:1  starts
           A enters desk.appends(d: desk)
 A  stepwords.go:48:2  d.mu.Lock
+          desk.ids: [5] -> [5, 6] ([]int#1 -> []int#A.1)  (stepwords.go:49)
           desk.mu: unlocked -> locked by A
-          desk.ids: [5] -> [5, 6] ([]int#1 -> []int#A.1)
 A  stepwords.go:50:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
 A  stepwords.go:51:2  d.mu.Lock
+          desk.old: nil -> [6] of []int#A.1 from element 1  (stepwords.go:52)
           desk.mu: unlocked -> locked by A
-          desk.old: nil -> [6] of []int#A.1 from element 1
 A  stepwords.go:53:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
@@ -38,8 +38,8 @@ A  stepwords.go:53:2  d.mu.Unlock
 A  stepwords.go:56:1  starts
           A enters desk.sets(d: desk)
 A  stepwords.go:57:2  d.mu.Lock
+          desk.ids[0]: 5 -> 9  (stepwords.go:58)
           desk.mu: unlocked -> locked by A
-          desk.ids[0]: 5 -> 9
 A  stepwords.go:59:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
@@ -48,15 +48,15 @@ A  stepwords.go:59:2  d.mu.Unlock
 A  stepwords.go:74:1  starts
           A enters desk.tally(d: desk)
 A  stepwords.go:75:2  d.mu.Lock
+          desk.count["a"]: 1 -> 2  (stepwords.go:76 or 77)
+          desk.byID[1] = job  (stepwords.go:76 or 77)
           desk.mu: unlocked -> locked by A
-          new job {id: 7, next: nil}
-          desk.count["a"]: 1 -> 2
-          desk.byID[1] = job
+          new job {id: 7}  (stepwords.go:77)
 A  stepwords.go:78:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
 A  stepwords.go:79:2  d.mu.Lock
+          desk.count["a"] deleted, was 2  (stepwords.go:80)
           desk.mu: unlocked -> locked by A
-          desk.count["a"] deleted, was 2
 A  stepwords.go:81:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
@@ -64,33 +64,29 @@ A  stepwords.go:81:2  d.mu.Unlock
 		"channel": {map[string]func(*desk){"A": (*desk).send, "B": (*desk).receive}, `
 A  stepwords.go:84:1  starts; B  stepwords.go:89:1  starts
           A enters desk.send(d: desk)
-          A holds 1.chan#2 = chan int#1
-          A holds 1.sent#3: 0 -> 3
           B enters desk.receive(d: desk)
-          B holds 1.chan#2 = chan int#1
 A  stepwords.go:85:2  d.calls <- 3
           desk.calls buffer: [] -> [3]
-          A holds 1.closing#4 = chan int#1
 A  stepwords.go:86:2  close(d.calls)
           desk.calls closed: false -> true
           A returns
 `},
 		"two objects": {map[string]func(*desk){"A": (*desk).link}, `
 A  stepwords.go:62:1  starts
-          new job@stepwords.go:63 {id: 1, next: nil}
+          new job@stepwords.go:63 {id: 1}
           new job@stepwords.go:64 {id: 2, next: job@stepwords.go:63}
           A enters desk.link(d: desk)
           A's a: nil -> job@stepwords.go:63
           A's b: nil -> job@stepwords.go:64
 A  stepwords.go:65:2  d.mu.Lock
+          desk.first: nil -> job@stepwords.go:64  (stepwords.go:66)
           desk.mu: unlocked -> locked by A
-          desk.first: nil -> job@stepwords.go:64
 A  stepwords.go:67:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
 A  stepwords.go:68:2  d.mu.Lock
+          desk.first: job@stepwords.go:64 -> nil  (stepwords.go:70)
+          job@stepwords.go:63.next: nil -> job@stepwords.go:64  (stepwords.go:69)
           desk.mu: unlocked -> locked by A
-          desk.first: job@stepwords.go:64 -> nil
-          job@stepwords.go:63.next: nil -> job@stepwords.go:64
 A  stepwords.go:71:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
@@ -100,28 +96,24 @@ A  stepwords.go:96:1  starts
           new variable d = desk
           A enters desk.values(d)
           A's d is variable d
-          A holds 1.at = desk
 A  stepwords.go:97:2  d.mu.Lock
-          desk.mu: unlocked -> locked by A
-          desk.in.pair[1]: 0 -> 4
-          desk.any: nil -> stepwords.inner({pair: [0, 4], name: ""})
-          desk.err: nil -> errClosed
+          desk.in.pair[1]: 0 -> 4  (stepwords.go:98)
+          desk.any: nil -> inner{pair: [0, 4]}  (stepwords.go:99)
+          desk.err: nil -> errClosed  (stepwords.go:100)
           desk.run: nil -> func literal at stepwords.go:104:10 with variable d
-          desk.at: 0001-01-01T00:00:00Z -> 1970-01-01T00:16:40Z
-          desk.wait: 0s -> 1m30s
-          desk.big: 0 -> 5000000000
-          A holds 1.at#2 = desk
+          desk.at: 0001-01-01T00:00:00Z -> 1970-01-01T00:16:40Z  (stepwords.go:101)
+          desk.wait: 0s -> 1m30s  (stepwords.go:102)
+          desk.big: 0 -> 5000000000  (stepwords.go:103)
+          desk.mu: unlocked -> locked by A
 A  stepwords.go:105:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
-          A holds 1.at#3 = desk
 A  stepwords.go:106:2  d.mu.Lock
+          desk.any: inner{pair: [0, 4]} -> int(3)  (stepwords.go:107)
+          desk.err: errClosed -> error  (stepwords.go:108)
+          desk.wait: 1m30s -> 30s  (stepwords.go:109)
+          desk.big: 5000000000 -> 5000000001  (stepwords.go:110)
           desk.mu: unlocked -> locked by A
-          desk.any: stepwords.inner({pair: [0, 4], name: ""}) -> int(3)
-          desk.err: errClosed -> error
-          desk.wait: 1m30s -> 30s
-          desk.big: 5000000000 -> 5000000001
-          new error "desk: closed" wrapping errClosed
-          A holds 1.at#4 = desk
+          new error "desk: closed" wrapping errClosed  (stepwords.go:108)
 A  stepwords.go:111:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
@@ -141,7 +133,7 @@ A  stepwords.go:119:1  starts; B  stepwords.go:125:1  starts
           B enters desk.writes(d: desk)
 A  stepwords.go:120:2  d.rw.RLock
           desk.rw: unlocked -> 1 reading
-          A defers d.rw.RUnlock() with d = desk
+          A defers d.rw.RUnlock() with d = desk  (stepwords.go:121)
 A  stepwords.go:122:11  d.open.Load
 A  stepwords.go:121:8  d.rw.RUnlock
           desk.rw: 1 reading -> unlocked
@@ -149,18 +141,18 @@ A  stepwords.go:121:8  d.rw.RUnlock
 `},
 		"closure": {map[string]func(*desk){"A": (*desk).capture}, `
 A  stepwords.go:130:1  starts
-          new variable n = 1
+          new variable n = 1  (stepwords.go:131)
           A enters desk.capture(d: desk)
-          A's n is variable n
+          A's n is variable n  (stepwords.go:131)
           A's add: nil -> func literal at stepwords.go:132:9 with variable n
 A  stepwords.go:133:2  d.mu.Lock
+          variable n: 1 -> 2  (stepwords.go:132)
           desk.mu: unlocked -> locked by A
-          variable n: 1 -> 2
 A  stepwords.go:135:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
 A  stepwords.go:136:2  d.mu.Lock
+          desk.done: false -> true  (stepwords.go:137)
           desk.mu: unlocked -> locked by A
-          desk.done: false -> true
 A  stepwords.go:138:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
@@ -168,17 +160,16 @@ A  stepwords.go:138:2  d.mu.Unlock
 		"cut expression": {map[string]func(*desk){"A": (*desk).split}, `
 A  stepwords.go:143:1  starts
           A enters desk.split(d: desk)
-          A enters desk.locked(d: desk)
+          A enters desk.locked(d: desk)  (stepwords.go:144)
 A  stepwords.go:151:2  d.mu.Lock
           desk.mu: unlocked -> locked by A
-          A holds 2.result: 0 -> 1
-          A defers d.mu.Unlock() with d = desk
+          A defers d.mu.Unlock() with d = desk  (stepwords.go:152)
 A  stepwords.go:152:8  d.mu.Unlock
+          desk.in.pair[0]: 0 -> 1  (stepwords.go:144)
           desk.mu: locked by A -> unlocked
-          desk.in.pair[0]: 0 -> 1
 A  stepwords.go:145:2  d.mu.Lock
+          desk.done: false -> true  (stepwords.go:146)
           desk.mu: unlocked -> locked by A
-          desk.done: false -> true
 A  stepwords.go:147:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
@@ -187,13 +178,13 @@ A  stepwords.go:147:2  d.mu.Unlock
 A  stepwords.go:158:1  starts
           A enters desk.rename(d: desk)
 A  stepwords.go:159:2  d.mu.Lock
+          desk.in.name: "" -> "` + long + `one"  (stepwords.go:160)
           desk.mu: unlocked -> locked by A
-          desk.in.name: "" -> "` + long + `one"
 A  stepwords.go:161:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
 A  stepwords.go:162:2  d.mu.Lock
+          desk.in.name: "` + long + `one" -> "` + long + `two"  (stepwords.go:163)
           desk.mu: unlocked -> locked by A
-          desk.in.name: "` + long + `one" -> "` + long + `two"
 A  stepwords.go:164:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
@@ -201,11 +192,11 @@ A  stepwords.go:164:2  d.mu.Unlock
 		"one new array in two fields": {map[string]func(*desk){"A": (*desk).share}, `
 A  stepwords.go:171:1  starts
           A enters desk.share(d: desk)
-          A's ids: nil -> [1]
+          A's ids: nil -> [1]  (stepwords.go:172)
 A  stepwords.go:173:2  d.mu.Lock
+          desk.ids: [5] -> [1] ([]int#1 -> []int#A.1)  (stepwords.go:174)
+          desk.old: nil -> [1] of []int#A.1  (stepwords.go:174)
           desk.mu: unlocked -> locked by A
-          desk.ids: [5] -> [1] ([]int#1 -> []int#A.1)
-          desk.old: nil -> [1] of []int#A.1
 A  stepwords.go:175:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
@@ -214,9 +205,9 @@ A  stepwords.go:175:2  d.mu.Unlock
 A  stepwords.go:178:1  starts
           A enters desk.own(d: desk)
 A  stepwords.go:179:2  d.mu.Lock
-          desk.mu: unlocked -> locked by A
           desk.ids: [5] -> [1] ([]int#1 -> []int@stepwords.go:180:27#A.1)
-          desk.old: nil -> [1]
+          desk.old: nil -> [1]  (stepwords.go:180)
+          desk.mu: unlocked -> locked by A
 A  stepwords.go:181:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
@@ -225,11 +216,11 @@ A  stepwords.go:181:2  d.mu.Unlock
 A  stepwords.go:194:1  starts
           A enters desk.bumps(d: desk)
           A enters desk.bump(d: desk, n)
-          A's n is 2
-          A's sum: 0 -> 3
+          A's n is 2  (stepwords.go:186 or 194)
+          A's sum: 0 -> 3  (stepwords.go:187)
 A  stepwords.go:188:2  d.mu.Lock
+          desk.in.pair[0]: 0 -> 3  (stepwords.go:189)
           desk.mu: unlocked -> locked by A
-          desk.in.pair[0]: 0 -> 3
 A  stepwords.go:190:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
@@ -238,14 +229,14 @@ A  stepwords.go:190:2  d.mu.Unlock
 A  stepwords.go:196:1  starts
           A enters desk.inMap(d: desk)
 A  stepwords.go:197:2  d.mu.Lock
+          desk.named: nil -> map[string][]int#A.1  (stepwords.go:198)
           desk.mu: unlocked -> locked by A
-          desk.named: nil -> map[string][]int#A.1
-          new map[string][]int#A.1 {"a": [1]}
+          new map[string][]int#A.1 {"a": [1]}  (stepwords.go:198)
 A  stepwords.go:199:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
 A  stepwords.go:200:2  d.mu.Lock
+          []int#A.1[0]: 1 -> 2  (stepwords.go:201)
           desk.mu: unlocked -> locked by A
-          []int#A.1[0]: 1 -> 2
 A  stepwords.go:202:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
@@ -254,31 +245,31 @@ A  stepwords.go:202:2  d.mu.Unlock
 A  stepwords.go:206:1  starts
           A enters desk.shift(d: desk)
 A  stepwords.go:207:2  d.mu.Lock
+          desk.ids: [5] -> [1] ([]int#1 -> []int#A.1)  (stepwords.go:208)
           desk.mu: unlocked -> locked by A
-          desk.ids: [5] -> [1] ([]int#1 -> []int#A.1)
-          new []int#A.1 [1, 2]
+          new []int#A.1 [1, 2]  (stepwords.go:208)
 A  stepwords.go:209:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
 A  stepwords.go:210:2  d.mu.Lock
+          desk.ids: [1] -> [1] ([]int#A.1 -> []int#A.1 from element 1)  (stepwords.go:211)
+          []int#A.1[1]: 2 -> 1  (stepwords.go:212)
           desk.mu: unlocked -> locked by A
-          desk.ids: [1] -> [1] ([]int#A.1 -> []int#A.1 from element 1)
-          []int#A.1[1]: 2 -> 1
 A  stepwords.go:213:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
 `},
 		"two captured variables": {map[string]func(*desk){"A": (*desk).captureTwo}, `
 A  stepwords.go:216:1  starts
-          new int#A.1 = 1
-          new int#A.2 = 2
+          new int#A.1 = 1  (stepwords.go:217)
+          new int#A.2 = 2  (stepwords.go:217)
           A enters desk.captureTwo(d: desk)
-          A's a is int#A.1
-          A's b is int#A.2
+          A's a is int#A.1  (stepwords.go:217)
+          A's b is int#A.2  (stepwords.go:217)
           A's add: nil -> func literal at stepwords.go:218:9 with int#A.1, int#A.2
 A  stepwords.go:219:2  d.mu.Lock
+          int#A.1: 1 -> 2  (stepwords.go:218)
+          int#A.2: 2 -> 4  (stepwords.go:218)
           desk.mu: unlocked -> locked by A
-          int#A.1: 1 -> 2
-          int#A.2: 2 -> 4
 A  stepwords.go:221:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
@@ -286,15 +277,15 @@ A  stepwords.go:221:2  d.mu.Unlock
 		"slice in an interface": {map[string]func(*desk){"A": (*desk).boxed}, `
 A  stepwords.go:231:1  starts
           A enters desk.boxed(d: desk)
-          A's ids: nil -> [1]
+          A's ids: nil -> [1]  (stepwords.go:232)
 A  stepwords.go:233:2  d.mu.Lock
+          desk.any: nil -> []int([1] of []int#A.1)  (stepwords.go:234)
           desk.mu: unlocked -> locked by A
-          desk.any: nil -> []int([1] of []int#A.1)
 A  stepwords.go:235:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
 A  stepwords.go:236:2  d.mu.Lock
+          A's ids[0] ([]int#A.1): 1 -> 2  (stepwords.go:237)
           desk.mu: unlocked -> locked by A
-          A's ids[0] ([]int#A.1): 1 -> 2
 A  stepwords.go:238:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
@@ -302,12 +293,21 @@ A  stepwords.go:238:2  d.mu.Unlock
 		"address argument": {map[string]func(*desk){"A": (*desk).raises}, `
 A  stepwords.go:249:1  starts
           A enters desk.raises(d: desk)
-          A holds 1.at = desk
           A enters raise(d: desk, in, by: 2)
 A  stepwords.go:244:2  d.mu.Lock
+          desk.in.pair[0]: 0 -> 2  (stepwords.go:245)
           desk.mu: unlocked -> locked by A
-          desk.in.pair[0]: 0 -> 2
 A  stepwords.go:246:2  d.mu.Unlock
+          desk.mu: locked by A -> unlocked
+          A returns
+`},
+		"table read": {map[string]func(*desk){"A": (*desk).label}, `
+A  stepwords.go:224:1  starts
+          A enters desk.label(d: desk)
+A  stepwords.go:225:2  d.mu.Lock
+          desk.in.name: "" -> "small"  (stepwords.go:226)
+          desk.mu: unlocked -> locked by A
+A  stepwords.go:227:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
 `},
@@ -327,8 +327,8 @@ A  stepwords.go:268:1  starts
           A enters desk.fill(d: desk, ids)
           A's ids is [2]
 A  stepwords.go:263:2  d.mu.Lock
+          desk.ids: [5] -> [2] ([]int#1 -> []int#A.1)  (stepwords.go:264)
           desk.mu: unlocked -> locked by A
-          desk.ids: [5] -> [2] ([]int#1 -> []int#A.1)
 A  stepwords.go:265:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
@@ -339,8 +339,8 @@ A  stepwords.go:277:1  starts
           A enters desk.look(d: desk, ids)
           A's ids is [5] of []int#1
 A  stepwords.go:272:2  d.mu.Lock
+          desk.done: false -> true  (stepwords.go:273)
           desk.mu: unlocked -> locked by A
-          desk.done: false -> true
 A  stepwords.go:274:2  d.mu.Unlock
           desk.mu: locked by A -> unlocked
           A returns
@@ -348,9 +348,9 @@ A  stepwords.go:274:2  d.mu.Unlock
 		"deferred slice": {map[string]func(*desk){"A": (*desk).later}, `
 A  stepwords.go:282:1  starts
           A enters desk.later(d: desk)
-          A's ids in desk.later: nil -> [2] of []int#A.1
-          A keeps for a deferred call ids: nil -> [2] of []int#A.1
-          A defers d.keep(ids, d.in.pair[0] + 3) with d.keep = desk, ids, d.in.pair[0] + 3 = 3
+          A's ids in desk.later: nil -> [2] of []int#A.1  (stepwords.go:283)
+          A keeps for a deferred call ids: nil -> [2] of []int#A.1  (stepwords.go:284)
+          A defers d.keep(ids, d.in.pair[0] + 3) with d.keep = desk, ids, d.in.pair[0] + 3 = 3  (stepwords.go:284)
 A  stepwords.go:286:2  d.mu.Lock
           desk.mu: unlocked -> locked by A
 A  stepwords.go:287:2  d.mu.Unlock
@@ -370,25 +370,15 @@ A  stepwords.go:287:2  d.mu.Unlock
 	}
 }
 
-// A table the package only reads is the map it is, not the text of an error.
-func TestATableIsAMap(t *testing.T) {
-	v := go2tla.Scenario[*desk]{
-		Setup: newDesk, Actors: map[string]func(*desk){"A": (*desk).label},
-		Rules: map[string]func(*desk) bool{"Never": func(d *desk) bool { return !go2tla.Done("A") }},
-	}.ExpectViolation(t, "Never")
-	if final := strings.Join(v.Final, "\n"); !strings.Contains(final, `labels {"s": "small"}`) {
-		t.Errorf("the final state does not show the table:\n%s", final)
-	}
-}
-
-// The final state has a line for each object. State keeps the checker's text.
+// The final state has a line for each object that a step changed, and counts
+// the others. State keeps the checker's text.
 func TestTheFinalStateInGo(t *testing.T) {
 	v := go2tla.Scenario[*desk]{
-		Setup: newDesk, Actors: map[string]func(*desk){"A": (*desk).appends},
+		Setup: newDesk, Actors: map[string]func(*desk){"A": func(d *desk) { d.appends(); d.tally(); d.send() }},
 		Rules: map[string]func(*desk) bool{"Never": func(d *desk) bool { return !go2tla.Done("A") }},
 	}.ExpectViolation(t, "Never")
 	final := strings.Join(v.Final, "\n")
-	for _, want := range []string{"[]int#A.1 [5, 6]", "ids: [5, 6]", "old: [6] of []int#A.1 from element 1", "chan int#1 {buffer: [], capacity: 1}", `map[string]int#1 {"a": 1}`} {
+	for _, want := range []string{"[]int#A.1 [5, 6]", "ids: [5, 6]", "old: [6] of []int#A.1 from element 1", "chan int#1 {buffer: [3], capacity: 1", "map[string]int#1 {}", "map[int]*job#1 {1: job}", "(objects that no step changed, not shown: 1)"} {
 		if !strings.Contains(final, want) {
 			t.Errorf("the final state has no %q:\n%s", want, final)
 		}
