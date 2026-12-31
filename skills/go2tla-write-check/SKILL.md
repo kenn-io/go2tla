@@ -185,6 +185,15 @@ Done when each result that a branch or the rule depends on has a stub that retur
 
 ## 6. Show that it is reached
 
+A `Verify` that passes logs the conditions of the checked code that only ever went one way in its search. `go test -v` shows the log. With `&shelf{}` in the `Setup` of step 4, which forgets the item, nobody is ever served, and `SoldOnce` still passes:
+
+```text
+go2tla: the check passed, and these conditions only ever went one way:
+  shelf.go:15:5  s.left == 0  is never false
+```
+
+Read each line as code the check says nothing about. If the rule depends on the other way, change `Setup`, the callers or a stub until both ways are taken. The list has no conditions of test files or library source, and only counts the comparisons with `nil` of errors that never came. It says which way a condition went, not that the callers met there, so it does not replace what follows.
+
 Claim the opposite of what you want to see, as a rule, and expect that rule to fail, as `BobAlwaysServed` does. Do it for each state the rule is about: the second caller refused, the recheck losing, the heavy branch taken. Done when each one fails.
 
 ## 7. Add the control

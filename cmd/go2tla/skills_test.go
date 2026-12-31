@@ -110,6 +110,28 @@ func TestSkillExamplesRun(t *testing.T) {
 		}
 	}
 
+	// The mistake step 6 shows: with no item on the shelf nobody is served.
+	const stocked = "shelf: &shelf{left: 1}"
+	check := filepath.Join("shop", "shelf_go2tla_test.go")
+	competing := read(t, filepath.Join(dir, check))
+	empty := strings.Replace(competing, stocked, "shelf: &shelf{}", 1)
+	if empty == competing {
+		t.Fatalf("the example's Setup has changed:\n%s", competing)
+	}
+	write(t, dir, check, empty)
+	logged, err := sh("go test -count=1 -v -run Reserve ./shop")
+	if err == nil {
+		t.Fatal("the control of the example passes where there is nothing to sell twice")
+	}
+	quoted := blocks(t, writeSkill, "text")
+	for line := range strings.Lines(quoted[len(quoted)-1]) {
+		wantOutput(t, logged, strings.TrimSpace(line))
+	}
+	write(t, dir, check, competing)
+	if out, err := sh("go test -count=1 -v -run Reserve ./shop"); err != nil || strings.Contains(out, "only ever went one way") {
+		t.Errorf("want no condition to go one way with one item: %v\n%s", err, out)
+	}
+
 	shelf := filepath.Join("shop", "shelf.go")
 	const look = "\tif s.left == 0 {\n\t\treturn false\n\t}\n"
 	fixed := read(t, filepath.Join(dir, shelf))

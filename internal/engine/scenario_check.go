@@ -40,6 +40,7 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		return err
 	}
 	check.span.SetAttributes(attribute.Int("go2tla.packages", s.src.packages))
+	s.oneWay = check.oneWay != nil
 	p, err := s.compile(ctx, contract == "")
 	if err != nil {
 		return err
@@ -81,7 +82,12 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 	if err := check.stage(config, companionModule{name: extract.DataModule + ".tla", source: p.Data}); err != nil {
 		return err
 	}
-	report, err := check.run(ctx, p.Flow(contractModule, defs))
+	marks, printing := p.Marks().Module()
+	check.config.data = append(check.config.data, printing...)
+	report, err := check.run(ctx, strings.TrimSuffix(p.Flow(contractModule, defs), "====\n")+marks+"====\n")
+	if err == nil && check.oneWay != nil {
+		*check.oneWay = p.Marks().Read(report.printed)
+	}
 	unfinished := func(reason string) *Unfinished {
 		return &Unfinished{Contract: contract, Limit: check.maxStates, States: report.Distinct, Depth: report.Depth - 1, Reason: readableNumbers(reason), Scenario: true}
 	}

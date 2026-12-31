@@ -716,7 +716,7 @@ func (l *lowerer) body(body *ast.BlockStmt) {
 				if k, ok := l.comparisonKind(cond.Pos(), tagged); ok {
 					match = l.equal(cond.Pos(), tagged, k, tag, other)
 				}
-				l.branch(cond.Pos(), match, yes, no)
+				l.branch(cond.Pos(), l.markedCase(sw, cond, match), yes, no)
 				continue
 			}
 			if !l.settledBranch(cond, yes, no) {
@@ -803,7 +803,7 @@ func (l *lowerer) condition(e ast.Expr, yes, no int) {
 		l.jump(e.Pos(), yes)
 		return
 	}
-	l.branch(e.Pos(), l.direct(e, types.Typ[types.Bool]), yes, no)
+	l.branch(e.Pos(), l.marked(e, l.direct(e, types.Typ[types.Bool])), yes, no)
 }
 
 // node lowers one statement, and reports whether it was a return.

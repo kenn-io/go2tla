@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
+
+	"go.kenn.io/go2tla/internal/oneway"
 )
 
 // A search owns its generated files, including the private invariant that
@@ -20,6 +22,7 @@ type search struct {
 	maxStates int
 	config    checkerConfig
 	limited   string
+	oneWay    *oneway.Report
 }
 
 func (s *search) close(err error) {

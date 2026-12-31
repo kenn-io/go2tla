@@ -329,7 +329,7 @@ func (l *lowerer) copyResults(call *ast.CallExpr, outs []string) {
 func (l *lowerer) tryCall(call *ast.CallExpr, run func()) string {
 	instrs, frames, slots := len(l.r.instrs), len(l.r.frames), l.r.slotCount
 	keys, loops, spawns, timers := len(l.f.keys), len(l.p.loops), len(l.spawns), len(l.p.timerSpawns)
-	allocations := len(l.r.allocations)
+	allocations, marks := len(l.r.allocations), l.p.marks.Len()
 	refused, refusals, whole := len(l.refused), l.refusals, len(l.whole)
 	checks, unsafe, origins := slices.Clone(l.checks), len(l.recovery.unsafe[l.r]), l.origins
 	l.trying++
@@ -356,6 +356,7 @@ func (l *lowerer) tryCall(call *ast.CallExpr, run func()) string {
 	// takes a frame's number again, declares none twice.
 	l.r.instrs, l.r.frames, l.p.loops = l.r.instrs[:instrs], l.r.frames[:frames], l.p.loops[:loops]
 	l.r.allocations = l.r.allocations[:allocations]
+	l.p.marks.Cut(marks)
 	l.r.slotCount, l.f.keys = slots, l.f.keys[:keys]
 	// Discard the goroutines only this branch would have started.
 	l.spawns, l.p.timerSpawns = l.spawns[:spawns], l.p.timerSpawns[:timers]

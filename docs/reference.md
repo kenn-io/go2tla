@@ -569,7 +569,7 @@ func TestLostUpdateNeedsTheLock(t *testing.T) {
 - **`Contract`** is the path of a TLA+ contract that states the rules instead, with its `.cfg` file beside it. A check needs `Rules` or `Contract`, and refuses both.
 - **`FollowLibrarySource`** lets checks with Go rules read some simple library functions. It defaults to false. See [Following library source](#following-library-source).
 - **`Stubs`** stands in for calls the tool cannot read. See [Stubs](#stubs).
-- **`Verify`, `ExpectViolation`, `Check` and `Generate`** are methods of the scenario, and mean what the functions of those names mean for a `Model`. `MaxStates` applies.
+- **`Verify`, `ExpectViolation`, `Check` and `Generate`** are methods of the scenario, and mean what the functions of those names mean for a `Model`. `MaxStates` applies. A passing `Verify` of a scenario also logs the [conditions that only went one way](#conditions-that-only-went-one-way).
 - **`SourceScenario{File, Setup, Actors, Contract}`** names the same functions by name, for code the test binary does not build, such as a fixture under `testdata`. `File` is any Go file of the package.
 
 The functions are never called. The tool asks the Go runtime where each function value's code is and reads that code.
@@ -710,8 +710,24 @@ A `Scenario` can pass even when the same rule fails in Go. Check these assumptio
 
 - **Writes.** The [outside-call policy](#writes-to-shared-memory) recognizes the common writers of the standard library. For any other call the check reads the library's source for [what it may write](#what-a-library-call-may-write), and refuses a call that may write memory your code reads.
 - **Results.** The check explores [a sample of results](#sampled-results). A branch that needs a signed integer greater than 5 can go untested.
+- **Branches.** A branch no order of the callers takes is not checked. A passing `Verify` logs the [conditions that only went one way](#conditions-that-only-went-one-way).
 - **Stored callbacks.** A library can keep a callback in a [private field](#callbacks-and-channels-in-helpers) and run it later. The check can miss the writes it makes.
 - **Panics.** When the policy [skips a callback](#callbacks-passed-to-library-calls), it also misses a panic inside it. A passing check cannot establish that the callback returns safely.
+
+### Conditions that only went one way
+
+When `Verify` on `Scenario` or `SourceScenario` passes, it logs conditions of the checked code that only went one way in the whole search. No order took the other way, so the pass says nothing about the code behind it. For a five-item shelf with two callers taking one each:
+
+```text
+go2tla: the check passed, and these conditions only ever went one way:
+  shelf.go:27:5  s.left == 0  is never true
+```
+
+`go test` shows a passing test's log only with `-v`. It is information, never failing a test or changing the result. `Check` and `ExpectViolation` do not produce it, nor do failed or stopped checks, which did not search every order.
+
+`is never true` and `is never false` mean an evaluated condition always gave the other value. `never evaluated` means no caller reached it (one line, position only). Conditions count across callers: one taken both ways is not listed.
+
+It looks at `if` and `for` conditions, the cases of a `switch` with or without a value, and each operand of `&&` and `||` in them. It does not look at `select`, a type switch, `range` or a boolean expression anywhere else, such as in an assignment. Error comparisons with `nil` that never saw an error and constant `switch` cases are counted on a last `not listed:` line; an error that always comes is listed. Omitted: conditions in `_test.go` files (stubs and callers too) or followed library source, constant conditions and those only `Setup` runs. If the checker's answer is missing or unreadable, the log says so instead of showing nothing.
 
 ### Calls outside the package
 

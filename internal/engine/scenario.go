@@ -14,6 +14,7 @@ import (
 
 	"go.kenn.io/go2tla/internal/effects"
 	"go.kenn.io/go2tla/internal/extract"
+	"go.kenn.io/go2tla/internal/oneway"
 )
 
 // Scenario is go2tla.Scenario, whose comments say what each field means.
@@ -41,6 +42,7 @@ type scenario struct {
 	rules               []extract.GoRule
 	followLibrarySource bool
 	stubs               []extract.Stub
+	oneWay              bool
 }
 
 // read finds the source of every function of s.
@@ -194,7 +196,7 @@ func (s *scenario) lower(ctx context.Context, rules []extract.GoRule) (p *extrac
 	p, err = extract.Compile(ctx, extract.Package{
 		Fset: s.src.fset, Files: s.src.files, Info: s.src.info, Pkg: s.src.pkg, Facts: s.src.facts, Build: buildContext(), Source: s.src.graph,
 		Need: func(pkg *types.Package) { panic(stop{pkg}) }, Effects: s.src.effects(),
-	}, extract.Scenario{Setup: s.setup, Actors: s.actors, Stubs: s.stubs, Rules: rules, FollowLibrarySource: s.followLibrarySource})
+	}, extract.Scenario{Setup: s.setup, Actors: s.actors, Stubs: s.stubs, Rules: rules, FollowLibrarySource: s.followLibrarySource, OneWay: s.oneWay})
 	return p, nil, err
 }
 
@@ -228,7 +230,9 @@ func generateScenario(r reader, contractModule string) (string, error) {
 
 func verifyScenario(t testing.TB, r reader, contract string, opts []Option) {
 	t.Helper()
-	Report(t, checkScenario(TestContext(t), r, contract, opts))
+	var oneWay oneway.Report
+	Report(t, checkScenario(TestContext(t), r, contract, append(slices.Clip(opts), OneWay(&oneWay))))
+	LogOneWay(t, oneWay)
 }
 
 func expectScenarioViolation(t testing.TB, r reader, contract, name string, opts []Option) *Violation {

@@ -28,6 +28,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"go.kenn.io/go2tla/internal/effects"
+	"go.kenn.io/go2tla/internal/oneway"
 	"go.kenn.io/go2tla/internal/telemetry"
 )
 
@@ -74,7 +75,10 @@ type Scenario struct {
 	FollowLibrarySource bool
 	// Stubs stand in for calls the check cannot read.
 	Stubs []Stub
-	plan  *admission
+	// OneWay marks the conditions, so that the search can say which of them
+	// went only one way.
+	OneWay bool
+	plan   *admission
 }
 
 // Stop is a place where a step starts: a caller's first instruction, or a
@@ -170,6 +174,8 @@ type Program struct {
 	typeOps   map[string]string // name -> operator, empty for a known empty type
 	typeSets  []objectSet
 	objectNames
+	// marks holds the marked conditions, or is nil.
+	marks *oneway.Marks
 }
 
 // The bounds on the work of one step. A step has no states the checker can
@@ -345,6 +351,9 @@ func Compile(ctx context.Context, pkg Package, s Scenario) (*Program, error) {
 func lowerScenario(ctx context.Context, pkg Package, s Scenario, receivers *receiverSet) *lowerer {
 	l := newLowerer(pkg, &Program{named: pkg.structNames})
 	l.plan, l.contract = s.plan, len(s.Rules) == 0
+	if s.OneWay {
+		l.p.marks = &oneway.Marks{}
+	}
 	if l.plan == nil && s.FollowLibrarySource && len(s.Rules) > 0 {
 		l.plan = &admission{depth: 32, instructions: 32_768}
 		l.p.follows = true
