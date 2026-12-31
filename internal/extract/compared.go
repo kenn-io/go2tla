@@ -578,7 +578,8 @@ func (f *flow) origins(refs []flowRef) flowOrigins {
 				out.other = true // Not a number or a text, as an iterator.
 				continue
 			}
-			out.made = append(out.made, flowMade{from, r.steps, r.computed})
+			// Bytes of a text may stand beside others, so their length is not the text's.
+			out.made = append(out.made, flowMade{from, r.steps, r.computed || r.size})
 			continue
 		case *types.Var:
 			// A field nothing gives a value holds zero.
@@ -852,7 +853,6 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 		if from, to := f.info.TypeOf(call.Args[0]), f.info.TypeOf(call); from != nil && to != nil && isString(from) != isString(to) && !isInterface(from) && !isInterface(to) {
 			return computed(refs) // The code may change the bytes between.
 		}
-		f.convertFields(f.info.TypeOf(call.Args[0]), f.info.TypeOf(call))
 		return refs
 	}
 	id := idOf(call)
@@ -953,12 +953,12 @@ func (f *flow) unread(call *ast.CallExpr) []flowRef {
 // convertFields gives the fields of a struct type what those of another hold, for a
 // conversion between the two.
 func (f *flow) convertFields(from, to types.Type) {
-	if from == nil || to == nil || types.Identical(from, to) {
+	if from == nil || to == nil {
 		return
 	}
 	x, ok := from.Underlying().(*types.Struct)
 	y, isStruct := to.Underlying().(*types.Struct)
-	if !ok || !isStruct || x.NumFields() != y.NumFields() {
+	if !ok || !isStruct || x == y || x.NumFields() != y.NumFields() {
 		return
 	}
 	for i := range x.NumFields() {
@@ -1240,6 +1240,9 @@ func (f *flow) literal(x *ast.CompositeLit) {
 // call gives the functions a call runs what it passes them.
 func (f *flow) call(call *ast.CallExpr) {
 	if f.info.Types[call.Fun].IsType() {
+		if len(call.Args) == 1 {
+			f.convertFields(f.info.TypeOf(call.Args[0]), f.info.TypeOf(call))
+		}
 		return
 	}
 	for _, node := range f.facts.runs[idOf(call)] {
