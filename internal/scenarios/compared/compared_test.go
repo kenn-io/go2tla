@@ -173,6 +173,7 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 		"a length of its digits":  {(*box).lengthy, "1000", "len(raw) > 3 at compared.go"},
 		"a length of a spread":    {(*box).spread, "a text of more than forty characters, in all", "len(raw) > 40 at compared.go"},
 		"a length after a header": {(*box).headed, "a text of more than forty characters, in all", "len(raw) > 40 at compared.go"},
+		"a text in an error":      {(*box).complained, "no", "err.Error() == \"no!\" at compared.go"},
 		"a length kept first":     {(*box).measuredLater, "abc", "compares what the code computes from"},
 		"its length as text":      {(*box).measured, "abc", "compares what the code computes from"},
 		"elements of one array":   {(*box).elements, "48", "sum[1] != sum[2] at compared.go"},

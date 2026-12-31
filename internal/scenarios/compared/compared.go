@@ -539,6 +539,12 @@ func (b *box) headed() {
 	b.setHit(len(raw) > 40)
 }
 
+// complained reads a text back from an error that wraps it.
+func (b *box) complained() {
+	err := fmt.Errorf("%w", errors.New(strings.TrimSpace(b.in)+"!"))
+	b.setHit(err.Error() == "no!")
+}
+
 // loaded takes the length of bytes a library gives, which is no text's.
 func (b *box) loaded() {
 	raw, _ := hex.DecodeString(b.in)

@@ -864,6 +864,10 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 		out = append(out, flowRef{from: madeUp{call: id, at: i}})
 	}
 	if out != nil {
+		// The text of an error may also be one the code gave it.
+		if fun, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && f.info.Selections[fun] != nil && isError(f.info.TypeOf(fun.X)) {
+			out = append(out, f.unread(call)...)
+		}
 		return out
 	}
 	// What the check reads exactly and only moves its operands.
