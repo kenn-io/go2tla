@@ -37,12 +37,19 @@ func idOf(call *ast.CallExpr) callID { return callID{call.Pos(), call.Rparen} }
 
 // madeUp names a number or a text the policy makes up: a result of a call by its
 // place, or what the call writes through an argument, whose place writtenAt gives.
-// In a struct it is a field, and otherwise field is nil.
+// In a struct it is a field, and otherwise field is nil. In a map it is the key or
+// the value, which may be of two kinds.
 type madeUp struct {
 	call  callID
 	at    int
 	field *types.Var
+	key   bool
 }
+
+func placeAt(call *ast.CallExpr, at int) madeUp { return madeUp{call: idOf(call), at: at} }
+
+// keyAt is the place of the key of a map the call makes up.
+func keyAt(call *ast.CallExpr, at int) madeUp { return madeUp{call: idOf(call), at: at, key: true} }
 
 func writtenAt(argument int) int { return -1 - argument }
 
@@ -186,7 +193,7 @@ type flowConst struct {
 type unseen struct{}
 
 // flowStep is one operation on a value and a constant, after the steps before.
-// lengthOf is len of a text. Two equal ways have one pointer (see step).
+// Two equal ways have one pointer (see step).
 type flowStep struct {
 	before *flowStep
 	op     token.Token
@@ -196,7 +203,17 @@ type flowStep struct {
 	n    int
 }
 
-const lengthOf = token.ILLEGAL
+// Three steps have no constant. A text and its bytes are one here, so what a step
+// gives depends on whether it began as a text or as the elements of a slice.
+const (
+	// lengthOf is len of a text or of its bytes.
+	lengthOf = token.ILLEGAL
+	// pieceOf is a slice or an element of a []byte: a part of a text, or an
+	// element as it was.
+	pieceOf = token.EOF
+	// textOf is string(b): the text again, or one the elements make.
+	textOf = token.COMMENT
+)
 
 // maxFlowSteps bounds the steps, which a loop would add to without end.
 const maxFlowSteps = 4
@@ -244,8 +261,13 @@ func (s *flowStep) apply(v flowConst) (flowConst, bool) {
 	if !ok {
 		return v, false
 	}
-	if s.op == lengthOf {
+	switch s.op {
+	case lengthOf:
 		return flowConst{number: int64(len(v.text))}, v.isText
+	case pieceOf:
+		return v, !v.isText
+	case textOf:
+		return v, v.isText
 	}
 	if v.isText != s.by.isText {
 		return v, false
@@ -280,8 +302,15 @@ func (s *flowStep) apply(v flowConst) (flowConst, bool) {
 	return flowConst{number: n}, exact
 }
 
-// measures reports steps that take the length of a text.
-func (s *flowStep) measures() bool { return s != nil && (s.op == lengthOf || s.before.measures()) }
+// has reports steps with one of the operations.
+func (s *flowStep) has(ops ...token.Token) bool {
+	return s != nil && (slices.Contains(ops, s.op) || s.before.has(ops...))
+}
+
+// changes reports steps that make another number or text of the one they are given.
+func (s *flowStep) changes() bool {
+	return s != nil && (s.op != pieceOf && s.op != textOf || s.before.changes())
+}
 
 // added gives the constant k where the steps are sums that come to x + k.
 func (s *flowStep) added() (int64, bool) {
@@ -289,6 +318,7 @@ func (s *flowStep) added() (int64, bool) {
 	for ; s != nil; s = s.before {
 		by := s.by.number
 		switch {
+		case s.op == textOf, s.op == pieceOf:
 		case s.by.isText || by > math.MaxInt32 || by < math.MinInt32:
 			return 0, false
 		case s.op == token.ADD:
@@ -312,8 +342,8 @@ func (f *flow) then(r, next flowRef) flowRef {
 		next.computed = next.steps != nil && next.steps.n > maxFlowSteps
 	}
 	if next.computed {
-		// The digits of a length do not show the text.
-		next.cut = next.cut || next.steps.measures() || r.steps.measures()
+		// A length or a part does not show the text.
+		next.cut = next.cut || next.steps.has(lengthOf, pieceOf) || r.steps.has(lengthOf, pieceOf)
 		next.steps = nil
 	}
 	return next
@@ -371,7 +401,7 @@ func (l *lowerer) findDemands() (map[madeUp]demand, map[ast.Node]comparedAt) {
 		for _, t := range all {
 			for _, field := range l.madeFields(t) {
 				v := field.v.Origin()
-				f.edge(v, []flowRef{{from: madeUp{made.call, made.at, v}}})
+				f.edge(v, []flowRef{{from: madeUp{call: made.call, at: made.at, field: v}}})
 			}
 		}
 	}
@@ -547,11 +577,15 @@ func (f *flow) origins(refs []flowRef) flowOrigins {
 			}
 			continue
 		case madeUp:
-			if _, ok := f.facts.own[from]; !ok {
-				out.other = true // Not a number or a text, as an iterator.
+			from.key = from.key || r.key
+			own, ok := f.facts.own[from]
+			if !ok || !isString(own.t) && r.steps.has(lengthOf) {
+				// Not a number or a text, as an iterator, or the length of a
+				// slice whose elements the policy makes up.
+				out.other = true
 				continue
 			}
-			out.made = append(out.made, flowMade{from, r.steps, r.computed, r.cut})
+			out.made = append(out.made, flowMade{from, r.steps, r.computed, r.cut || r.steps.has(lengthOf, pieceOf)})
 			continue
 		case *types.Var:
 			// A field nothing gives a value holds zero.
@@ -658,8 +692,7 @@ func (f *flow) root(e ast.Expr) any {
 func computed(refs []flowRef) []flowRef {
 	out := slices.Clone(refs)
 	for i := range out {
-		// The digits of a length are no part of the text either.
-		out[i].cut = out[i].cut || out[i].steps.measures()
+		out[i].cut = out[i].cut || out[i].steps.has(lengthOf, pieceOf)
 		out[i].steps, out[i].computed = nil, true
 	}
 	return out
@@ -688,11 +721,15 @@ func (f *flow) from(e ast.Expr) []flowRef {
 	case *ast.IndexExpr:
 		if isString(f.info.TypeOf(x.X)) {
 			return partOf(f.from(x.X))
+		} else if isBytes(f.info.TypeOf(x.X)) {
+			return f.changed(f.from(x.X), flowStep{op: pieceOf})
 		}
 		return f.from(x.X)
 	case *ast.SliceExpr:
 		if isString(f.info.TypeOf(x.X)) {
 			return partOf(f.from(x.X))
+		} else if isBytes(f.info.TypeOf(x.X)) {
+			return f.changed(f.from(x.X), flowStep{op: pieceOf})
 		}
 		return f.from(x.X)
 	case *ast.StarExpr:
@@ -816,7 +853,12 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 		}
 		refs := f.from(call.Args[0])
 		if from, to := f.info.TypeOf(call.Args[0]), f.info.TypeOf(call); from != nil && to != nil && isString(from) != isString(to) {
-			return partOf(refs) // The code may change the bytes between.
+			if isString(to) && isBytes(from) {
+				return f.changed(refs, flowStep{op: textOf})
+			} else if isBytes(to) {
+				return refs
+			}
+			return partOf(refs)
 		}
 		return refs
 	}
@@ -836,7 +878,7 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 	case "append", "min", "max":
 		return f.operands(call.Args)
 	case "len":
-		if isString(f.info.TypeOf(call.Args[0])) {
+		if t := f.info.TypeOf(call.Args[0]); isString(t) || isBytes(t) {
 			return f.changed(f.from(call.Args[0]), flowStep{op: lengthOf})
 		}
 		return nil
@@ -846,37 +888,58 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 	}
 	fn := f.l.functionOf(unindexed(call.Fun))
 	if fn == nil {
-		return nil
+		return f.unread(call)
 	}
-	switch packagePath(fn.Pkg()) {
-	case "fmt", "strconv":
-		// Sprintf and Itoa make a text of what they are given.
-		refs := append(computed(f.operands(call.Args)), flowRef{from: unseen{}})
-		for _, arg := range call.Args {
-			if _, made := f.facts.made[printedAt(arg)]; made {
-				refs = append(refs, flowRef{from: printedAt(arg), computed: true})
-			}
+	switch path, name := packagePath(fn.Pkg()), fn.Name(); path {
+	case "cmp":
+		return nil // What it compares is recorded as compared.
+	case "strings":
+		if name == "Compare" {
+			return nil
 		}
-		return refs
 	case "sync/atomic":
 		on, args := atomicOperands(call, fn)
 		if on == nil {
 			return nil
 		}
-		if strings.HasPrefix(fn.Name(), "Add") && len(args) == 1 {
+		if strings.HasPrefix(name, "Add") && len(args) == 1 {
 			// The result is the value after it.
 			return f.combine(token.ADD, on, args[0])
 		}
 		return f.from(on)
 	case "slices", "maps":
-		if len(call.Args) > 0 {
-			if name := fn.Name(); name == "Keys" || name == "All" && isMap(f.info.TypeOf(call.Args[0])) && i == 0 {
-				return f.keysOf(call.Args[0])
-			}
-			return f.from(call.Args[0])
+		if len(call.Args) == 0 || isInteger(f.info.TypeOf(call)) && !f.sameKind(call, call.Args[0]) {
+			return nil // An index, which no element settles.
+		}
+		if name == "Keys" || name == "All" && isMap(f.info.TypeOf(call.Args[0])) && i == 0 {
+			return f.keysOf(call.Args[0])
+		}
+		return f.from(call.Args[0])
+	}
+	return f.unread(call)
+}
+
+// sameKind reports a call as slices.Max(xs), whose result is an element.
+func (f *flow) sameKind(call *ast.CallExpr, xs ast.Expr) bool {
+	slice, ok := f.info.TypeOf(xs).Underlying().(*types.Slice)
+	return ok && types.Identical(slice.Elem(), f.info.TypeOf(call)) && !strings.HasPrefix(f.l.functionOf(unindexed(call.Fun)).Name(), "Index")
+}
+
+// unread gives the result of a call this analysis has no rule for, as fmt.Sprintf
+// or strconv.Itoa: something the code computed from all it was given. A value
+// from a library then stays known as one, and a comparison of it ends the check
+// where nothing settles it. To forget where it came from would let the check pass.
+func (f *flow) unread(call *ast.CallExpr) []flowRef {
+	refs := computed(f.operands(call.Args))
+	if fun, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && f.info.Selections[fun] != nil {
+		refs = append(refs, computed(f.from(fun.X))...)
+	}
+	for _, arg := range call.Args {
+		if _, made := f.facts.made[printedAt(arg)]; made {
+			refs = append(refs, flowRef{from: printedAt(arg), computed: true})
 		}
 	}
-	return nil
+	return append(refs, flowRef{from: unseen{}})
 }
 
 func (f *flow) operands(all []ast.Expr) []flowRef {
@@ -1109,6 +1172,13 @@ func (f *flow) ranged(x *ast.RangeStmt) {
 	case *types.Map:
 		f.edge(first, f.keysOf(x.X))
 		f.edge(second, f.from(x.X))
+	case *types.Basic:
+		if isString(over) {
+			f.edge(second, partOf(f.from(x.X)))
+		} else {
+			// range n counts to n, and the loop turns as a for statement's does.
+			f.edge(first, []flowRef{{from: unseen{}}})
+		}
 	case *types.Chan:
 		f.edge(first, f.from(x.X))
 	case *types.Slice, *types.Array, *types.Pointer:

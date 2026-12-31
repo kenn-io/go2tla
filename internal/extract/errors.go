@@ -206,12 +206,12 @@ func (l *lowerer) outsideAs(call *ast.CallExpr, t types.Type, name, walk, found 
 		full, _ := l.filled(named)
 		pool := l.pool(call.Pos(), l.objectName(named), named)
 		l.check(walk+`.r = "outside" /\ `+pool.full, pool.halt)
-		for _, v := range append([]string{full}, l.moreOf(call, at, named, full)...) {
+		for _, v := range append([]string{full}, l.moreOf(call, placeAt(call, at), named, full)...) {
 			choices = append(choices, "(LET new == "+pool.next+" IN "+state(pool.put(v, "@"), write(found)+" = "+boxValue(name, "new"))+")")
 		}
 	} else if values := l.anyValues(t); values != nil {
 		zero := l.zero(t)
-		for _, v := range append(values, l.moreOf(call, at, t, values...)...) {
+		for _, v := range append(values, l.moreOf(call, placeAt(call, at), t, values...)...) {
 			if v != zero {
 				choices = append(choices, state(write(found)+" = "+boxValue(name, v)))
 			}

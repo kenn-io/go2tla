@@ -20,7 +20,7 @@ func (l *lowerer) outsideValues(call *ast.CallExpr, at int, t types.Type, droppe
 	if values := l.anyValues(t); values != nil {
 		var more []string
 		if !dropped {
-			more = l.moreOf(call, at, t, values...)
+			more = l.moreOf(call, placeAt(call, at), t, values...)
 		}
 		for i, v := range values {
 			values[i] = l.ownLengths(v)

@@ -141,6 +141,10 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 		"a number as text":      {(*box).digits, "3", "compares what the code computes from"},
 		"a byte of a text":      {(*box).first, "X", "s[0] == 'X' at compared.go"},
 		"a part of its bytes":   {(*box).lettered, "X", "string(raw[:1]) == \"X\" at compared.go"},
+		"a product of two":      {(*box).weighed, "3", "number(b.in) * number(b.other) > number(b.in) at compared.go"},
+		"a length in bytes":     {(*box).bytes, "a text of more than forty characters, in all", "len([]byte(strings.TrimSpace(b.in))) > 40 at compared.go"},
+		"a character of a text": {(*box).searched, "aX", "r == 'X' at compared.go"},
+		"a value of a map":      {(*box).valued, `{"a": 1099511627777}`, "n > 1 << 40 at compared.go"},
 		"a length kept first":   {(*box).measuredLater, "abc", "compares what the code computes from"},
 		"its length as text":    {(*box).measured, "abc", "compares what the code computes from"},
 		"elements of one array": {(*box).elements, "48", "sum[1] != sum[2] at compared.go"},
@@ -155,7 +159,10 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := fresh()
-			b.in = row.in
+			b.in, b.other = row.in, "2"
+			if name == "two made-up values" {
+				b.other = "0"
+			}
 			if row.run(b); !b.hit {
 				t.Fatalf("Go does not take the branch with %q", row.in)
 			}

@@ -119,12 +119,12 @@ func (l *lowerer) unsettled(node ast.Node, t types.Type, a, b string) (cond, why
 	side := func(x, y flowOrigins, op token.Token, a, b string) {
 		for _, made := range x.made {
 			values, known := l.tried(made)
+			known = known && values[0].isText == isString(t)
 			var others []flowConst
-			unknown := false
 			for _, other := range y.made {
+				// Where one of the two is unknown, its side ends the check.
 				against, ok := l.tried(other)
-				if !ok || !known {
-					unknown = true
+				if !ok || !known || against[0].isText != isString(t) {
 					continue
 				}
 				others = append(others, against...)
@@ -137,7 +137,13 @@ func (l *lowerer) unsettled(node ast.Node, t types.Type, a, b string) (cond, why
 					add(made, values, "("+l.among(t, a, values)+" /\\ "+l.among(t, b, against)+")")
 				}
 			}
-			if unknown || len(y.consts) == 0 && !y.other {
+			// Two texts made of the policy's own differ, and are equal where it
+			// gave neither.
+			whole := func(m flowMade) bool { return isString(seen.facts.own[m.madeUp].t) && !m.cut }
+			if !known && isString(t) && whole(made) && slices.ContainsFunc(y.made, whole) {
+				continue
+			}
+			if known && len(y.consts) == 0 && !y.other {
 				continue
 			}
 			when := "TRUE"
@@ -193,7 +199,7 @@ func (l *lowerer) settles(made flowMade, values []flowConst, t types.Type, op to
 	own := l.seen().facts.own[made.madeUp].t
 	var open []flowConst
 	for _, c := range y.consts {
-		if !splits(values, op, c) && (made.steps != nil || !oneAnswer(own, op, c)) {
+		if !splits(values, op, c) && (made.steps.changes() || !oneAnswer(own, op, c)) {
 			open = append(open, c)
 		}
 	}

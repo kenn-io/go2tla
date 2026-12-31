@@ -355,6 +355,29 @@ func (b *box) measuredLater() {
 	b.setHit(strconv.Itoa(n) == "3")
 }
 
+// weighed compares the product of two library results with a third.
+func (b *box) weighed() { b.setHit(number(b.in)*number(b.other) > number(b.in)) }
+
+// bytes takes the length of a text by its bytes.
+func (b *box) bytes() { b.setHit(len([]byte(strings.TrimSpace(b.in))) > 40) }
+
+func (b *box) searched() {
+	for _, r := range strings.TrimSpace(b.in) {
+		if r == 'X' {
+			b.setHit(true)
+		}
+	}
+}
+
+// valued compares the values of a map a decoder fills, whose keys are texts.
+func (b *box) valued() {
+	var all map[string]int64
+	_ = json.Unmarshal([]byte(b.in), &all)
+	for k, n := range all {
+		b.setHit(k != "" && n > 1<<40)
+	}
+}
+
 // elements compares two of one made-up array.
 func (b *box) elements() {
 	sum := sha256.Sum256([]byte(b.in))
