@@ -16,13 +16,16 @@ func (d *desk) work1(by int) {
 	d.own.Lock()
 	v1 := d.n
 	v2 := by >= 0
-	v3 := d.ok
-	if v3 {
-		d.n += 2
+	for v3 := range d.in.x % 3 {
+		d.n = v3
+		v4 := d.ends.After(d.starts)
+		if v4 {
+			d.n += d.named["a"]
+		}
 	}
-	d.rows["a"][1] = d.named["a"]
-	d.rows["a"] = make([]int, 3)
-	d.rows["a"][1] = 0
+	v5 := by
+	v5 = v1
+	d.sum = v5
 	d.own.Unlock()
 	if v2 {
 		d.sum = v1
@@ -30,67 +33,133 @@ func (d *desk) work1(by int) {
 }
 
 func (d *desk) help1_0(by int) {
-	d.other["b"] = d.in.x
+	d.list[0] = d.named["a"]
+	d.list = slices.Clone(d.list)
+	d.list[0] = d.n
 }
 
 func (d *desk) help1_1(by int) {
-	d.ids[7]++
+	d.in.y = 0
 }
 
 func (d *desk) run1() {
+	defer d.help1_0(d.named["a"])
 	d.mu.Lock()
-	d.sum = d.named["a"]
+	d.before, d.last = d.last, 1
+	for v6 := range 3 {
+		d.work1(v6)
+	}
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 1
+	d.in = inner{x: 0}
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 1
+	if len(d.named) < 4 {
+		for v7, v8 := range d.named {
+			if v8 > 0 {
+				d.sum = 1
+			} else {
+				d.sum = 1
+			}
+			delete(d.named, v7)
+		}
+	}
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 1
+	d.seen = time.Now()
+	d.in.y = 0
+	d.mu.Unlock()
+}
+
+func (d *desk) with1() {
+	d.mu.Lock()
+	d.before, d.last = d.last, 2
 	d.name = ""
-	d.open = d.ok
 	d.mu.Unlock()
 	d.mu.Lock()
-	d.n = 2
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.in.y = d.sum
+	d.before, d.last = d.last, 2
+	select {
+	case <-d.left:
+		v9 := 0
+		v9 = 2
+		d.sum = v9
+	case <-d.right:
+		d.n++
+	}
 	d.mu.Unlock()
 }
 
 func (d *desk) work2(by int) {
 	d.own.Lock()
 	defer d.own.Unlock()
-	d.in.x = d.named["a"]
+	select {
+	case <-d.left:
+		d.in.y = 1
+	case <-d.right:
+		d.in.y = 1
+		d.in.x = d.n
+	}
 }
 
 func (d *desk) help2_0(by int) {
-	d.in.x = 1
-	d.in.y = d.n
-	d.list = append(d.list, 2)
+	d.sum = 2
 }
 
 func (d *desk) help2_1(by int) {
-	d.other["b"] = 2
-	v1, v2 := 2, d.n
-	v3, v4 := &v1, &v2
-	*v4 = 2
-	*v3 = 1
-	d.sum = *v3 + v2
+	d.named["b"] = d.in.x
+	d.named["a"] = 2
 }
 
 func (d *desk) run2() {
 	d.mu.Lock()
-	for v5 := range d.in.x % 3 {
-		d.n = v5
-		if d.ends.After(d.starts) {
-			d.in = inner{x: 0}
-		} else {
-			d.name = "b"
-		}
-		d.sum += 1
-	}
+	d.before, d.last = d.last, 1
+	d.rows["a"][0] = d.in.x
+	d.rows["a"] = d.rows["a"][:2]
+	d.rows["a"][1] = 0
+	d.in = inner{x: 1}
 	d.mu.Unlock()
 	d.mu.Lock()
-	d.in.x = 0
-	d.list[len(d.list)-1] = d.sum
-	d.in.y = d.in.x
-	d.mu.Unlock()
-	d.mu.Lock()
+	d.before, d.last = d.last, 1
 	d.seen = time.Now()
+	for v1 := range 2 {
+		d.work2(v1)
+	}
+	d.list = append(d.list, 0)
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 1
+	v2, v3 := d.sum, d.in.x
+	v4, v5 := &v2, &v3
+	*v5 = d.sum
+	d.sum = *v4 + v3
+	d.name = "b"
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 1
+	delete(d.other, "a")
+	d.mu.Unlock()
+}
+
+func (d *desk) with2() {
+	d.mu.Lock()
+	d.before, d.last = d.last, 2
+	d.list[0] = len(d.list)
+	d.list = d.list[:1]
+	d.list[0] = 1
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 2
+	switch len(d.list) {
+	case 0:
+		d.rows["a"][1] = d.sum
+		d.rows["a"] = d.rows["a"][:2]
+		d.rows["a"][0] = 1
+	default:
+		d.seen = time.Now()
+	}
 	d.mu.Unlock()
 }
 
@@ -98,8 +167,23 @@ func (d *desk) work3(by int) {
 	d.own.Lock()
 	v1 := 0
 	v2 := by >= 0
-	d.list = append(d.list, d.sum)
-	d.n = d.in.x
+	d.name = "a"
+	select {
+	case <-d.left:
+		d.sum = 2
+		if len(d.other) < 4 {
+			for v3, v4 := range d.other {
+				if v4 > 0 {
+					d.sum = 1
+				} else {
+					d.sum = 1
+				}
+				delete(d.other, v3)
+			}
+		}
+	case <-d.right:
+		d.sum = 2
+	}
 	d.own.Unlock()
 	if v2 {
 		d.sum = v1
@@ -107,29 +191,88 @@ func (d *desk) work3(by int) {
 }
 
 func (d *desk) help3_0(by int) {
-	d.in.y = d.ids[1]
+	switch d.ids[1] {
+	case 0:
+		d.in.x = d.sum
+		d.in.y = len(d.list)
+	default:
+		v5 := d.named["a"]
+		d.sum = v5
+	}
 }
 
 func (d *desk) help3_1(by int) {
-	d.sum += 1
-	d.name = "b"
+	v6, v7 := d.in.x, len(d.list)
+	v8, v9 := &v6, &v7
+	*v9 = d.sum
+	*v8 = 2
+	d.sum = *v8 + v7
+	select {
+	case <-d.left:
+		d.in.y = 1
+	case <-d.right:
+		d.in.y = 1
+	}
 }
 
 func (d *desk) run3() {
+	defer d.help3_0(d.n)
 	d.mu.Lock()
-	d.help3_1(d.n)
-	delete(d.other, "b")
-	d.mu.Unlock()
-	d.mu.Lock()
-	for v3 := range d.list {
-		d.n = v3
+	d.before, d.last = d.last, 1
+	v10, v11 := d.in.x, len(d.list)
+	v12, v13 := &v10, &v11
+	*v13 = 2
+	*v12 = d.ids[1]
+	d.sum = *v12 + v11
+	select {
+	case <-d.left:
+		d.n = 1
+	case <-d.right:
+		d.n = 1
+		d.other["a"] = 0
 	}
 	d.mu.Unlock()
 	d.mu.Lock()
-	v4 := 2
-	d.sum = v4
-	d.in.x = v4
-	d.in.y = 0
+	d.before, d.last = d.last, 1
+	d.name = "a"
+	slices.Sort(d.list)
+	select {
+	case <-d.left:
+		d.n++
+	case <-d.right:
+		v14 := 1
+		v15 := func() { v14 += d.n }
+		v15()
+		d.sum = v14
+	}
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 1
+	v16 := d.ids[1]
+	d.sum = v16
+	d.in.x += 2
+	select {
+	case <-d.left:
+		d.n = 2
+	case <-d.right:
+		d.n = 2
+		d.in.x = 1
+	}
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 1
+	d.list = append(d.list, d.sum)
+	d.mu.Unlock()
+}
+
+func (d *desk) with3() {
+	d.mu.Lock()
+	d.before, d.last = d.last, 2
+	d.name = ""
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 2
+	d.other[d.name] = d.named["a"]
 	d.mu.Unlock()
 }
 
@@ -137,7 +280,7 @@ func (d *desk) work4(by int) {
 	d.own.Lock()
 	v1 := d.n
 	v2 := by >= 0
-	d.n = v1
+	d.list = append(d.list, by)
 	d.own.Unlock()
 	if v2 {
 		d.sum = v1
@@ -145,28 +288,73 @@ func (d *desk) work4(by int) {
 }
 
 func (d *desk) help4_0(by int) {
-	delete(d.named, "b")
-	d.ids[1]++
+	if d.sum == 0 {
+		d.in.y = 2
+	} else {
+		v3 := d.sum
+		v4 := func() { v3 += 1 }
+		v4()
+		d.sum = v3
+	}
 }
 
 func (d *desk) help4_1(by int) {
-	d.list = slices.Clone(d.list)
+	d.name = "b"
+	d.sum = d.ids[1]
 }
 
 func (d *desk) run4() {
 	d.mu.Lock()
-	d.open = d.starts.After(d.ends)
-	d.in.x = 1
-	d.in.y = 1
+	d.before, d.last = d.last, 1
+	d.n = 0
 	d.mu.Unlock()
 	d.mu.Lock()
-	d.other["a"] = d.named["a"]
-	d.other["a"] = 0
-	d.in.x = 0
+	d.before, d.last = d.last, 1
+	d.list[0] = 0
+	d.list = append(d.list, 4)
+	d.list[0] = 0
 	d.mu.Unlock()
 	d.mu.Lock()
-	delete(d.other, "b")
-	d.other["b"] = 0
+	d.before, d.last = d.last, 1
+	d.list = slices.Clone(d.list)
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 1
+	v5 := 0
+	v6 := func() { v5 += 0 }
+	v6()
+	d.sum = v5
+	switch 0 {
+	case 0:
+		d.list = append(d.list, d.ids[1])
+	default:
+		select {
+		case <-d.left:
+			d.n = 1
+		case <-d.right:
+			d.n = 1
+			d.sum = 2
+		}
+	}
+	d.mu.Unlock()
+}
+
+func (d *desk) with4() {
+	d.mu.Lock()
+	d.before, d.last = d.last, 2
+	d.list[0] = 1
+	d.list = append(d.list, 4)
+	d.list[0] = 1
+	d.n = d.named["a"]
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 2
+	d.rows["a"][0] = d.in.x
+	d.rows["a"] = d.rows["a"][:2]
+	d.rows["a"][1] = len(d.list)
+	for v7 := range 2 {
+		d.work4(v7)
+	}
 	d.mu.Unlock()
 }
 
@@ -174,13 +362,8 @@ func (d *desk) work5(by int) {
 	d.own.RLock()
 	v1 := d.ids[1]
 	v2 := by >= 0
-	d.in = inner{x: by}
-	switch d.sum {
-	case 0:
-		d.n++
-	default:
-		d.in = inner{x: 0}
-	}
+	d.in.x = d.named["a"]
+	d.in.x = 0
 	d.own.RUnlock()
 	if v2 {
 		d.sum = v1
@@ -188,142 +371,224 @@ func (d *desk) work5(by int) {
 }
 
 func (d *desk) help5_0(by int) {
-	d.list = slices.Clone(d.list)
+	d.n += len(d.list)
 }
 
 func (d *desk) help5_1(by int) {
-	d.in = inner{x: 0}
+	d.name = "a"
+	switch 0 {
+	case 0:
+		d.list[0] = len(d.list)
+		d.list = make([]int, 2)
+		d.list[0] = len(d.list)
+	default:
+		d.open = d.ends.After(d.starts)
+	}
 }
 
 func (d *desk) run5() {
-	defer d.help5_0(0)
 	d.mu.Lock()
-	d.help5_1(0)
-	d.rows["a"][0] = len(d.list)
-	d.rows["a"] = d.rows["a"][:2]
-	d.rows["a"][0] = 2
-	v3 := len(d.list)
-	v3 = len(d.list)
-	d.sum = v3
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.in = inner{x: d.ids[1]}
-	if d.n > 1 {
-		d.list[0] = d.named["a"]
-		d.list[0] = len(d.list)
-		d.list = make([]int, 2)
-		d.list[0] = d.named["a"]
-	} else {
-		d.ids[d.n]++
-		d.list = append(d.list, d.in.x)
+	d.before, d.last = d.last, 1
+	select {
+	case <-d.left:
+		d.in.y = d.ids[1]
+	case <-d.right:
+		d.list = slices.Clone(d.list)
 	}
-	delete(d.other, "b")
+	for v3 := range 3 {
+		d.work5(v3)
+	}
 	d.mu.Unlock()
 	d.mu.Lock()
-	v4 := 0
-	v5 := func() { v4 += 2 }
-	v5()
-	d.sum = v4
+	d.before, d.last = d.last, 1
+	d.sum += 1
+	d.sum = len(d.list)
 	d.mu.Unlock()
 	d.mu.Lock()
-	d.in.x = len(d.list)
-	d.open = true
+	d.before, d.last = d.last, 1
+	d.help5_0(1)
+	d.in = inner{x: d.in.x}
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 1
+	d.list[0] = len(d.list)
+	d.name = ""
+	d.mu.Unlock()
+}
+
+func (d *desk) with5() {
+	d.mu.Lock()
+	d.before, d.last = d.last, 2
+	d.in = inner{x: 0}
+	d.other["a"] = d.ids[1]
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 2
+	select {
+	case <-d.left:
+		d.in.x = 0
+	case <-d.right:
+		d.in.y = 0
+	}
 	d.mu.Unlock()
 }
 
 func (d *desk) work6(by int) {
 	d.own.Lock()
 	defer d.own.Unlock()
-	v1 := d.named["a"]
-	d.sum = v1
+	for v1 := range d.list {
+		d.n = v1
+	}
 }
 
 func (d *desk) help6_0(by int) {
-	d.rows["a"][0] = 2
-	d.rows["a"] = append(d.rows["a"], 5)
-	d.rows["a"][1] = 2
+	d.list = append(d.list, d.sum)
 }
 
 func (d *desk) help6_1(by int) {
-	d.ok = true
+	switch d.n {
+	case 0:
+		delete(d.other, "a")
+	default:
+		d.in = inner{x: d.n}
+	}
 }
 
 func (d *desk) run6() {
 	d.mu.Lock()
-	d.ok = d.open
-	d.mu.Unlock()
-	d.mu.Lock()
-	switch d.named["a"] {
-	case 0:
-		d.help6_0(d.n)
-		d.sum = 0
-	default:
-		d.in.x = 0
+	d.before, d.last = d.last, 1
+	d.sum = 0
+	d.in.y = d.in.x
+	if d.open {
+		d.open = true
 	}
-	d.in.x = 0
-	d.in.y = 2
-	slices.Sort(d.list)
 	d.mu.Unlock()
 	d.mu.Lock()
-	d.n += len(d.list)
+	d.before, d.last = d.last, 1
+	for v2 := range 3 {
+		d.work6(v2)
+	}
+	d.seen = time.Now()
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 1
+	d.rows["a"][1] = 2
+	d.rows["a"] = append(d.rows["a"], 5)
+	d.rows["a"][0] = 0
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 1
+	if d.n > 1 {
+		delete(d.named, "b")
+	} else {
+		d.list = slices.Clone(d.list)
+	}
+	d.mu.Unlock()
+}
+
+func (d *desk) with6() {
+	d.mu.Lock()
+	d.before, d.last = d.last, 2
+	d.rows["a"][1] = 0
+	d.rows["a"] = make([]int, 3)
+	d.rows["a"][0] = d.ids[1]
+	v3, v4 := d.named["a"], 0
+	v5, v6 := &v3, &v4
+	*v6 = d.n
+	d.sum = *v5 + v4
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 2
+	d.seen = time.Now()
 	d.mu.Unlock()
 }
 
 func (d *desk) work7(by int) {
 	d.own.Lock()
 	defer d.own.Unlock()
-	d.sum = 2
-	v1, v2 := 1, d.n
-	v3, v4 := &v1, &v2
-	*v4 = len(d.list)
-	d.sum = *v3 + v2
-	d.other["b"] = d.in.x
+	if len(d.other) < 4 {
+		for v1, v2 := range d.other {
+			if v2 > 0 {
+				d.sum = 1
+			} else {
+				d.sum = 1
+			}
+			delete(d.other, v1)
+		}
+	}
+	d.list = append(d.list, 1)
+	d.list = slices.Clone(d.list)
 }
 
 func (d *desk) help7_0(by int) {
-	v5 := d.starts.After(d.ends)
-	if v5 {
-		d.sum = d.n
-	}
+	d.in.x = 1
+	d.in.y = d.sum
+	d.named["b"] = 1
 }
 
 func (d *desk) help7_1(by int) {
-	v6, v7 := d.named["a"], by
-	v8, v9 := &v6, &v7
-	*v9 = 0
-	d.sum = *v8 + v7
+	d.ids[1]++
+	v3 := d.ids[1]
+	d.sum = v3
 }
 
 func (d *desk) run7() {
 	d.mu.Lock()
+	d.before, d.last = d.last, 1
+	d.list = slices.Clone(d.list)
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 1
 	if d.name == "" {
-		v10 := len(d.list)
-		d.sum = v10
-	}
-	d.other["a"] = d.ids[1]
-	d.in.y = d.in.x
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.list[0] = d.n
-	d.mu.Unlock()
-	d.mu.Lock()
-	v11 := d.ids[1]
-	v11 = d.in.x
-	d.sum = v11
-	d.seen = time.Now()
-	if d.ok {
-		d.list[0] = 1
-		d.ok = d.sum == 0
-	}
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.other[d.name] = 0
-	if d.open {
-		d.list[1] = d.n
+		d.n = d.ids[1]
 	} else {
-		d.list[0] = 0
-		d.list = make([]int, 2)
-		d.list[0] = len(d.list)
+		d.sum = 0
+		select {
+		case <-d.left:
+			v4, v5 := d.in.x, 0
+			v6, v7 := &v4, &v5
+			*v7 = d.sum
+			d.sum = *v6 + v5
+		case <-d.right:
+			d.ok = d.sum == 0
+		}
+	}
+	v8 := d.in.x
+	d.sum = v8
+	v9, v10 := d.named["a"], v8
+	v11, v12 := &v9, &v10
+	*v12 = d.sum
+	*v11 = 1
+	d.sum = *v11 + v10
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 1
+	d.list[0] = len(d.list)
+	d.list = slices.Clone(d.list)
+	d.list[0] = 0
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 1
+	v13 := len(d.list)
+	d.sum = v13
+	d.rows["a"][0] = d.n
+	d.rows["a"] = append(d.rows["a"], 5)
+	d.rows["a"][0] = 0
+	d.mu.Unlock()
+}
+
+func (d *desk) with7() {
+	d.mu.Lock()
+	d.before, d.last = d.last, 2
+	for v14 := range 3 {
+		d.work7(v14)
+	}
+	d.in.x = 1
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 2
+	for v15 := range d.list {
+		d.n = v15
 	}
 	d.mu.Unlock()
 }
@@ -332,26 +597,12 @@ func (d *desk) work8(by int) {
 	d.own.Lock()
 	v1 := len(d.list)
 	v2 := by >= 0
-	switch d.n {
-	case 0:
-		d.list[0] = by
-		d.list = d.list[:1]
-		d.list[0] = d.named["a"]
-	default:
-		d.n++
-	}
-	switch 0 {
-	case 0:
-		v3 := d.sum == 0
-		if v3 {
-			d.rows["a"][0] = v1
-			d.rows["a"] = append(d.rows["a"], 5)
-			d.rows["a"][1] = 0
-		}
-	default:
-		v4 := len(d.list)
-		v4 = d.in.x
-		d.sum = v4
+	d.named["a"] = v1
+	select {
+	case <-d.left:
+		d.in.y = 2
+	case <-d.right:
+		d.in.y = 2
 	}
 	d.own.Unlock()
 	if v2 {
@@ -360,687 +611,107 @@ func (d *desk) work8(by int) {
 }
 
 func (d *desk) help8_0(by int) {
-	switch d.named["a"] {
+	switch len(d.list) {
 	case 0:
-		d.other["b"] = 0
+		d.in.y = by
 	default:
-		d.list[0] = 0
+		d.in.x = by
 	}
-	d.in = inner{x: d.n}
+	d.seen = time.Now()
 }
 
 func (d *desk) help8_1(by int) {
-	d.in.x = 1
-	d.in.y = 1
-	v5 := d.in.x
-	v6 := func() { v5 += 2 }
-	v6()
-	d.sum = v5
-}
-
-func (d *desk) run8() {
-	d.mu.Lock()
-	v7, v8 := d.sum, d.ids[1]
-	v9, v10 := &v7, &v8
-	*v10 = 0
-	*v9 = d.n
-	d.sum = *v9 + v8
-	d.in = inner{x: d.in.x}
-	d.mu.Unlock()
-	d.mu.Lock()
-	for v11 := range 2 {
-		d.work8(v11)
-	}
-	for v12 := range 2 {
-		d.n = v12
-		slices.Sort(d.list)
-		v13, v14 := d.n, d.in.x
-		v15, v16 := &v13, &v14
-		*v16 = 2
-		d.sum = *v15 + v14
-	}
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.ids[7]++
-	d.mu.Unlock()
-	d.mu.Lock()
-	for v17 := range 2 {
-		d.n = v17
-		d.other[d.name] = len(d.list)
-	}
-	d.mu.Unlock()
-}
-
-func (d *desk) work9(by int) {
-	d.own.Lock()
-	defer d.own.Unlock()
-	d.in.x = 2
-}
-
-func (d *desk) help9_0(by int) {
 	d.in.x = d.named["a"]
-	d.in.y = 1
-}
-
-func (d *desk) help9_1(by int) {
-	d.list = append(d.list, d.sum)
-}
-
-func (d *desk) run9() {
-	d.mu.Lock()
-	d.in = inner{x: d.named["a"]}
-	d.name = "a"
-	d.in.x = 2
-	d.mu.Unlock()
-	d.mu.Lock()
-	v1 := 1
-	d.sum = v1
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.ok = d.open
-	delete(d.named, "b")
-	d.mu.Unlock()
-	d.mu.Lock()
-	v2 := 0
-	v3 := func() { v2 += d.ids[1] }
-	v3()
-	d.sum = v2
-	d.mu.Unlock()
-}
-
-func (d *desk) work10(by int) {
-	d.own.Lock()
-	defer d.own.Unlock()
-	v1 := d.in.x
-	d.sum = v1
-	if len(d.named) > 0 {
-		switch d.n {
-		case 0:
-			d.in.x = 1
-		default:
-			d.rows["a"][1] = by
-			d.rows["a"] = append(d.rows["a"], 5)
-			d.rows["a"][0] = 0
-		}
-		v2, v3 := d.ids[1], d.named["a"]
-		v4, v5 := &v2, &v3
-		*v5 = d.in.x
-		d.sum = *v4 + v3
-	}
-}
-
-func (d *desk) help10_0(by int) {
-	slices.Sort(d.list)
-	d.in.x = d.sum
-	d.in.y = d.ids[1]
-}
-
-func (d *desk) help10_1(by int) {
-	d.list = append(d.list, d.ids[1])
-}
-
-func (d *desk) run10() {
-	d.mu.Lock()
-	d.ids[7]++
-	d.in = inner{x: d.sum}
-	d.other["b"] = 0
-	d.mu.Unlock()
-	d.mu.Lock()
-	for v6 := range 2 {
-		d.work10(v6)
-	}
-	v7, v8 := 1, 1
-	v9, v10 := &v7, &v8
-	*v10 = 0
-	*v9 = d.ids[1]
-	d.sum = *v9 + v8
-	delete(d.other, "a")
-	d.mu.Unlock()
-	d.mu.Lock()
-	for v11 := range 2 {
-		d.work10(v11)
-	}
-	d.mu.Unlock()
-}
-
-func (d *desk) work11(by int) {
-	d.own.Lock()
-	v1 := d.sum
-	v2 := by >= 0
-	v3, v4 := v1, 0
-	v5, v6 := &v3, &v4
-	*v6 = 0
-	*v5 = 0
-	d.sum = *v5 + v4
-	d.seen = time.Now()
-	d.own.Unlock()
-	if v2 {
-		d.sum = v1
-	}
-}
-
-func (d *desk) help11_0(by int) {
-	d.named["a"] = len(d.list)
-}
-
-func (d *desk) help11_1(by int) {
-	d.name = "a"
-	if d.name == "" {
-		d.in.y = 2
-	} else {
-		d.n++
-	}
-}
-
-func (d *desk) run11() {
-	d.mu.Lock()
-	d.list = append(d.list, 0)
-	d.list[1] = d.sum
-	d.mu.Unlock()
-	d.mu.Lock()
-	switch 0 {
-	case 0:
-		delete(d.other, "a")
-		d.ids[d.n]++
-	default:
-		v7 := 2
-		d.sum = v7
-	}
-	v8, v9 := 0, d.ids[1]
-	v10, v11 := &v8, &v9
-	*v11 = d.named["a"]
-	*v10 = d.ids[1]
-	d.sum = *v10 + v9
-	d.in.y = 2
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.rows["a"][0] = 2
-	d.rows["a"] = append(d.rows["a"], 5)
-	d.rows["a"][1] = d.n
-	if d.ends.After(d.starts) {
-		d.in.x = 1
-		d.ok = d.ends.After(d.starts)
-	} else {
-		delete(d.named, "b")
-		d.list = append(d.list, d.named["a"])
-	}
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.other["a"] = len(d.list)
-	if d.ends.After(d.starts) {
-		slices.Sort(d.list)
-	}
-	d.mu.Unlock()
-}
-
-func (d *desk) work12(by int) {
-	d.own.Lock()
-	defer d.own.Unlock()
-	if d.n > 1 {
-		d.in = inner{x: d.in.x}
-		v1 := d.in.x
-		v2 := func() { v1 += d.sum }
-		v2()
-		d.sum = v1
-	} else {
-		d.n = d.sum
-		d.other["a"] = len(d.list)
-	}
-	d.in.x = 0
-}
-
-func (d *desk) help12_0(by int) {
-	d.named[d.name] = d.sum
-	d.n = d.in.x
-}
-
-func (d *desk) help12_1(by int) {
-	d.in.x = 1
-	switch d.ids[1] {
-	case 0:
-		d.n += 1
-	default:
-		d.in.x = d.sum
-		d.in.y = by
-	}
-}
-
-func (d *desk) run12() {
-	d.mu.Lock()
-	d.in.y = 2
-	d.in.y = 0
-	d.mu.Unlock()
-	d.mu.Lock()
-	if d.open {
-		slices.Sort(d.list)
-		if d.ok {
-			d.other["b"] = d.n
-		} else {
-			d.in = inner{x: d.sum}
-		}
-	}
 	d.in.y = d.sum
-	for v3 := range 3 {
-		d.work12(v3)
-	}
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.n = len(d.list)
-	d.mu.Unlock()
-}
-
-func (d *desk) work13(by int) {
-	d.own.Lock()
-	v1 := 1
-	v2 := by >= 0
-	d.sum = d.ids[1]
-	d.list = append(d.list, by)
-	d.own.Unlock()
-	if v2 {
-		d.sum = v1
-	}
-}
-
-func (d *desk) help13_0(by int) {
-	d.list[0] = 0
-	d.list = slices.Clone(d.list)
-	d.list[0] = 0
-}
-
-func (d *desk) help13_1(by int) {
-	d.rows["a"][0] = by
-	d.rows["a"] = d.rows["a"][:2]
-	d.rows["a"][1] = by
-	switch 0 {
-	case 0:
-		v3 := d.starts.After(d.ends)
-		if v3 {
-			slices.Sort(d.list)
-		}
-	default:
-		v4 := d.named["a"]
-		v4 = 2
-		d.sum = v4
-	}
-}
-
-func (d *desk) run13() {
-	d.mu.Lock()
-	d.in = inner{x: d.ids[1]}
-	for v5 := range 3 {
-		d.work13(v5)
-	}
-	d.mu.Unlock()
-	d.mu.Lock()
-	v6 := d.named["a"]
-	v6 = 0
-	d.sum = v6
-	d.seen = time.Now()
-	d.name = ""
-	d.mu.Unlock()
-	d.mu.Lock()
-	v7 := d.named["a"]
-	d.sum = v7
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.list[0] = d.ids[1]
-	d.list = append(d.list, 4)
-	d.list[0] = 0
-	d.mu.Unlock()
-}
-
-func (d *desk) work14(by int) {
-	d.own.RLock()
-	defer d.own.RUnlock()
-	d.name = "b"
-	d.rows["a"][0] = d.in.x
-	d.rows["a"] = make([]int, 3)
-	d.rows["a"][0] = d.in.x
-}
-
-func (d *desk) help14_0(by int) {
-	switch 0 {
-	case 0:
-		d.named["a"] = 0
-	default:
-		d.n++
-	}
-}
-
-func (d *desk) help14_1(by int) {
-	d.sum += 2
-}
-
-func (d *desk) run14() {
-	d.mu.Lock()
-	d.list[0] = 2
-	d.list = slices.Clone(d.list)
-	d.list[0] = 0
-	switch 2 {
-	case 0:
-		d.list = slices.Clone(d.list)
-	default:
-		for v1 := range d.list {
-			d.n = v1
-		}
-		d.name = ""
-	}
-	d.seen = time.Now()
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.help14_0(0)
-	d.in.x = 0
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.in.y = d.sum
-	for v2 := range 3 {
-		d.work14(v2)
-	}
-	d.mu.Unlock()
-}
-
-func (d *desk) work15(by int) {
-	d.own.RLock()
-	v1 := d.ids[1]
-	v2 := by >= 0
-	v3 := d.sum == 0
-	if v3 {
-		v4 := d.ids[1]
-		v5 := func() { v4 += d.named["a"] }
-		v5()
-		d.sum = v4
-	}
-	d.own.RUnlock()
-	if v2 {
-		d.sum = v1
-	}
-}
-
-func (d *desk) help15_0(by int) {
-	d.seen = time.Now()
-}
-
-func (d *desk) help15_1(by int) {
-	if d.n > 1 {
-		d.in = inner{x: by}
-	} else {
-		d.ok = true
-	}
-	d.ids[1]++
-}
-
-func (d *desk) run15() {
-	d.mu.Lock()
-	d.ok = d.sum == 0
-	d.in = inner{x: 1}
-	if len(d.named) < 2 {
-		for v6 := range d.named {
-			d.name = v6
-		}
-	}
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.help15_1(d.named["a"])
-	d.in.y = 1
-	d.mu.Unlock()
-	d.mu.Lock()
-	switch 0 {
-	case 0:
-		d.sum = d.in.x
-	default:
-		switch d.n {
-		case 0:
-			d.list[0] = 0
-			d.list = d.list[:1]
-			d.list[0] = d.ids[1]
-		default:
-			d.list = append(d.list, 2)
-		}
-		d.list[len(d.list)-1] = d.n
-	}
-	for v7 := range 2 {
-		d.work15(v7)
-	}
-	d.mu.Unlock()
-	d.mu.Lock()
-	v8 := d.in.x
-	v9 := func() { v8 += len(d.list) }
-	v9()
-	d.sum = v8
-	d.mu.Unlock()
-}
-
-func (d *desk) work16(by int) {
-	d.own.RLock()
-	v1 := d.named["a"]
-	v2 := by >= 0
-	switch v1 {
-	case 0:
-		d.seen = time.Now()
-	default:
-		d.seen = time.Now()
-	}
-	switch d.named["a"] {
-	case 0:
-		d.in.y = d.n
-	default:
-		d.open = d.starts.After(d.ends)
-	}
-	d.own.RUnlock()
-	if v2 {
-		d.sum = v1
-	}
-}
-
-func (d *desk) help16_0(by int) {
-	d.rows["a"][0] = by
-	d.rows["a"] = make([]int, 3)
-	d.rows["a"][0] = d.in.x
-	d.open = d.n > 1
-}
-
-func (d *desk) help16_1(by int) {
-	d.list[0] = d.named["a"]
-	d.list = d.list[:1]
-	d.list[0] = d.ids[1]
-	d.n = d.in.x
-}
-
-func (d *desk) run16() {
-	d.mu.Lock()
-	d.n += len(d.list)
-	d.named[d.name] = d.sum
-	d.mu.Unlock()
-	d.mu.Lock()
-	v3, v4 := 0, 1
-	v5, v6 := &v3, &v4
-	*v6 = d.n
-	d.sum = *v5 + v4
-	d.ok = len(d.named) > 0
-	d.in.x = 0
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.sum = d.in.x
-	d.mu.Unlock()
-}
-
-func (d *desk) work17(by int) {
-	d.own.RLock()
-	v1 := d.sum
-	v2 := by >= 0
-	switch d.n {
-	case 0:
-		d.n++
-	default:
-		v3, v4 := 0, d.named["a"]
-		v5, v6 := &v3, &v4
-		*v6 = d.n
-		d.sum = *v5 + v4
-	}
-	for v7 := range d.list {
-		d.n = v7
-	}
-	d.own.RUnlock()
-	if v2 {
-		d.sum = v1
-	}
-}
-
-func (d *desk) help17_0(by int) {
-	delete(d.other, "a")
-	d.in.y = by
-}
-
-func (d *desk) help17_1(by int) {
-	d.name = ""
-}
-
-func (d *desk) run17() {
-	d.mu.Lock()
-	d.in = inner{x: 2}
-	d.list = append(d.list, 0)
-	d.named[d.name] = 1
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.n += 0
-	d.mu.Unlock()
-	d.mu.Lock()
-	v8 := 0
-	d.sum = v8
-	d.mu.Unlock()
-}
-
-func (d *desk) work18(by int) {
-	d.own.Lock()
-	v1 := 2
-	v2 := by >= 0
-	d.list[0] = 1
-	d.list = slices.Clone(d.list)
-	d.list[0] = len(d.list)
-	d.own.Unlock()
-	if v2 {
-		d.sum = v1
-	}
-}
-
-func (d *desk) help18_0(by int) {
 	for v3 := range d.list {
 		d.n = v3
 	}
 }
 
-func (d *desk) help18_1(by int) {
-	v4 := d.n > 1
-	if v4 {
-		d.in.x = d.named["a"]
-	}
-	d.n = by
-}
-
-func (d *desk) run18() {
+func (d *desk) run8() {
 	d.mu.Lock()
-	for v5 := range d.list {
-		d.n = v5
+	d.before, d.last = d.last, 1
+	switch d.in.x {
+	case 0:
+		v4 := d.n
+		v4 = 0
+		d.sum = v4
+	default:
+		for v5 := range d.in.x % 3 {
+			d.n = v5
+			if len(d.named) < 4 {
+				for v6, v7 := range d.named {
+					if v7 > 0 {
+						d.sum = 1
+					} else {
+						d.sum = 1
+					}
+					delete(d.named, v6)
+				}
+			}
+		}
+		d.in.y = 0
 	}
+	if d.starts.After(d.ends) {
+		if d.name == "" {
+			for v8 := range 3 {
+				d.work8(v8)
+			}
+		} else {
+			d.n++
+		}
+	}
+	d.name = "a"
 	d.mu.Unlock()
 	d.mu.Lock()
-	delete(d.other, "a")
-	d.rows["a"][1] = d.in.x
-	d.rows["a"] = append(d.rows["a"], 5)
-	d.rows["a"][1] = 0
-	d.mu.Unlock()
-	d.mu.Lock()
+	d.before, d.last = d.last, 1
 	delete(d.named, "b")
-	delete(d.other, "b")
+	d.sum += d.ids[1]
+	d.in = inner{x: d.n}
 	d.mu.Unlock()
-}
-
-func (d *desk) work19(by int) {
-	d.own.Lock()
-	v1 := 1
-	v2 := by >= 0
-	d.open = d.ok
-	d.in = inner{x: by}
-	d.own.Unlock()
-	if v2 {
-		d.sum = v1
+	d.mu.Lock()
+	d.before, d.last = d.last, 1
+	d.help8_1(0)
+	select {
+	case <-d.left:
+		d.n = 3
+		if len(d.other) < 4 {
+			for v9, v10 := range d.other {
+				if v10 > 0 {
+					d.sum = 1
+				} else {
+					d.sum = 1
+				}
+				delete(d.other, v9)
+			}
+		}
+	case <-d.right:
+		d.n = 3
 	}
-}
-
-func (d *desk) help19_0(by int) {
-	v3 := d.n
-	v3 = d.in.x
-	d.sum = v3
-}
-
-func (d *desk) help19_1(by int) {
-	d.ids[7]++
-	d.sum = 1
-}
-
-func (d *desk) run19() {
-	defer d.help19_0(0)
-	d.mu.Lock()
-	slices.Sort(d.list)
-	d.help19_1(d.n)
+	d.n = d.in.x
 	d.mu.Unlock()
 	d.mu.Lock()
-	d.list = append(d.list, d.named["a"])
-	for v4 := range d.list {
-		d.n = v4
-	}
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.open = true
+	d.before, d.last = d.last, 1
+	d.rows["a"][0] = d.ids[1]
+	d.rows["a"] = make([]int, 3)
+	d.rows["a"][1] = 2
+	v11 := 1
+	v11 = d.named["a"]
+	d.sum = v11
 	d.mu.Unlock()
 }
 
-func (d *desk) work20(by int) {
-	d.own.Lock()
-	v1 := d.ids[1]
-	v2 := by >= 0
-	d.n = 0
-	d.sum = 0
-	d.own.Unlock()
-	if v2 {
-		d.sum = v1
-	}
-}
-
-func (d *desk) help20_0(by int) {
-	v3 := d.in.x
-	v3 = d.sum
-	d.sum = v3
-}
-
-func (d *desk) help20_1(by int) {
-	v4 := d.named["a"]
-	d.sum = v4
-	d.list = append(d.list, 2)
-}
-
-func (d *desk) run20() {
-	defer d.help20_0(d.ids[1])
+func (d *desk) with8() {
 	d.mu.Lock()
-	d.other["b"] = 0
-	d.list[0] = d.sum
-	d.list = d.list[:1]
+	d.before, d.last = d.last, 2
 	d.list[0] = d.in.x
-	d.list[0] = d.sum
-	d.list = append(d.list, 4)
+	d.in.y = 0
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.before, d.last = d.last, 2
 	d.list[0] = d.n
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.rows["a"][0] = len(d.list)
-	d.rows["a"] = append(d.rows["a"], 5)
-	d.rows["a"][0] = 0
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.in = inner{x: d.sum}
-	d.mu.Unlock()
-	d.mu.Lock()
-	d.list[0] = d.n
-	d.list = d.list[:1]
-	d.list[0] = d.sum
+	d.list = make([]int, 2)
+	d.list[0] = d.in.x
+	d.seen = time.Now()
 	d.mu.Unlock()
 }
