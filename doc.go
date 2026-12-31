@@ -123,8 +123,16 @@
 //   - [Introduction] for a walkthrough of logic races and a complete example.
 //   - [Reference] for every option, supported Go construct, and limit.
 //   - [Refusals] for reading refusal messages and writing stubs.
+//   - Coding agent skills: [go2tla-write-check] teaches an agent to write a
+//     check and prove that it can fail, and [go2tla-check-result] teaches it
+//     what to do with a violation, a refusal, or a search that stopped early.
+//     For the version your module pins, both are also under skills/ in the
+//     downloaded module directory that go list -m -f '{{.Dir}}'
+//     go.kenn.io/go2tla prints.
 //
 // [Introduction]: https://github.com/kenn-io/go2tla/blob/main/docs/introduction.md
 // [Reference]: https://github.com/kenn-io/go2tla/blob/main/docs/reference.md
 // [Refusals]: https://github.com/kenn-io/go2tla/blob/main/docs/refusals.md
+// [go2tla-write-check]: https://github.com/kenn-io/go2tla/blob/main/skills/go2tla-write-check/SKILL.md
+// [go2tla-check-result]: https://github.com/kenn-io/go2tla/blob/main/skills/go2tla-check-result/SKILL.md
 package go2tla

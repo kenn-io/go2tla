@@ -2,7 +2,17 @@
 
 [![Go Reference](https://pkg.go.dev/badge/go.kenn.io/go2tla.svg)](https://pkg.go.dev/go.kenn.io/go2tla)
 
-`go2tla` reads concurrent Go functions and tries every order their callers can run in, from an ordinary `go test`. You write the setup, the callers, and the rules in Go, and it reports a pass or the exact Go steps that broke a rule. Unlike `go test -race`, which reports data races only on the schedules a test run happens to take, `go2tla` checks every interleaving of the callers and start state you name, up to the state limit, and catches logic races even when every access holds a lock.
+**See the concurrency bug that sailed past `go test -race`, step by step, before production finds it.**
+
+You write the setup, the callers, and the rules in Go, and `go2tla` runs from an ordinary `go test`. It tries every order of the callers and start state you name, up to the state limit, and reports a pass or the exact Go steps that broke a rule. Unlike `go test -race`, which reports data races only on the schedules a test run happens to take, `go2tla` catches logic races even when every access holds a lock.
+
+Paste this to your coding agent:
+
+```text
+Set up go2tla from https://github.com/kenn-io/go2tla and read its skills.
+```
+
+Skills: [`go2tla-write-check`](skills/go2tla-write-check/SKILL.md) for writing a check and proving it can fail, and [`go2tla-check-result`](skills/go2tla-check-result/SKILL.md) for acting on a violation, a refusal, or a search that stopped early.
 
 New to `go2tla`? Start with the [Introduction](docs/introduction.md).
 
@@ -135,7 +145,7 @@ go tool go2tla doctor
 
 ### Let a coding agent write the check
 
-This repository ships two agent skills. [`go2tla-write-check`](skills/go2tla-write-check/SKILL.md) teaches an agent to write a check and prove that it can fail. [`go2tla-check-result`](skills/go2tla-check-result/SKILL.md) teaches it what to do with a violation, a refusal, or a search that stopped early.
+This repository ships two agent skills: [`go2tla-write-check`](skills/go2tla-write-check/SKILL.md) and [`go2tla-check-result`](skills/go2tla-check-result/SKILL.md).
 
 In Claude Code, install them as a plugin:
 
