@@ -260,6 +260,8 @@ func (p panicsOnce) read(ctx context.Context) (*scenario, error) {
 
 // A defect in the log costs the log. The check has the result it has without.
 func TestADefectInTheLogCostsTheLogOnly(t *testing.T) {
+	found, err := everystate.Find(t.Context(), os.Stderr)
+	Report(t, err)
 	counts := func(rule func(*tally) bool) Scenario[*tally] {
 		return Scenario[*tally]{
 			Setup:  func() *tally { return &tally{limit: 2} },
@@ -273,7 +275,7 @@ func TestADefectInTheLogCostsTheLogOnly(t *testing.T) {
 		if err := checkScenario(t.Context(), r, "", []Option{OneWay(&seen)}); (err == nil) != passes {
 			t.Errorf("want a pass: %v, got %v", passes, err)
 		}
-		if !strings.Contains(seen.Defect, want) || !strings.Contains(seen.Text(""), "has a defect, so this check ran without it") {
+		if !strings.Contains(seen.Defect, want) || !strings.Contains(seen.Text(""), "ran again without it. Please report how it stopped: "+seen.Defect) {
 			t.Errorf("want the defect %q, got %+v", want, seen)
 		}
 	}
@@ -284,8 +286,6 @@ func TestADefectInTheLogCostsTheLogOnly(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the wrapper around the checker is a shell script")
 	}
-	found, err := everystate.Find(t.Context(), os.Stderr)
-	Report(t, err)
 	// This one adds a name that is not there to the module, where it has marks.
 	broken := filepath.Join(t.TempDir(), "everystate")
 	WriteTestFile(t, broken, `#!/bin/sh
@@ -323,6 +323,8 @@ func (k *kept) drop() {
 // A log that has nothing to add to the model cannot have stopped the check, so
 // the check runs once.
 func TestAFailureWithoutMarksIsFoundOnce(t *testing.T) {
+	_, err := everystate.Find(t.Context(), os.Stderr)
+	Report(t, err)
 	check := Scenario[*kept]{
 		Setup:   func() *kept { return &kept{last: &guardedNode{}} },
 		Actors:  map[string]func(*kept){"Ann": (*kept).drop},
@@ -361,6 +363,8 @@ func (e endsAfterOne) read(ctx context.Context) (*scenario, error) {
 
 // Where the time runs out in the second run, the first result stands.
 func TestTheSecondRunHidesNoFailure(t *testing.T) {
+	_, err := everystate.Find(t.Context(), os.Stderr)
+	Report(t, err)
 	ctx, end := context.WithCancel(t.Context())
 	defer end()
 	check := Scenario[*kept]{
@@ -370,7 +374,7 @@ func TestTheSecondRunHidesNoFailure(t *testing.T) {
 	}
 	var reads int
 	var seen oneway.Report
-	err := checkScenario(ctx, endsAfterOne{check, &reads, end}, "", []Option{OneWay(&seen)})
+	err = checkScenario(ctx, endsAfterOne{check, &reads, end}, "", []Option{OneWay(&seen)})
 	if _, ok := errors.AsType[*checkerFailure](err); !ok || reads != 2 || seen.Defect != "" {
 		t.Errorf("want the failure of the first of two runs, got %v after %d, and %+v", err, reads, seen)
 	}

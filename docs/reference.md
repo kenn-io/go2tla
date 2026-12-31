@@ -836,7 +836,7 @@ Each cause stands above its places: the rule, the position, and the condition, o
 - **A value nobody sets.** No caller has code that sets it. These causes come last. A condition that can break the rule is named only while the value is 0, false, nil or empty, since anything else is a choice of `Setup`, such as a limit of 2. As the reason why another condition was not reached, any such value counts.
 - **An empty loop.** A `go2tla.All` loop had no object.
 
-It is silent in doubt: where code could set a value and did not, as a flag that marks a fault; for a count, an empty loop or a value of a loop's object behind a condition that went both ways, which hides states and objects; where a caller puts another object on the way to the value; for `sold > limit && open` when the first never held, since the lock may prevent it; for map entries, which a copy of the map may write, and values it does not follow (durations, `go2tla.Done`); and for conditions of nested `go2tla.All` loops read in another order than Go. Silence does not mean a rule was tested; `Reached` shows that a state was reached. Rules of a TLA+ contract and `Reached` functions are not covered.
+It is silent in doubt: where code could set a value and did not, as a flag that marks a fault; for a count, an empty loop or a value of a loop's object behind a condition that went both ways, which hides states and objects; where a caller puts another object on the way to the value; for `sold > limit && open` when the first never held, since the lock may prevent it; for map entries, which a copy of the map may write, and values it does not follow (durations, `go2tla.Done`, and numbers and texts where the check may not know one); and for conditions of nested `go2tla.All` loops read in another order than Go. Silence does not mean a rule was tested; `Reached` shows that a state was reached. Rules of a TLA+ contract and `Reached` functions are not covered.
 
 Then come conditions of the callers' code:
 
@@ -845,11 +845,11 @@ go2tla: the rules hold, but these conditions only ever went one way:
   shelf.go:27:5  s.left == 0  is never true
 ```
 
-No order took the other way, so the pass says nothing about the code behind it. `is never evaluated` means no caller reached it, and is omitted where another listed condition explains it. Conditions count across all callers. They are in the order of the source, never true before never false.
+No order took the other way, so the pass says nothing about the code behind it. `is never evaluated` means no caller reached it, and is omitted where another listed condition explains it. Conditions count across all callers. They appear in source order within three groups: never true, then never false, then never evaluated.
 
 Covered are `if` and `for` conditions, cases of a `switch` with or without a value, and each `&&` or `||` operand in them. Not covered are `select`, type switches, `range`, other boolean expressions, code in `_test.go` files (stubs too), followed library source, constant conditions and those only `Setup` runs. The last line, `not listed:`, counts comparisons of an error with `nil` that never saw an error (an error that always comes is listed); other comparisons with `nil`; constant `switch` cases; conditions behind these; and conditions in functions no caller came to, as one that fits a callback but is never passed.
 
-Each part shows at most ten places or conditions and counts any missing. `GO2TLA_ONE_WAY=all` shows every line, also those otherwise only counted or left out. If the checker's answer is missing or unreadable, the log says so. Should the log itself stop a check, the check runs again without it and says that it did. A rule that loops over pairs of objects takes longer with the log. In our runs with 30 objects it took two to three times as long.
+Each part shows at most ten places or conditions and counts any missing. `GO2TLA_ONE_WAY=all` shows every line, also those otherwise only counted or left out. If the checker's answer is missing or unreadable, the log says so. If a check stops with an error or a panic while the log is on, it runs once more without it. Unless that run stops the same way, its result counts, and the log says that the check ran without it and why. A rule that loops over pairs of objects takes longer with the log. In our runs with 30 objects it took two to three times as long.
 
 ### Calls outside the package
 

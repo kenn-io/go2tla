@@ -413,8 +413,8 @@ type Report struct {
 	Errors, Nils, Cases, Behind, Uncalled int
 	// Unread is set where the checker's answer is missing or cannot be read.
 	Unread bool
-	// Defect says what went wrong in go2tla where the log stopped the check,
-	// which then ran without it.
+	// Defect says how a check stopped that ran again without the log, and then
+	// did not stop that way.
 	Defect string
 }
 
@@ -426,7 +426,7 @@ const Most = 10
 // how to see the lines that were cut, and is "" to cut none.
 func (r Report) Text(more string) string {
 	if r.Defect != "" {
-		return "go2tla: the log of what the search did not see has a defect, so this check ran without it. Please report it: " + r.Defect
+		return "go2tla: this check stopped with the log of what the search did not see, and ran again without it. Please report how it stopped: " + r.Defect
 	}
 	if r.Unread {
 		return "go2tla: the rules hold, but the checker's answer about which conditions went only one way is missing or cannot be read"
