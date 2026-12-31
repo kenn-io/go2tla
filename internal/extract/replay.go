@@ -116,6 +116,8 @@ func (p *Program) Replay(actions []string, states []map[string]string) string {
 
 	var b strings.Builder
 	b.WriteString(module)
+	// The instructions are those of the search, with the marks of the log.
+	b.WriteString(p.marks.Start())
 	var dispatch []string
 	for _, index := range slices.Sorted(maps.Keys(needed)) {
 		var names []string

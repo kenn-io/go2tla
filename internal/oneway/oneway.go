@@ -152,10 +152,20 @@ func (m *Marks) Module() (module, config string) {
 	if m.Len() == 0 {
 		return "", ""
 	}
-	registers := fmt.Sprintf("(%d..%d)", first, m.last())
-	return fmt.Sprintf("ASSUME \\A i \\in %[2]s : TLCSet(i, FALSE)\n%[1]s == PrintT(<<\"%[1]s\", {i \\in %[2]s : ~TLCGet(i)}>>)%[3]s\n", name, registers, m.asks()),
+	return m.Start() + fmt.Sprintf("%[1]s == PrintT(<<\"%[1]s\", {i \\in %[2]s : ~TLCGet(i)}>>)%[3]s\n", name, m.registers(), m.asks()),
 		"POSTCONDITION " + name + "\n"
 }
+
+// Start returns the line that a module with marked instructions needs, also one
+// that asks for no answer: a mark reads its register before it sets it.
+func (m *Marks) Start() string {
+	if m.Len() == 0 {
+		return ""
+	}
+	return "ASSUME \\A i \\in " + m.registers() + " : TLCSet(i, FALSE)\n"
+}
+
+func (m *Marks) registers() string { return fmt.Sprintf("(%d..%d)", first, m.last()) }
 
 func (m *Marks) last() int { return first + 2*len(m.all) - 1 }
 
