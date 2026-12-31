@@ -454,6 +454,12 @@ func (b *box) weighty() {
 	b.setHit(len(raw) > 40)
 }
 
+// lengthy writes a number, and takes the length of its bytes.
+func (b *box) lengthy() {
+	raw := []byte(strconv.Itoa(number(b.in)))
+	b.setHit(len(raw) > 3)
+}
+
 // loaded takes the length of bytes a library gives, which is no text's.
 func (b *box) loaded() {
 	raw, _ := hex.DecodeString(b.in)

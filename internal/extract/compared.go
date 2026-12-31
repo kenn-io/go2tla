@@ -192,8 +192,8 @@ type flowRef struct {
 	// value. A way takes one such step, since each more would ask for another
 	// value: a branch that only a second one leads to may be left out.
 	inPlace bool
-	// size is set for the length of a []byte. It depends on a text the bytes are
-	// of, and not on what the policy makes up for an element.
+	// size is set for the length of a []byte. It depends on what the code made the
+	// bytes from, as a text, and not on the value of an element.
 	size bool
 }
 
@@ -570,7 +570,7 @@ func (f *flow) origins(refs []flowRef) flowOrigins {
 			continue
 		case madeUp:
 			from.key = from.key || r.key
-			if own, ok := f.facts.own[from]; !ok || r.size && !isString(own.t) {
+			if _, ok := f.facts.own[from]; !ok || r.size && !r.computed {
 				out.other = true // Not a number or a text, as an iterator.
 				continue
 			}
@@ -855,7 +855,7 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 		if isString(f.info.TypeOf(arg)) {
 			return f.changed(f.from(arg), flowStep{op: lengthOf})
 		} else if isBytes(f.info.TypeOf(arg)) {
-			refs := computed(f.from(arg))
+			refs := f.changed(f.from(arg), flowStep{op: lengthOf})
 			for i := range refs {
 				refs[i].size = true
 			}
