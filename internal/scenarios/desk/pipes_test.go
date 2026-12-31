@@ -13,18 +13,20 @@ import (
 func TestAWaitEndsWithWhatTheCallerWaitedFor(t *testing.T) {
 	for name, test := range map[string]struct {
 		first, second func(*Pipe)
+		setup         func() *Pipe
 		want          string
 	}{
-		"a send that a select takes":  {(*Pipe).Send, (*Pipe).Take, "Ann's wait is over: its send of 5 went through\n"},
-		"a select that gets a number": {(*Pipe).Take, (*Pipe).Send, "Ann's wait is over: it receives 5, case 2 of its select\n"},
-		"a receive":                   {(*Pipe).Wait, (*Pipe).Send, "Ann's wait is over: it receives 5\n"},
+		"a send that a select takes":  {(*Pipe).Send, (*Pipe).Take, newPipe, "Ann's wait is over: its send of 5 went through\n"},
+		"a select that gets a number": {(*Pipe).Take, (*Pipe).Send, newPipe, "Ann's wait is over: it receives 5, case 2 of its select\n"},
+		"a select with a nil channel": {(*Pipe).Take, (*Pipe).Send, halfPipe, "Ann's wait is over: it receives 5, case 2 of its select\n"},
+		"a receive":                   {(*Pipe).Wait, (*Pipe).Send, newPipe, "Ann's wait is over: it receives 5\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Bob goes first in some orders, and then it is he who waits.
 			var texts []string
 			for _, rule := range []func(*Pipe) bool{annDone, bobDone} {
 				v := scenariotest.Printed(t, go2tla.Scenario[*Pipe]{
-					Setup: newPipe, Actors: map[string]func(*Pipe){"Ann": test.first, "Bob": test.second}, Rules: map[string]func(*Pipe) bool{"Rule": rule},
+					Setup: test.setup, Actors: map[string]func(*Pipe){"Ann": test.first, "Bob": test.second}, Rules: map[string]func(*Pipe) bool{"Rule": rule},
 				}, "Rule")
 				texts = append(texts, strings.Join(v.Steps, "\n"))
 			}

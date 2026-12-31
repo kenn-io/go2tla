@@ -215,19 +215,24 @@ func TestEqualLocksStayApart(t *testing.T) {
 // send on it, which then panic.
 func TestAClosedChannelEndsAWait(t *testing.T) {
 	p := newProgram(t)
-	state := func(closed, receivers, senders, wake string) map[string]string {
+	// The channel of a Done method in another package has no type.
+	const doneID = "done-chan@p.go:9#A.1"
+	p.objects[doneID] = extract.Object{Kind: extract.ChanObject, Name: "done-chan", Number: "A.1"}
+	state := func(id, closed, receivers, senders, wake string) map[string]string {
 		return map[string]string{
-			"goHeap":   fmt.Sprintf("(%q :> [buf |-> <<>>, cap |-> 0, closed |-> %s, rq |-> <<%s>>, sq |-> <<%s>>])", callsID, closed, receivers, senders),
+			"goHeap":   fmt.Sprintf("(%q :> [buf |-> <<>>, cap |-> 0, closed |-> %s, rq |-> <<%s>>, sq |-> <<%s>>])", id, closed, receivers, senders),
 			"goLocals": "[A |-> <<>>]", "goPC": "[A |-> 0]", "goWake": "[A |-> " + wake + "]",
 		}
 	}
-	for want, test := range map[string]struct{ receivers, senders, wake string }{
-		"A's wait is over: the channel it receives from was closed": {`[g |-> "A", c |-> 1]`, "", "<<1, 0, FALSE, FALSE>>"},
-		"A's wait is over: the channel it sends on was closed":      {"", `[g |-> "A", c |-> 1, v |-> 5]`, "<<1, 0, FALSE, TRUE>>"},
+	const receives, sends = "A's wait is over: the channel it receives from was closed", "A's wait is over: the channel it sends on was closed"
+	for _, test := range []struct{ id, receivers, senders, wake, want string }{
+		{callsID, `[g |-> "A", c |-> 1]`, "", "<<1, 0, FALSE, FALSE>>", receives},
+		{callsID, "", `[g |-> "A", c |-> 1, v |-> 5]`, "<<1, 0, FALSE, TRUE>>", sends},
+		{doneID, `[g |-> "A", c |-> 1]`, "", "<<1, 0, FALSE, FALSE>>", receives},
 	} {
-		before, after := state("FALSE", test.receivers, test.senders, "<<>>"), state("TRUE", "", "", test.wake)
-		if text := joined(New(p, []map[string]string{before, after}, times).Changes(before, after)); !strings.Contains(text, want) {
-			t.Errorf("got\n%s\nwant %s", text, want)
+		before, after := state(test.id, "FALSE", test.receivers, test.senders, "<<>>"), state(test.id, "TRUE", "", "", test.wake)
+		if text := joined(New(p, []map[string]string{before, after}, times).Changes(before, after)); !strings.Contains(text, test.want) {
+			t.Errorf("%s: got\n%s\nwant %s", test.id, text, test.want)
 		}
 	}
 }

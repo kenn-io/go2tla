@@ -212,7 +212,6 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 			r.Ran(ran)
 			return r
 		}
-		steps := reader()
 		// The checker is that of the search, whatever the environment names when
 		// somebody prints the text.
 		bin, missing := checker(ctx)
@@ -228,8 +227,11 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 			// The test may be over by the time somebody prints it.
 			later := context.WithoutCancel(ctx)
 			v.Printed = &Printed{tell: func() ([]string, []string, bool) { return told(labels, reader, follow(later)) }}
-			steps.Unprinted()
-			v.Steps, v.Final = steps.Text(labels)
+			v.Steps, v.Final, _ = told(labels, func() *steptext.Reader {
+				r := reader()
+				r.Unprinted()
+				return r
+			}, func() (map[int][]extract.Ran, string) { return nil, "" })
 		} else {
 			v.Steps, v.Final, _ = told(labels, reader, follow(ctx))
 		}
@@ -251,10 +253,23 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 			v.State["fatal error"] = message
 		}
 		if v.Status == "deadlock" {
+			var steps *steptext.Reader
+			holder := func(actor string) (text string) {
+				defer func() {
+					// As in told: the violation stays.
+					if why := recover(); why != nil {
+						text = oneLine(fmt.Sprintf(" (go2tla failed to say who has it: %v)", why))
+					}
+				}()
+				if steps == nil {
+					steps = reader()
+				}
+				return steps.Holder(actor)
+			}
 			for _, actor := range p.Runners() {
 				if pc, ok := counter(final["goPC"], actor); ok {
 					if stop, ok := p.StopAt(actor, pc); ok {
-						v.Waiting = append(v.Waiting, fmt.Sprintf("%s waits at %s  %s%s", actor, stop.Pos, stop.Text, cmp.Or(steps.Holder(actor), []string{"", "", ", for the readers to leave"}[stop.Part])))
+						v.Waiting = append(v.Waiting, fmt.Sprintf("%s waits at %s  %s%s", actor, stop.Pos, stop.Text, cmp.Or(holder(actor), []string{"", "", ", for the readers to leave"}[stop.Part])))
 					}
 				}
 			}

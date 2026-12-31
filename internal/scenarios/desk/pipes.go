@@ -8,6 +8,9 @@ type Pipe struct {
 
 func newPipe() *Pipe { return &Pipe{left: make(chan int), right: make(chan int)} }
 
+// halfPipe has one side that never gives anything.
+func halfPipe() *Pipe { return &Pipe{right: make(chan int)} }
+
 // Send waits for somebody to take its number.
 func (p *Pipe) Send() { p.right <- 5 }
 

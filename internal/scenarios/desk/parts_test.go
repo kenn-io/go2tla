@@ -140,8 +140,10 @@ func TestAWriteToASharedArrayShows(t *testing.T) {
 			text := strings.Join(scenariotest.Printed(t, go2tla.Scenario[*Shelf]{
 				Setup: threeItems, Actors: test.actors, Rules: map[string]func(*Shelf) bool{"Rule": test.rule},
 			}, "Rule").Steps, "\n")
-			if !strings.Contains(text, "Shelf.items: [1, 2, 3] -> [1, 3]") || strings.Contains(text, "[1]: 2 -> 3  (parts.go:127)") != test.shows && strings.Contains(text, "Shelf.items[1] ([]int#1): 2 -> 3  (parts.go:127)") != test.shows ||
-				strings.Count(text, "2 -> 3") > 1 {
+			// The element is named by the slice where that alone has a name.
+			shows := strings.Contains(text, "[]int#1[1]: 2 -> 3  (parts.go:127)") || strings.Contains(text, "Shelf.items[1] ([]int#1): 2 -> 3  (parts.go:127)") ||
+				strings.Contains(text, "Shelf.items[1]: 2 -> 3  (parts.go:127)")
+			if !strings.Contains(text, "Shelf.items: [1, 2, 3] -> [1, 3]") || shows != test.shows || strings.Count(text, "2 -> 3") > 1 {
 				t.Errorf("want the write to the shared array: %v\n%s", test.shows, text)
 			}
 		})

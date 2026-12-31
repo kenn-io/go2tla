@@ -998,14 +998,14 @@ func (s *step) woken(actor string, n *node) string {
 	if len(n.items) != 4 {
 		return actor + " is woken with " + s.raw(n.text, 0)
 	}
-	entries := 0
 	var sends, receives bool
 	var elem types.Type
 	for i, key := range s.was.heap.keys {
 		id, _ := tla.Unquote(key)
 		o := s.Reader.object(id)
-		c, isChan := under[*types.Chan](o.Type)
-		if o.Kind != extract.ChanObject || !isChan {
+		if o.Kind == extract.StructObject {
+			// Only a channel has the queues. One that stands for the Done of a
+			// context of another package has no type.
 			continue
 		}
 		for _, queue := range []string{"rq", "sq"} {
@@ -1019,8 +1019,10 @@ func (s *step) woken(actor string, n *node) string {
 				if !ok1 || !ok2 || who.text != strconv.Quote(actor) {
 					continue
 				}
-				if entries++; at.text == n.items[0].text {
-					elem = c.Elem()
+				if at.text == n.items[0].text {
+					if c, ok := under[*types.Chan](o.Type); ok {
+						elem = c.Elem()
+					}
 					sends, receives = sends || queue == "sq", receives || queue == "rq"
 				}
 			}
@@ -1043,7 +1045,7 @@ func (s *step) woken(actor string, n *node) string {
 	if text == "" {
 		return fmt.Sprintf("%s is woken with case %s: %s, given %v, open %v", actor, n.items[0].text, value, gave, open)
 	}
-	if entries > 1 {
+	if stop, _ := s.p.StopAt(actor, s.was.pc(actor)); strings.HasPrefix(stop.Text, "select") {
 		text += ", case " + n.items[0].text + " of its select"
 	}
 	return actor + "'s wait is over: " + text
