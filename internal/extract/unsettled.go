@@ -71,8 +71,8 @@ func splits(values []flowConst, op token.Token, y flowConst) bool {
 		slices.ContainsFunc(values, func(x flowConst) bool { return !x.holds(op, y) })
 }
 
-// oneAnswer reports that x op y has one answer for every x the steps make of a
-// value of the type t, as n < 0 of an unsigned n, or min(n, 100) > 100.
+// oneAnswer reports that x op y has one answer for every x of the type t the steps
+// come to, as n < 0 of an unsigned n, or min(n, 100) > 100.
 func oneAnswer(t types.Type, steps *flowStep, op token.Token, y flowConst) bool {
 	if y.isText {
 		return steps == nil && y.text == "" && (op == token.LSS || op == token.GEQ)
@@ -135,7 +135,7 @@ func (l *lowerer) unsettled(node ast.Node, t types.Type, a, b string) (cond, why
 				elements := made.madeUp == other.madeUp && seen.facts.own[made.madeUp].array
 				if elements || !slices.ContainsFunc(against, func(v flowConst) bool { return splits(values, op, v) }) &&
 					!slices.ContainsFunc(values, func(v flowConst) bool { return splits(against, flipped(op), v) }) {
-					add(made, values, "("+l.reached(made, values, x, t, a)+" /\\ "+l.reached(other, against, y, t, b)+")")
+					add(made, values, "("+l.among(t, a, values)+" /\\ "+l.among(t, b, against)+")")
 				}
 			}
 			if known && len(y.consts) == 0 && !y.other {
@@ -146,7 +146,7 @@ func (l *lowerer) unsettled(node ast.Node, t types.Type, a, b string) (cond, why
 				// The policy's own text shows that it made this one up.
 				when = `(\E goAt \in 1..(Len(` + a + `) - 5) : SubSeq(` + a + `, goAt, goAt + 5) = "{text}")`
 			} else if known {
-				if when = l.settles(made, values, t, op, y, l.reached(made, values, x, t, a), b); when == "" {
+				if when = l.settles(made, values, t, op, y, a, b); when == "" {
 					continue
 				}
 			}
@@ -187,31 +187,16 @@ func (v flowConst) shown() string {
 	return fmt.Sprint(v.number)
 }
 
-// reached gives the condition that a, whose origins are x, comes from made, which
-// is one of values there. After a min or max it may be another operand, chosen in
-// place of the value.
-func (l *lowerer) reached(made flowMade, values []flowConst, x flowOrigins, t types.Type, a string) string {
-	if made.steps.chosen() {
-		if x.other {
-			return "TRUE"
-		}
-		values = slices.Clone(values)
-		for _, c := range x.consts {
-			if c.isText == isString(t) {
-				values = append(values, c)
-			}
-		}
+// settles gives the condition that a is one of values, those of made, and that
+// a op b has one answer for all of them, or "" where that never holds.
+func (l *lowerer) settles(made flowMade, values []flowConst, t types.Type, op token.Token, y flowOrigins, a, b string) string {
+	of := t
+	if made.steps == nil {
+		of = l.seen().facts.own[made.madeUp].t
 	}
-	return l.among(t, a, values)
-}
-
-// settles gives the condition reached, and that a op b has one answer for all of
-// values, or "" where that never holds.
-func (l *lowerer) settles(made flowMade, values []flowConst, t types.Type, op token.Token, y flowOrigins, reached, b string) string {
-	own := l.seen().facts.own[made.madeUp].t
 	var open []flowConst
 	for _, c := range y.consts {
-		if !splits(values, op, c) && !oneAnswer(own, made.steps, op, c) {
+		if !splits(values, op, c) && !oneAnswer(of, made.steps, op, c) {
 			open = append(open, c)
 		}
 	}
@@ -219,14 +204,14 @@ func (l *lowerer) settles(made flowMade, values []flowConst, t types.Type, op to
 		if len(open) == 0 {
 			return ""
 		}
-		return "(" + reached + " /\\ " + l.among(t, b, open) + ")"
+		return "(" + l.among(t, a, values) + " /\\ " + l.among(t, b, open) + ")"
 	}
 	holds := l.same(t, "goTried", b)
 	if op != token.EQL && op != token.NEQ {
 		holds = l.inOrder(t, op, "goTried", b)
 	}
 	set := literals(values)
-	return "(" + reached + " /\\ ~((\\E goTried \\in " + set + " : " + holds + ") /\\ (\\E goTried \\in " + set + " : ~(" + holds + "))))"
+	return "(" + l.among(t, a, values) + " /\\ ~((\\E goTried \\in " + set + " : " + holds + ") /\\ (\\E goTried \\in " + set + " : ~(" + holds + "))))"
 }
 
 func literals(values []flowConst) string {

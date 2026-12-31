@@ -195,6 +195,9 @@ type flowRef struct {
 	// size is set for the length of a []byte. It depends on what the code made the
 	// bytes from, as a text, and not on the value of an element.
 	size bool
+	// either is set for what min or max gives of two operands that are no constants.
+	// One may stand in place of the other, so arithmetic on it is computed.
+	either bool
 }
 
 type resultOf struct {
@@ -219,9 +222,8 @@ type flowStep struct {
 	by     flowConst
 	// left is set where the constant is the left operand.
 	left bool
-	// open is set for a min or max with an operand that is no constant, whose
-	// result may be that operand.
-	open bool
+	// kind is the type of a min or max.
+	kind types.BasicKind
 	n    int
 }
 
@@ -263,7 +265,10 @@ func (f *flow) after(first, next *flowStep) *flowStep {
 func (f *flow) changed(refs []flowRef, s flowStep) []flowRef {
 	out := slices.Clone(refs)
 	for i, r := range out {
-		if !r.computed {
+		switch {
+		case r.either && !s.bounds():
+			out[i].steps, out[i].computed = nil, true
+		case !r.computed:
 			out[i].steps = f.after(r.steps, &s)
 		}
 	}
@@ -279,9 +284,6 @@ func (s *flowStep) apply(v flowConst) (flowConst, bool) {
 	v, ok := s.before.apply(v)
 	if !ok {
 		return v, false
-	}
-	if s.open {
-		return v, true
 	}
 	if s.op == lengthOf {
 		return flowConst{number: int64(len(v.text))}, v.isText
@@ -350,7 +352,8 @@ func (s *flowStep) added() (int64, bool) {
 func (f *flow) then(r, next flowRef) flowRef {
 	next.inPlace = next.inPlace || r.inPlace
 	next.size = next.size || r.size
-	next.computed = r.computed || next.computed
+	next.computed = r.computed || next.computed || next.either && r.steps.moves()
+	next.either = next.either || r.either
 	if !next.computed {
 		next.steps = f.after(next.steps, r.steps)
 		next.computed = next.steps != nil && next.steps.n > maxFlowSteps
@@ -525,7 +528,7 @@ func (s *flowStep) equal(other *flowStep) bool {
 	if s == nil || other == nil {
 		return s == other
 	}
-	return s.op == other.op && s.by == other.by && s.left == other.left && s.open == other.open && s.before.equal(other.before)
+	return s.op == other.op && s.by == other.by && s.left == other.left && s.kind == other.kind && s.before.equal(other.before)
 }
 
 func (x flowOrigins) meets(op token.Token, y flowOrigins, demands map[madeUp]demand) {
@@ -977,39 +980,47 @@ func (f *flow) chosen(call *ast.CallExpr, op token.Token) []flowRef {
 		}
 		refs = append(refs, from...)
 	}
-	if others > 1 {
-		refs = f.changed(refs, flowStep{op: op, open: true})
+	kind := types.Invalid
+	if t, ok := f.info.TypeOf(call).Underlying().(*types.Basic); ok {
+		kind = t.Kind()
 	}
 	for _, by := range bounds {
-		refs = f.changed(refs, flowStep{op: op, by: by})
+		refs = f.changed(refs, flowStep{op: op, by: by, kind: kind})
+	}
+	if others > 1 {
+		for i := range refs {
+			refs[i].either = true
+		}
 	}
 	return refs
 }
 
-// chosen reports a min or max among the steps that may give another operand.
-func (s *flowStep) chosen() bool { return s != nil && (s.open || s.before.chosen()) }
+// bounds reports a step that is min or max.
+func (s *flowStep) bounds() bool { return s.op == smallerOf || s.op == largerOf }
 
-// within gives the least and the largest number the steps make of one of type t.
+// moves reports a step that is not.
+func (s *flowStep) moves() bool { return s != nil && (!s.bounds() || s.before.moves()) }
+
+// within gives the least and the largest number of the type t the steps come to. A
+// bound counts where t holds all it leaves, since a conversion may wrap the rest.
 func (s *flowStep) within(t types.Type) (least, most int64) {
-	if s == nil {
-		return bounds(t)
+	least, most = math.MinInt64, math.MaxInt64
+	if b, ok := t.Underlying().(*types.Basic); ok && b.Kind() != types.Invalid {
+		least, most = bounds(b)
 	}
-	switch s.op {
-	case lengthOf:
-		return 0, math.MaxInt64
-	case smallerOf, largerOf:
-		least, most = s.before.within(t)
-		switch {
-		case s.open && s.op == smallerOf:
-			return math.MinInt64, most
-		case s.open:
-			return least, math.MaxInt64
-		case s.op == smallerOf:
-			return min(least, s.by.number), min(most, s.by.number)
-		}
-		return max(least, s.by.number), max(most, s.by.number)
+	if s == nil || !s.bounds() {
+		return least, most
 	}
-	return math.MinInt64, math.MaxInt64
+	from, to := s.before.within(types.Typ[s.kind])
+	if s.op == smallerOf {
+		from, to = min(from, s.by.number), min(to, s.by.number)
+	} else {
+		from, to = max(from, s.by.number), max(to, s.by.number)
+	}
+	if from < least || to > most {
+		return least, most
+	}
+	return from, to
 }
 
 // sameKind reports a call as slices.Max(xs), whose result is an element.

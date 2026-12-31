@@ -157,6 +157,8 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 		"a product of a maximum":  {(*box).clamped, "3", "max(number(b.in), 2) * 10 > 25 at compared.go"},
 		"a bound in a variable":   {(*box).clampedLater, "3", "max(number(b.in), floor) * 10 > 25 at compared.go"},
 		"a bound in a field":      {(*box).clampedByLimit, "3", "max(number(b.in), b.limit) * 10 > 25 at compared.go"},
+		"a rest of a bound":       {(*box).clampedRest, "4", "max(number(b.in), floor) % 3 == 1 at compared.go"},
+		"a bound that wraps":      {(*box).narrowed, "128", "int8(max(number(b.in), 0)) < 0 at compared.go"},
 		"a bound a call gives":    {(*box).clampedByLength, "3", "max(number(b.in), len(waiting)) * 10 > 25 at compared.go"},
 		"text of a String method": {(*box).labelled, "on", "compares what the code computes from"},
 		"a length":                {(*box).long, "a text of more than forty characters, in all", "len(strings.TrimSpace(b.in)) > 40 at compared.go"},

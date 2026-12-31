@@ -485,11 +485,20 @@ func (b *box) clampedByLength() {
 	b.setHit(max(number(b.in), len(waiting))*10 > 25)
 }
 
+// clampedRest has a remainder of 1 for no number the check tries.
+func (b *box) clampedRest() {
+	floor := 2
+	b.setHit(max(number(b.in), floor)%3 == 1)
+}
+
+// narrowed wraps a number past the bound below zero.
+func (b *box) narrowed() { b.setHit(int8(max(number(b.in), 0)) < 0) }
+
 // peaked keeps the largest of two, which has a value on each side of 5.
 func (b *box) peaked() {
 	peak := number(b.other)
 	peak = max(peak, number(b.in))
-	b.setHit(peak+1 > 5)
+	b.setHit(peak > 5)
 }
 
 // ranged can be neither below nor above its bounds.
