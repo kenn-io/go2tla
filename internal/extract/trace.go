@@ -322,10 +322,18 @@ func (p *Program) globalObject(id string) (Object, bool) {
 	return o, true
 }
 
-// table looks up a value that a variable of the scenario's package holds and
-// nothing changes. A map has its keys, and an error has a text.
+// table looks up a value that a package's variable holds and nothing changes.
+// A map has its keys, and an error has a text. A variable of another package
+// is named with its import path.
 func (p *Program) table(name string) (Object, bool) {
-	v, ok := p.home.Scope().Lookup(name).(*types.Var)
+	pkg, short := p.home, name
+	if dot := strings.LastIndex(name, "."); dot >= 0 {
+		pkg, short = imported(p.home, name[:dot], map[*types.Package]bool{}), name[dot+1:]
+	}
+	if pkg == nil {
+		return Object{}, false
+	}
+	v, ok := pkg.Scope().Lookup(short).(*types.Var)
 	if !ok {
 		return Object{}, false
 	}
@@ -337,6 +345,22 @@ func (p *Program) table(name string) (Object, bool) {
 		o.Kind = ErrorObject
 	}
 	return o, true
+}
+
+// imported finds a package that another one imports, itself or through others.
+func imported(from *types.Package, path string, seen map[*types.Package]bool) *types.Package {
+	seen[from] = true
+	for _, pkg := range from.Imports() {
+		if pkg.Path() == path {
+			return pkg
+		}
+		if !seen[pkg] {
+			if found := imported(pkg, path, seen); found != nil {
+				return found
+			}
+		}
+	}
+	return nil
 }
 
 // homePrefix is what the names of the scenario's package start with where
