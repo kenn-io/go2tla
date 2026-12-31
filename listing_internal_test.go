@@ -1,6 +1,7 @@
 package go2tla
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -24,7 +25,12 @@ func TestTheListingSharesTheBuildOfTheTestBinary(t *testing.T) {
 	packages.Visit([]*packages.Package{b.root}, nil, func(p *packages.Package) { exports[p.PkgPath] = p.ExportFile })
 	settings, _ := buildSettings()
 	trimmed := settings["-trimpath"] == "true"
-	out, err := exec.CommandContext(t.Context(), "go", "list", "-export", "-trimpath="+strconv.FormatBool(trimmed), "-f", "{{.Export}}", "sync").Output()
+	// The tags, -race and the like are the binary's own here too.
+	own := building()
+	args := append([]string{"list", "-export", "-trimpath=" + strconv.FormatBool(trimmed)}, own.flags...)
+	cmd := exec.CommandContext(t.Context(), "go", append(args, "-f", "{{.Export}}", "sync")...)
+	cmd.Env = append(os.Environ(), own.env...)
+	out, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)
 	}
