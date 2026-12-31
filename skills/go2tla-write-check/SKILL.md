@@ -207,7 +207,7 @@ Done when you have read the result of every test in its final form, the control 
 
 If the real function breaks the rule, you have found a bug, and that test stays red until the code is fixed. Show in a second test that the scenario can pass: `Verify` it on a copy with the missing protection put back, and show that the copy still reaches the states of step 6. Once the code is fixed, drop that copy and keep the old form as the control.
 
-In CI the ordinary `go test ./...` runs the check. The job must install the checker: with `CI` set a missing one fails the test, and elsewhere the test skips and the package still says `ok`.
+In CI the ordinary `go test ./...` runs the check. The first check fetches the checker from github.com, so the job needs no step for it. With `CI` set a test without a checker fails, and elsewhere it skips and the package still says `ok`.
 
 ## 9. Say what it proves
 

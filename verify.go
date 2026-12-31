@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"golang.org/x/tools/go/cfg"
 
+	"go.kenn.io/go2tla/internal/everystate"
 	"go.kenn.io/go2tla/internal/telemetry"
 	"go.kenn.io/go2tla/internal/tla"
 )
@@ -68,14 +69,17 @@ func expected(t testing.TB, err error, contract, name string) *Violation {
 	return nil
 }
 
-// ErrNoChecker reports that the Everystate executable is not installed, so
-// nothing was checked. Verify and ExpectViolation skip the test for it, unless
-// the CI or GO2TLA_REQUIRE_EVERYSTATE environment variable is set: a
-// missing checker must not pass where the result gates a merge.
-var ErrNoChecker = errors.New("everystate is not installed")
+// ErrNoChecker reports that there is no Everystate checker to run, so nothing
+// was checked: this machine has none and it could not be fetched. Verify and
+// ExpectViolation skip the test for it, unless the CI or
+// GO2TLA_REQUIRE_EVERYSTATE environment variable is set: a missing checker must
+// not pass where the result gates a merge.
+var ErrNoChecker = everystate.ErrNone
 
-// Version is the Everystate release this package is tested against.
-const Version = "0.4.14"
+// Version is the Everystate release this package runs. The first check on a
+// machine fetches it from GitHub into the user's cache directory, unless PATH
+// has the same release. EVERYSTATE_BIN names another checker to run.
+const Version = everystate.Version
 
 func unchecked(t testing.TB, err error) {
 	t.Helper()
@@ -545,7 +549,7 @@ func counter(pcs, actor string) (int, bool) {
 }
 
 // Check generates a fresh GoFlow module and checks it against contract (.tla)
-// with the sibling .cfg. EVERYSTATE_BIN can override the executable on PATH.
+// with the sibling .cfg. See Version for the checker it runs.
 // It returns an *Unfinished error for a search that finds more than
 // DefaultMaxStates distinct states; MaxStates changes that limit.
 func Check(ctx context.Context, model Model, contract string, opts ...Option) (err error) {

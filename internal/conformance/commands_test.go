@@ -1,16 +1,17 @@
 package conformance
 
 import (
-	"cmp"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
+
+	"go.kenn.io/go2tla/internal/everystate"
 )
 
 func requireChecker(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath(cmp.Or(os.Getenv("EVERYSTATE_BIN"), "everystate")); err != nil {
+	if _, err := everystate.Find(t.Context(), os.Stderr); err != nil {
 		if os.Getenv("CI") != "" || os.Getenv("GO2TLA_REQUIRE_EVERYSTATE") != "" {
 			t.Fatal(err)
 		}

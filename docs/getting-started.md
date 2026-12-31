@@ -5,10 +5,9 @@
 ## Prerequisites
 
 1. **Go 1.27.5 or later**, as [`go.mod`](../go.mod) requires.
-2. **Everystate 0.4.14** on `PATH`. In a checkout of this repository, [`mise.toml`](../mise.toml) pins it and `mise install` puts it there. In your own repository, add `"github:mattzcarey/everystate" = "0.4.14"` under `[tools]` in its `mise.toml`. `EVERYSTATE_BIN=/absolute/path/to/everystate` selects another executable.
-3. **Optional:** `golangci-lint` v2.14.0, to build the [`go2tla` linter plugin](../lint/plugin.go).
+2. **Optional:** `golangci-lint` v2.14.0, to build the [`go2tla` linter plugin](../lint/plugin.go).
 
-Without the checker, `Verify` skips the test and says how to install it. It fails instead when `CI` or `GO2TLA_REQUIRE_EVERYSTATE` is set.
+The first check fetches [Everystate](https://github.com/mattzcarey/everystate) 0.4.14 into your user cache directory and reuses it on later runs. When no checker is available, `Verify` skips the test and says why and what to do. It fails instead when `CI` or `GO2TLA_REQUIRE_EVERYSTATE` is set. See [Running the checker](reference.md#running-the-checker) for cache directories, `EVERYSTATE_BIN`, checksum verification, proxy settings and supported platforms.
 
 Pass `-count=1` to `go test` when a check reads source outside the package or after you change the checker, so Go's test cache cannot return an old result.
 
@@ -16,10 +15,9 @@ To add a check to a repository you already have, [the adoption guide](adopting.m
 
 ## Step 1: Run a passing check and a deliberate failure
 
-To get a checkout, run `gh repo clone kenn-io/go2tla`. From the checkout root, install the checker and run the tests of the root package.
+To get a checkout, run `gh repo clone kenn-io/go2tla`. From the checkout root, run the tests of the root package.
 
 ```sh
-mise install
 go test -count=1 -v -run '^TestQueuedWorker$' .
 ```
 

@@ -48,10 +48,11 @@ fails on any skip. Leave build errors to CI. It runs `gofmt`, `go vet` and
 
 ## Trusted input and the checker
 
-Trust the developer's files, contract, config and checker selected by
-`PATH` or `EVERYSTATE_BIN`. Claims about flags, statuses or JSON need
-`everystate -help` output from the pinned release or its source at
-https://github.com/mattzcarey/everystate/tree/v0.4.14.
+Trust the developer's files, contract, config and a checker selected by
+`PATH` or `EVERYSTATE_BIN`. The copy `internal/everystate` fetches is not
+trusted before its checksum matches. Claims about flags, statuses or JSON
+need `everystate -help` output from the release `go2tla.Version` names or
+its source at that tag of https://github.com/mattzcarey/everystate.
 
 ## Workflows
 

@@ -5,7 +5,6 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -21,6 +20,7 @@ import (
 	"strings"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/everystate"
 )
 
 const usage = `go2tla helps write a check for Go code that already exists.
@@ -30,7 +30,7 @@ const usage = `go2tla helps write a check for Go code that already exists.
                                  go statements and sync types a function offers to bind
   go2tla init FILE FUNCTION...   write a starter test, contract and config beside FILE;
                                  several functions race each other, one caller each
-  go2tla doctor                  check that the Everystate checker is installed
+  go2tla doctor                  say which Everystate checker a check runs, and fetch it if there is none
 
 FUNCTION is a function name, or Type.method when several types share the name.
 inspect and init take -follow CALL=FUNCTION, any number of times, to step through
@@ -541,26 +541,22 @@ func callNote(c go2tla.CallSite) string {
 	return parenthesized(notes)
 }
 
+// doctor says which checker a check runs. It fetches one as a check does.
 func doctor(ctx context.Context, out io.Writer) error {
-	bin := os.Getenv("EVERYSTATE_BIN")
-	if bin == "" {
-		bin = "everystate"
-	}
-	path, err := exec.LookPath(bin)
+	checker, err := everystate.Find(ctx, out)
 	if err != nil {
-		return fmt.Errorf("%w: add `\"github:mattzcarey/everystate\" = %q` under [tools] in mise.toml and run `mise install`, or set EVERYSTATE_BIN", err, go2tla.Version)
+		return err
 	}
-	// The help text starts with "everystate VERSION". Read standard output
-	// alone: a version manager's shim may print warnings on standard error.
-	help, err := exec.CommandContext(ctx, path, "-help").Output()
-	first, _, _ := bytes.Cut(help, []byte("\n"))
-	fields := strings.Fields(string(first))
-	if len(fields) < 2 || fields[0] != "everystate" {
-		return fmt.Errorf("%s -help did not report a version (%v): %s", path, err, bytes.TrimSpace(first))
+	version, err := everystate.VersionOf(ctx, checker.Path)
+	if err != nil {
+		return err
 	}
-	fmt.Fprintf(out, "everystate %s at %s\n", fields[1], path)
-	if fields[1] != go2tla.Version {
-		return fmt.Errorf("this version of go2tla is tested against everystate %s", go2tla.Version)
+	fmt.Fprintf(out, "everystate %s at %s (%s)\n", version, checker.Path, checker.From)
+	if checker.Passed != "" {
+		fmt.Fprintf(out, "not used, from PATH: %s\n", checker.Passed)
+	}
+	if version != go2tla.Version {
+		fmt.Fprintf(out, "warning: this go2tla is tested with everystate %s, and another version may miss a violation: unset EVERYSTATE_BIN to run %[1]s\n", go2tla.Version)
 	}
 	return nil
 }

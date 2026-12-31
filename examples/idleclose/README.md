@@ -11,7 +11,6 @@ An idle timer fires while a resource is opening and another request arrives. In 
 ## Run it
 
 ```sh
-mise install
 go test -count=1 -v ./examples/idleclose
 ```
 

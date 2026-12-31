@@ -363,7 +363,7 @@ func TestCallThatIsNotTheOneRecordedEndsItsTest(t *testing.T) {
 // must turn off coverage to see the probes in the rewritten copy.
 // The trace must still expose a model that forgets the Unlock.
 func TestCoverageBuildStillRecords(t *testing.T) {
-	if _, err := checker(); err != nil {
+	if _, err := checker(t.Context()); err != nil {
 		unchecked(t, err)
 		t.Fatal(err)
 	}

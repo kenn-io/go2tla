@@ -14,7 +14,6 @@ It has two controls:
 ## Run it
 
 ```sh
-mise install
 go test -count=1 -v ./examples/transactions
 ```
 

@@ -1,19 +1,17 @@
 package go2tla_test
 
 import (
-	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/everystate"
 )
 
 const unlocked = "testdata/unlocked/unlocked.go"
@@ -527,19 +525,12 @@ AtMostOneLoad == loads <= 1
 // GO2TLA_REQUIRE_EVERYSTATE is set.
 func needChecker(t *testing.T) string {
 	t.Helper()
-	path, err := exec.LookPath(cmp.Or(os.Getenv("EVERYSTATE_BIN"), "everystate"))
-	if err == nil {
-		// The same test Check uses: a version manager's shim with no
-		// version chosen is found on PATH but prints no version.
-		if help, _ := exec.CommandContext(t.Context(), path, "-help").Output(); !bytes.HasPrefix(help, []byte("everystate ")) {
-			err = fmt.Errorf("%s is not a working checker", path)
-		}
-	}
+	found, err := everystate.Find(t.Context(), os.Stderr)
 	if err != nil {
 		if os.Getenv("CI") != "" || os.Getenv("GO2TLA_REQUIRE_EVERYSTATE") != "" {
 			t.Fatal(err)
 		}
-		t.Skipf("everystate is not installed (%v); run mise install", err)
+		t.Skip(err)
 	}
-	return path
+	return found.Path
 }

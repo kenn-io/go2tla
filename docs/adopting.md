@@ -4,13 +4,7 @@ A check lives beside the code it reads: a Go test, a TLA+ contract and a three-l
 
 Two callers ask an empty cache for a value. Can both run the loader? Try the steps below with [cache.go](../testdata/cache/cache.go), then use the same commands on a function in your own module.
 
-## 1. Install the checker and the command
-
-The check runs [Everystate](https://github.com/mattzcarey/everystate) as a subprocess. Pin it where the repository pins its other tools. With mise, add one line under `[tools]` in `mise.toml` and run `mise install`.
-
-```toml
-"github:mattzcarey/everystate" = "0.4.14"
-```
+## 1. Add the command
 
 If you are following the walkthrough in this checkout, skip to step 2. In another Go module, add the command.
 
@@ -19,11 +13,11 @@ go get -tool go.kenn.io/go2tla/cmd/go2tla
 go tool go2tla doctor
 ```
 
-`doctor` prints the checker's version and path, and fails when the version differs from the one this package is tested against.
+`go get` and `go build` download nothing. The first check or `doctor` run downloads [Everystate](https://github.com/mattzcarey/everystate) 0.4.14 (about 2 MB) from its GitHub release into your user cache directory and reuses that copy on later runs without network access. `doctor` fetches the copy if there is none, prints which checker a check runs, its version, and where it came from, and prints a warning for another version in `EVERYSTATE_BIN`. It fails only if there is no checker or it does not run. See [Running the checker](reference.md#running-the-checker) for the lookup order, cache directories, checksum check, proxy settings and supported platforms.
 
 ## 2. Find a function and inspect it
 
-For this walkthrough, start at the root of a clean go2tla checkout with the mise tools installed. Build the command locally and copy the fixture into a new package so you can run its tests directly. In your own module use `go tool go2tla` from step 1 in place of `./go2tla`.
+For this walkthrough, start at the root of a clean go2tla checkout. Build the command locally and copy the fixture into a new package so you can run its tests directly. In your own module use `go tool go2tla` from step 1 in place of `./go2tla`.
 
 ```sh
 go build -o ./go2tla ./cmd/go2tla
@@ -141,7 +135,7 @@ A prek or pre-commit hook can run that command when a Go file, contract or confi
 }
 ```
 
-Without the checker on `PATH`, `Verify` and `ExpectViolation` skip the test on a developer's machine and say how to install it. They fail when the `CI` or `GO2TLA_REQUIRE_EVERYSTATE` environment variable is set, so a job that gates a merge cannot pass without checking anything. The CI job that runs the Go tests must therefore install the mise tools.
+When no checker is available (no network on the first run, a cache directory that cannot be written, or a platform Everystate has no release for), `Verify` and `ExpectViolation` skip the test on a developer's machine and say why and what to do. They fail when `CI` or `GO2TLA_REQUIRE_EVERYSTATE` is set, so a job that gates a merge cannot pass without checking anything. A CI job needs no install step, only access to `github.com` on its first run or a cached directory. See [Running the checker](reference.md#running-the-checker).
 
 ## 7. Give the skills to a coding agent
 

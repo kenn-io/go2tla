@@ -17,7 +17,6 @@ Three controls each fail on one rule:
 ## Run it
 
 ```sh
-mise install
 go test -count=1 -v ./examples/leasestore
 ```
 

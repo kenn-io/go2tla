@@ -17,6 +17,23 @@
       "matchStrings": ["\"ghActionsLock\":\\s*\"(?<currentValue>v[^\"]+)\""],
       "depNameTemplate": "github/gh-actions-lock",
       "datasourceTemplate": "github-releases"
+    },
+    {
+      "description": ["The files of the Everystate release go2tla fetches. For this datasource Renovate finds the file with the old checksum, and computes the checksum of the file of the same name in the new release."],
+      "customType": "regex",
+      "managerFilePatterns": ["/^internal/everystate/release\\.go$/"],
+      "matchStrings": ["\\{\"everystate-[^\"]+\", \"(?<currentValue>v[^\"]+)\", \"(?<currentDigest>[0-9a-f]{64})\"\\}"],
+      "depNameTemplate": "mattzcarey/everystate",
+      "datasourceTemplate": "github-release-attachments"
+    },
+    {
+      "description": ["The same release where only its number is written: go2tla.Version and the pin that developers of this repository use."],
+      "customType": "regex",
+      "managerFilePatterns": ["/^internal/everystate/release\\.go$/", "/^mise\\.toml$/"],
+      "matchStrings": ["const Version = \"(?<currentValue>[^\"]+)\"", "\"github:mattzcarey/everystate\" = \"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "mattzcarey/everystate",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
     }
   ],
   "packageRules": [
@@ -30,6 +47,12 @@
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions",
       "groupSlug": "github-actions"
+    },
+    {
+      "description": ["One pull request moves the version and every checksum of Everystate, so that CI runs the release before users get it."],
+      "matchPackageNames": ["mattzcarey/everystate"],
+      "groupName": "Everystate",
+      "groupSlug": "everystate"
     },
     {
       "description": ["Group kenn-io releases. The shared release-age preset lets them skip the wait and the weekly window."],

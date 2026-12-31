@@ -1,12 +1,10 @@
 package telemetry
 
 import (
-	"cmp"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -18,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/everystate"
 )
 
 // collector is an OTLP/HTTP endpoint that keeps what it is sent.
@@ -85,8 +84,8 @@ func added(c *counter) bool { return !(go2tla.Done("A") && go2tla.Done("B")) || 
 // of every stage, and the checker's numbers as metrics labelled by the
 // test, before their test ends.
 func TestCheckSendsTracesAndMetrics(t *testing.T) {
-	if _, err := exec.LookPath(cmp.Or(os.Getenv("EVERYSTATE_BIN"), "everystate")); err != nil && os.Getenv("CI") == "" {
-		t.Skip("everystate is not installed: run mise install")
+	if _, err := everystate.Find(t.Context(), os.Stderr); err != nil && os.Getenv("CI") == "" {
+		t.Skip(err)
 	}
 	// A run before this one, as with -count=2, sent its own.
 	collector.Lock()

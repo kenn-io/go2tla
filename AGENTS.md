@@ -4,10 +4,10 @@
 
 ## Tools and tests
 
-- `mise install` puts the pinned Go and `everystate` on `PATH`. `go run ./cmd/go2tla doctor` confirms the checker is the release that `go2tla.Version` names.
+- `mise install` puts the pinned Go and `everystate` on `PATH`. `go run ./cmd/go2tla doctor` says which checker a check runs. Without the pinned release on `PATH`, go2tla fetches its own copy into your cache directory, as it does for a user.
 - Use the inherited `PATH` for Go and Everystate, including in scratch copies. If a tool is missing, tell the user which command needs it. Do not locate another executable, change `PATH`, or override `EVERYSTATE_BIN` to run the check.
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml) defines the checks a pull request must pass. Run the same commands before you push.
-- A test that needs the checker skips when `everystate` is missing. With `CI` set it fails instead. To confirm that your change ran the checker, run `CI=true go test -count=1 -v ./...` and read the output for `--- SKIP`.
+- A test that needs the checker skips when there is none and it cannot be fetched. With `CI` set it fails instead. To confirm that your change ran the checker, run `CI=true go test -count=1 -v ./...` and read the output for `--- SKIP`.
 - `examples/forge` and `examples/t3code` skip unless `FORGE_DIR` names a Forge checkout that has the commits the tests in `examples/t3code` name. The `Fetch the Forge source the examples read` step in `ci.yml` makes one. CI fails when any test skips.
 - After you add or change a `uses:` line in a workflow, run `make actions-lock` and commit `.github/workflows/actions.lock`.
 - In a new clone, run `roborev init` once. It installs the Git hook that reviews each commit.
@@ -21,6 +21,7 @@
 - `internal/scenarios/clockmix/` compares checks with Go: programs that mix clock readings, durations, counts and library values run over a clock the test drives, and a check must not pass where a run in Go breaks its rule. `make clockmix` writes them again after a change to `gen`. When you change how times or durations are read, write a few thousand with `gen -seed` and run them too. Add a run with `gen -after`, whose programs also start timers.
 - A use of a number or a text the check does not know ends the check in one place, `lowerer.expr`. A use that only moves one calls `carry`. Add to those with care: a missing guard there is a check that passes wrongly.
 - `cmd/go2tla` is the `scan`, `inspect`, `init` and `doctor` command.
+- `internal/everystate` finds the checker a check runs and fetches it. `release.go` holds the version and the checksum of each file. `install.go` is what test processes run at the same time, without a lock between them. `install_go2tla_test.go` at the top checks it with go2tla, and `everystate_test.go` with real processes.
 - `skills/<name>/SKILL.md` are the skills users give to their coding agents. `.claude-plugin` and `.codex-plugin` point at the same directory. `cmd/go2tla/skills_test.go` runs their `go` and `sh` blocks and provokes each message they quote, so a Go block starts with a comment that is its path. Update them when a message, a command or a limit they name changes.
 - `testdata/<name>/` holds the Go fixtures that the root tests read as source.
 - `lint/testdata/src/` holds the plugin's fixtures. A `// want` comment marks each line that must get a diagnostic.
@@ -28,8 +29,21 @@
 - `experiments/` holds research code that is not part of the package. `experiments/ordering` is its own module, so `./...` leaves it out and CI vets it in its own step.
 - `conform.go` is `Conform`, which checks a model against real runs of its code. `marks.go` ties the model's steps to Go nodes, `internal/instrument` rewrites a copy of the source to call `probe/`, and `internal/record` runs the callers and writes the trace.
 - `internal/conformance/<name>/` holds fixtures that run: a package with a test of its own that calls `Conform`. `go test ./...` skips `testdata`, so they cannot live there. The tests under `internal/conformance/testdata/broken` fail on purpose, and the root tests run them by name. Do not give `Conform` hidden steps (`everystate conform -hidden`): the flag applies to the whole run, and let a model that had lost an assignment pass.
-- `record_go2tla_test.go` and `bodies_go2tla_test.go` check go2tla's own concurrent code: the turns of the recorder in `internal/record/session.go`, and the cache of loaded packages in `bodies.go`. A package that go2tla imports cannot import it, so the functions of the recorder's check are in `internal/record/session_go2tla_test.go`, and `namedScenario` reads them by name.
+- `record_go2tla_test.go`, `bodies_go2tla_test.go` and `install_go2tla_test.go` check go2tla's own concurrent code: the turns of the recorder in `internal/record/session.go`, the cache of loaded packages in `bodies.go`, and `internal/everystate/install.go`. A package that go2tla imports cannot import it, so the functions of the recorder's check are in `internal/record/session_go2tla_test.go`, and `namedScenario` reads them by name.
 - `docs/reference.md` is the API and the table of supported Go.
+
+## A new Everystate release
+
+Renovate opens one pull request that changes `release.go` and `mise.toml` together. To do it by hand, run this from the root of the repository:
+
+```sh
+go run ./internal/everystate/pin 0.4.14
+mise install
+```
+
+It fetches every file of that release and writes the version and the checksums. Without a version it changes nothing and fails where a file on GitHub, `release.go` and `mise.toml` disagree. CI runs it so.
+
+Read what changed between the two releases before you merge. Look for a missed violation that was fixed, since a user of the older go2tla may have a wrong pass: say so in the pull request. Look for input that is refused now, and run the whole suite.
 
 ## Changing behavior
 
@@ -37,7 +51,7 @@
 - A construct that `process.Validate` starts or stops rejecting changes three places together: `Validate`, a `// want` line in `lint/testdata/src/unsupported/unsupported.go`, and the table in `docs/reference.md`.
 - The checker stops where it has to order values of two kinds, as a text and a number. A place of the model that may hold several kinds holds a tuple whose first element tells them apart (see the comment at the top of `internal/extract/boxes.go`). A new kind of value goes in `mixedKinds` of `labels_internal_test.go`, and a new place in `mixedPlaces` or `layouts`.
 - A change to what the generator emits for a sync call, a followed call, a deferred call, a condition or a loop keeps its mark in step. Its fixture under `internal/conformance` must still conform, and its control in `conform_internal_test.go` must still fail. A control there breaks the model by editing the text of the generated module, so the package ships no hook for it.
-- A change to the locks, channels or turns in `internal/record/session.go`, or to the locks of the cache in `bodies.go`, keeps its check and the control of each rule. Break the changed line on purpose and see the check fail. Keep the ordinary tests of the same code too, and run them with `-race`: a bug in go2tla could hide a bug in go2tla, and a check assumes there is no data race.
+- A change to the locks, channels or turns in `internal/record/session.go`, to the locks of the cache in `bodies.go`, or to the steps in `internal/everystate/install.go`, keeps its check and the control of each rule. Break the changed line on purpose and see the check fail. Keep the ordinary tests of the same code too, and run them with `-race`: a bug in go2tla could hide a bug in go2tla, and a check assumes there is no data race.
 - Check each statement you write in `README.md` and `docs/` against a run. Run the command or the snippet from a clean checkout and copy its output. A statement you did not run stays out.
 
 ## Broken windows

@@ -15,11 +15,8 @@ Each rule has a control, a broken variant of `campaign` that must fail on that r
 ## Run it
 
 ```sh
-mise install
 go test -count=1 -v ./examples/leaderelection
 ```
-
-Without `everystate` on `PATH` the tests skip. With `CI` set they fail instead.
 
 The control without the re-check fails like this. The test logs each step without the variables it changed:
 

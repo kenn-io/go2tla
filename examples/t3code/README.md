@@ -3,8 +3,7 @@
 Forge can launch a T3 Code thread in a workspace checkout and show its chat panel through a proxy. These checks read Forge's Go code at two revisions of the `feat/t3-code-agent-type` branch, the first cut (`3bb14ff64`) and the fix (`60f203bc8`), and ask Everystate whether two requests running at the same time can break a rule. Point `FORGE_DIR` at a Forge clone that has both commits:
 
 ```sh
-FORGE_DIR=/absolute/path/to/forge \
-  mise x 'github:mattzcarey/everystate@0.4.14' -- go test -count=1 -v ./examples/t3code
+FORGE_DIR=/absolute/path/to/forge go test -count=1 -v ./examples/t3code
 ```
 
 | Question | Actors and Go functions | `3bb14ff64` | `60f203bc8` |

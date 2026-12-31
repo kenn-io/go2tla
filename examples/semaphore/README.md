@@ -11,7 +11,6 @@ Its control, `TestOffByOneLetsAThirdIn`, gives the semaphore a channel of three 
 ## Run it
 
 ```sh
-mise install
 go test -count=1 -v ./examples/semaphore
 ```
 

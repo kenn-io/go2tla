@@ -538,7 +538,7 @@ func (p *prepared) judge(ctx context.Context, source string, rec record.Recordin
 	if len(rec.Lines) == 0 {
 		return fmt.Errorf("go2tla: the recording of the run %q has no trace, so nothing was checked", rec.Run)
 	}
-	bin, err := checker()
+	bin, err := checker(ctx)
 	if err != nil {
 		return err
 	}

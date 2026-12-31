@@ -9,7 +9,6 @@ The control saves a pointer, unlocks and locks again before counting. Each acces
 ## Run it
 
 ```sh
-mise install
 go test -count=1 -v ./examples/leasetunnel
 ```
 
