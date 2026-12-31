@@ -141,7 +141,7 @@ func (l *lowerer) unsettled(node ast.Node, t types.Type, a, b string) (cond, why
 				continue
 			}
 			when := "TRUE"
-			if seen.facts.own[made.madeUp].sometimes {
+			if seen.facts.own[made.madeUp].sometimes && isString(t) {
 				// The policy's own text shows that it made this one up.
 				when = `(\E goAt \in 1..(Len(` + a + `) - 5) : SubSeq(` + a + `, goAt, goAt + 5) = "{text}")`
 			} else if known {

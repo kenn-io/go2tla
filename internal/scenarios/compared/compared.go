@@ -448,6 +448,18 @@ func (b *box) circled() {
 	b.setHit(raw[0] == 7)
 }
 
+// weighty keeps the bytes before it takes their length.
+func (b *box) weighty() {
+	raw := []byte(strings.TrimSpace(b.in))
+	b.setHit(len(raw) > 40)
+}
+
+// loaded takes the length of bytes a library gives, which is no text's.
+func (b *box) loaded() {
+	raw, _ := hex.DecodeString(b.in)
+	b.setHit(len(raw) > 0)
+}
+
 // appended, overwritten and shared change the bytes of a text.
 func (b *box) appended() {
 	b.setHit(string(append([]byte(strings.TrimSpace(b.in)), 'x')) == "hellox")

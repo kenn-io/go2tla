@@ -149,7 +149,7 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 		"a printed value":       {(*box).printed, "on", "compares what the code computes from what a call outside the package gives (the text fmt prints for"},
 		"a number as text":      {(*box).digits, "3", "compares what the code computes from"},
 		"a byte of a text":      {(*box).first, "X", "s[0] == 'X' at compared.go"},
-		"a part of its bytes":   {(*box).lettered, "X", "string(raw[:1]) == \"X\" at compared.go"},
+		"a part of its bytes":   {(*box).lettered, "X", "len(raw) > 0 at compared.go"},
 		"a product of two":      {(*box).weighed, "3", "number(b.in) * number(b.other) > number(b.in) at compared.go"},
 		"a length in bytes":     {(*box).bytes, "a text of more than forty characters, in all", "len([]byte(strings.TrimSpace(b.in))) > 40 at compared.go"},
 		"a character of a text": {(*box).searched, "aX", "r == 'X' at compared.go"},
@@ -161,6 +161,7 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 		"two formatted texts":   {(*box).prefixed, "b2", "at compared.go"},
 		"an index of a text":    {(*box).indexed, "twelve chars", "i > 10 at compared.go"},
 		"a part split off":      {(*box).split, "X", "p == \"X\" at compared.go"},
+		"a length of its bytes": {(*box).weighty, "a text of more than forty characters, in all", "len(raw) > 40 at compared.go"},
 		"a length kept first":   {(*box).measuredLater, "abc", "compares what the code computes from"},
 		"its length as text":    {(*box).measured, "abc", "compares what the code computes from"},
 		"elements of one array": {(*box).elements, "48", "sum[1] != sum[2] at compared.go"},
@@ -193,7 +194,7 @@ func TestACheckEndsWhereNoValueSettlesAComparison(t *testing.T) {
 // A comparison the tried values settle does not end the check, and nor does one
 // that has one answer in Go, or one of a value no call made up.
 func TestACheckGoesOnWhereTheValuesSettleIt(t *testing.T) {
-	for name, run := range map[string]func(*box){"a remainder": (*box).even, "an empty text": (*box).blank, "two made-up values": (*box).paired, "a value and its copy": (*box).copied, "a text whose copy changes": (*box).untouched, "a loop": (*box).turned} {
+	for name, run := range map[string]func(*box){"a remainder": (*box).even, "an empty text": (*box).blank, "two made-up values": (*box).paired, "a value and its copy": (*box).copied, "a text whose copy changes": (*box).untouched, "bytes from a library": (*box).loaded, "a loop": (*box).turned} {
 		t.Run(name, func(t *testing.T) {
 			scenariotest.Breaks(t, fresh, run, "NoHit", noHit)
 			scenariotest.Breaks(t, fresh, run, "Hit", func(b *box) bool { return !go2tla.Done("a") || b.hit })

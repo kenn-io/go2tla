@@ -192,6 +192,9 @@ type flowRef struct {
 	// value. A way takes one such step, since each more would ask for another
 	// value: a branch that only a second one leads to may be left out.
 	inPlace bool
+	// size is set for the length of a []byte. It depends on a text the bytes are
+	// of, and not on what the policy makes up for an element.
+	size bool
 }
 
 type resultOf struct {
@@ -326,6 +329,7 @@ func (s *flowStep) added() (int64, bool) {
 // then gives the way through r and next, which is nearer the origin.
 func (f *flow) then(r, next flowRef) flowRef {
 	next.inPlace = next.inPlace || r.inPlace
+	next.size = next.size || r.size
 	next.computed = r.computed || next.computed
 	if !next.computed {
 		next.steps = f.after(next.steps, r.steps)
@@ -566,7 +570,7 @@ func (f *flow) origins(refs []flowRef) flowOrigins {
 			continue
 		case madeUp:
 			from.key = from.key || r.key
-			if _, ok := f.facts.own[from]; !ok {
+			if own, ok := f.facts.own[from]; !ok || r.size && !isString(own.t) {
 				out.other = true // Not a number or a text, as an iterator.
 				continue
 			}
@@ -850,6 +854,12 @@ func (f *flow) result(call *ast.CallExpr, i int) []flowRef {
 		}
 		if isString(f.info.TypeOf(arg)) {
 			return f.changed(f.from(arg), flowStep{op: lengthOf})
+		} else if isBytes(f.info.TypeOf(arg)) {
+			refs := computed(f.from(arg))
+			for i := range refs {
+				refs[i].size = true
+			}
+			return append(refs, flowRef{from: unseen{}})
 		}
 		return nil
 	case "new":
