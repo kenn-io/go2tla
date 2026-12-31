@@ -835,7 +835,7 @@ func (b *bulk) order(quantity string) {
 
 - The constants part the numbers into ranges, and each range that -1, 0 and 1 leave out gets one value. For `n > 10 && n < 20` those are 11 and 20. A constant the code tests with `==` or `!=` is tried itself.
 - A text takes each constant it is compared with: `"ready"` and `"done"` for a `switch` with those cases.
-- A comparison counts in the code the callers run and in a rule in Go. So do a `case`, `slices.Contains`, and a lookup `m[k]` in a map whose keys are constants.
+- A comparison counts in the code the callers run, in a rule in Go and in a state in `Reached`. So do a `case`, `slices.Contains`, and a lookup `m[k]` in a map whose keys are constants.
 - The check follows the value through variables, fields, elements, arguments, results, channels, atomics, conversions between integers, and a constant added to it, also in place as `n++`. What it is compared with may be a constant, or a variable or a field that your code gives one.
 - One variable stands for all of its values, and one field for that field of every object. So the check may try a value no comparison needs. That costs states and hides nothing.
 - Fields of a struct that your code compares take their values in every combination, up to 64 for one struct. Past that they take them together.

@@ -91,6 +91,13 @@ func TestARuleGivesAValue(t *testing.T) {
 	scenariotest.Breaks(t, fresh, func(b *box) { b.n = number(b.in) }, "Small", small)
 }
 
+// So does a state in Reached, which no other comparison names.
+func TestAReachedStateGivesAValue(t *testing.T) {
+	check := scenariotest.One(fresh, func(b *box) { b.n = number(b.in) }, "Any", func(*box) bool { return true })
+	check.Reached = map[string]func(*box) bool{"Teapot": func(b *box) bool { return b.n == 418 }}
+	check.Verify(t)
+}
+
 // A stub gives the one value it returns, whatever the code compares it with.
 func TestAStubStillDecidesTheResult(t *testing.T) {
 	check := scenariotest.One(fresh, (*box).above, "NoHit", noHit)
