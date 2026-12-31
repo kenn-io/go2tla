@@ -167,3 +167,25 @@ func TestLinesNameTheirFile(t *testing.T) {
 		}
 	}
 }
+
+// A parameter that no instruction changed has what the call gave it. Without the
+// instructions of the step, nobody knows that none did.
+func TestAParameterNamesItsCallOnlyWhereTheStepWasFollowed(t *testing.T) {
+	p := newProgram(t)
+	n := p.slots[1]
+	n.Given, n.Start, n.At = true, 1, token.Position{Filename: "p.go", Line: 9}
+	p.slots = []extract.Slot{n}
+	state := func(pc, value string) map[string]string {
+		return map[string]string{"goHeap": "<<>>", "goLocals": `[A |-> ("1.n" :> ` + value + `)]`, "goPC": "[A |-> " + pc + "]", "goWake": "[A |-> <<>>]"}
+	}
+	for followed, want := range map[bool]string{true: "A's n is 0  (p.go:9)", false: "A's n is 0"} {
+		r := New(p, []map[string]string{state("1", "0"), state("2", "0")}, times)
+		r.Ran([]string{"", "A"})
+		if followed {
+			r.Paths(map[int][]extract.Ran{1: {{To: extract.WayEnd, Actor: "A", PC: 1, Heap: "<<>>"}}})
+		}
+		if got := r.Step(1, ""); !strings.HasSuffix(got, want) {
+			t.Errorf("followed %v: got %q, want %q", followed, got, want)
+		}
+	}
+}
