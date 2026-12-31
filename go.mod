@@ -2,6 +2,9 @@ module go.kenn.io/go2tla
 
 go 1.27.5
 
+// It runs a checker that can miss a broken rule, so a check may pass wrongly.
+retract v0.1.0
+
 require (
 	github.com/fxamacker/cbor/v2 v2.10.0
 	github.com/golangci/plugin-module-register v0.1.2
