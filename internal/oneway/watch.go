@@ -16,9 +16,11 @@ import (
 type watch struct {
 	mark int
 	Condition
-	// fields are the fields it is read from, and the keys of the map entries
-	// on the way. The last is its own.
+	// fields are the fields it is read from. The last is its own.
 	fields []any
+	// way tells it from any other value: the same for two rules that read one
+	// value, whatever they call what they read it from.
+	way string
 	// count is set for a number the rule sets an upper bound.
 	count *Count
 }
@@ -47,8 +49,8 @@ type facts struct {
 }
 
 // Watch adds a value of the rule and returns its number.
-func (r *Rule) Watch(c Condition, fields []any, count *Count) int {
-	r.watches = append(r.watches, watch{mark: r.marks.next(mark{Condition: c, rule: true}), Condition: c, fields: fields, count: count})
+func (r *Rule) Watch(c Condition, fields []any, way string, count *Count) int {
+	r.watches = append(r.watches, watch{mark: r.marks.next(mark{Condition: c, rule: true}), Condition: c, fields: fields, way: way, count: count})
 	return len(r.watches) - 1
 }
 
@@ -190,12 +192,11 @@ func them(all []watch) string {
 	return "them"
 }
 
-// key is the same for two rules that read the same values, whatever they call
-// what they read them from.
+// key is the same for two rules that read the same values.
 func key(kind string, all []watch, known facts) string {
 	var fields []string
 	for _, w := range all {
-		fields = append(fields, fmt.Sprintf("%v %s", w.fields, known.first[w.mark]))
+		fields = append(fields, w.way+" "+known.first[w.mark])
 	}
 	slices.Sort(fields)
 	return kind + strings.Join(slices.Compact(fields), " ")

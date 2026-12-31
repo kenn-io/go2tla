@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/token"
@@ -58,7 +59,7 @@ func (w *watcher) read(e ast.Expr, value string) string {
 	if _, table := typ.Underlying().(*types.Map); table {
 		return value // read for its entry, which is recorded
 	}
-	fields := w.fields(path)
+	fields, way := w.fields(path)
 	// A number the check does not know cannot be compared with another.
 	if len(fields) == 0 || !simple(typ) || isDuration(typ) || w.t.model.handle(typ) || w.t.model.unknowns() {
 		w.rule.Unwatched()
@@ -74,7 +75,7 @@ func (w *watcher) read(e ast.Expr, value string) string {
 		if isPointer(typ) {
 			c.Kind = oneway.Nil
 		}
-		n = w.rule.Watch(c, fields, w.count(e))
+		n = w.rule.Watch(c, fields, way, w.count(e))
 		w.known[key] = n
 	}
 	name := w.t.fresh("read")
@@ -82,22 +83,24 @@ func (w *watcher) read(e ast.Expr, value string) string {
 }
 
 // fields gives the fields a value is read from, outermost first, or nil where
-// it is not read from fields alone.
-func (w *watcher) fields(path ast.Expr) []any {
+// it is not read from fields alone, and the way to it: the fields by their
+// declaration, and the keys of map entries as written.
+func (w *watcher) fields(path ast.Expr) ([]any, string) {
 	var fields []any
+	way := ""
 	for {
 		switch x := ast.Unparen(path).(type) {
 		case *ast.SelectorExpr:
 			sel := w.t.info.Selections[x]
 			if sel == nil || sel.Kind() != types.FieldVal {
-				return nil
+				return nil, ""
 			}
-			fields = append(fields, sel.Obj().(*types.Var).Origin())
+			v := sel.Obj().(*types.Var).Origin()
+			fields = append(fields, v)
+			way = fmt.Sprintf(".%p", v) + way
 			path = x.X
 		case *ast.IndexExpr:
-			if len(fields) > 0 {
-				fields = append(fields, types.ExprString(x.Index))
-			}
+			way = "[" + types.ExprString(x.Index) + "]" + way
 			path = x.X
 		case *ast.Ident:
 			if from := w.given[w.t.info.Uses[x]]; from != nil {
@@ -105,9 +108,9 @@ func (w *watcher) fields(path ast.Expr) []any {
 				continue
 			}
 			slices.Reverse(fields)
-			return fields
+			return fields, way
 		default:
-			return nil
+			return nil, ""
 		}
 	}
 }

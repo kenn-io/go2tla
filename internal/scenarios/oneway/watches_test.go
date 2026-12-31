@@ -160,6 +160,55 @@ func TestTwoPoolsOfOneNameDoNotShareALine(t *testing.T) {
 	}
 }
 
+type meter struct{ running, max int }
+
+func (m *meter) tick() { m.running++; m.running-- }
+
+// A field is told by where it is declared, and an entry of a map by its key.
+func TestValuesOfOneNameDoNotShareALine(t *testing.T) {
+	counts := go2tla.Scenario[*halls]{
+		Setup: newHalls,
+		Actors: map[string]func(*halls){
+			"a": func(h *halls) { h.left.run() },
+			"b": func(h *halls) { (&meter{max: 2}).tick() },
+		},
+		Rules: map[string]func(*halls) bool{
+			"Pools": func(h *halls) bool {
+				for _, x := range go2tla.All[*pool]() {
+					if x.running > 1 {
+						return false
+					}
+				}
+				return true
+			},
+			"Meters": func(h *halls) bool {
+				for _, x := range go2tla.All[*meter]() {
+					if x.running > 1 {
+						return false
+					}
+				}
+				return true
+			},
+		},
+	}
+	if got := text(t, counts); strings.Contains(got, "Meters, Pools") {
+		t.Errorf("two fields named running have one line: %s", got)
+	}
+	entries := gauged(fitted, (*gauge).read, nil)
+	entries.Setup = func() *gauge { return &gauge{byN: map[int]int{}} }
+	entries.Rules = map[string]func(*gauge) bool{
+		"First":  func(g *gauge) bool { return g.byN[0] <= 1 },
+		"Second": func(g *gauge) bool { return g.byN[1] <= 1 },
+		"Third":  func(x *gauge) bool { return x.byN[1] <= 1 },
+	}
+	want := untested + `  g.byN[0]  is 0 wherever a rule reads it, and no caller sets it:  First
+  g.byN[1]  is 0 wherever a rule reads it, and no caller sets it:  Second, Third
+`
+	if got := text(t, entries); got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+}
+
 // A limit that starts at 0 and is raised allows a count above 0.
 func TestALimitThatIsRaisedIsNoConstant(t *testing.T) {
 	check := jobs((*pool).run, plain)
