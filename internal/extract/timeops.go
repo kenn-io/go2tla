@@ -675,8 +675,7 @@ func (l *lowerer) printedTime(arg ast.Expr, t types.Type) string {
 // slots outs, at end.
 func (l *lowerer) timeInInterface(call *ast.CallExpr, fn *types.Func, box string, outs []string, end int) {
 	l.receivers.guessing = true
-	for _, held := range l.receivers.timeBoxes {
-		of := timeBox{l.p.types.of(held.key()), held.typ}
+	for _, of := range l.receivers.timeBoxes {
 		sel := methodSelection(of.typ, nil, fn.Name())
 		if sel == nil {
 			continue
@@ -686,7 +685,7 @@ func (l *lowerer) timeInInterface(call *ast.CallExpr, fn *types.Func, box string
 			continue
 		}
 		if !sel.Indirect() && !writesTime(method) && !strings.HasPrefix(method.Name(), "Append") && l.givesScalars(call, fn) {
-			next := l.when(call.Pos(), boxedType(box)+" = "+quote(of.tag))
+			next := l.when(call.Pos(), boxedType(box)+" = "+quote(l.nameOf(of.typeKey)))
 			writes := make([]string, len(outs))
 			l.makeArgs(call, nil)
 			for i, key := range outs {
@@ -697,7 +696,7 @@ func (l *lowerer) timeInInterface(call *ast.CallExpr, fn *types.Func, box string
 			l.mark(next)
 			continue
 		}
-		l.halts(call.Pos(), boxedType(box)+" = "+quote(of.tag), "the interface holds a "+of.printed+", whose "+fn.Name()+" a check does not follow through an interface: call it on the value itself,")
+		l.halts(call.Pos(), boxedType(box)+" = "+quote(l.nameOf(of.typeKey)), "the interface holds a "+of.printed+", whose "+fn.Name()+" a check does not follow through an interface: call it on the value itself,")
 	}
 }
 
@@ -725,12 +724,12 @@ func (l *lowerer) dropsAll(call *ast.CallExpr, fn *types.Func) bool {
 // method whose result must not be sampled, and reads the scenario again where a call
 // of an interface may have run one.
 func (l *lowerer) boxesTime(of typeTag, t types.Type) {
-	if slices.ContainsFunc(l.receivers.timeBoxes, func(b timeBox) bool { return b.key() == of.key() }) {
+	if slices.ContainsFunc(l.receivers.timeBoxes, func(b timeBox) bool { return b.typeKey == of.key() }) {
 		return
 	}
 	for sel := range types.NewMethodSet(t).Methods() {
 		if fn, ok := sel.Obj().(*types.Func); ok && answersTime(fn) {
-			l.receivers.timeBoxes = append(l.receivers.timeBoxes, timeBox{of, t})
+			l.receivers.timeBoxes = append(l.receivers.timeBoxes, timeBox{of.key(), t})
 			slices.SortFunc(l.receivers.timeBoxes, func(a, b timeBox) int { return strings.Compare(a.identity, b.identity) })
 			l.retryDispatch = l.retryDispatch || l.receivers.guessing
 			return
@@ -740,6 +739,6 @@ func (l *lowerer) boxesTime(of typeTag, t types.Type) {
 
 // A timeBox is a type in an interface that has such a method.
 type timeBox struct {
-	typeTag
+	typeKey
 	typ types.Type
 }

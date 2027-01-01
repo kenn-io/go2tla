@@ -1314,7 +1314,7 @@ func (l *lowerer) readFrom(call *ast.CallExpr, fn *types.Func, e ast.Expr) {
 	box := l.expr(e)
 	var names []string
 	for _, impl := range l.implementers(iface, "Read") {
-		names = append(names, quote(impl.tag))
+		names = append(names, quote(l.nameOf(impl.typeKey)))
 	}
 	if len(names) > 0 {
 		l.halts(call.Pos(), boxedType(box)+" \\in {"+strings.Join(names, ", ")+"}", "the reader "+types.ExprString(e)+" holds a type of the package, whose Read the check does not run here,")

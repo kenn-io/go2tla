@@ -246,7 +246,7 @@ func (l *lowerer) ownRows(pos token.Pos, held, text string, own []implementer) b
 	l.checkNil(pos, boxedType(read(held)))
 	names := []string{`""`}
 	for _, t := range own {
-		names = append(names, quote(t.tag))
+		names = append(names, quote(l.nameOf(t.typeKey)))
 	}
 	l.halts(pos, boxedType(read(held))+" \\notin {"+strings.Join(names, ", ")+"}", text+outsideRows)
 	if len(own) == 0 {

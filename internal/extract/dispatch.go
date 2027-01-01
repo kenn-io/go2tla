@@ -18,8 +18,7 @@ import (
 
 // implementer is a type of the package that implements an interface.
 type implementer struct {
-	// name is the type as the model names what an interface holds.
-	typeTag
+	typeKey
 	typ types.Type
 	// pointer is set where the interface holds a pointer to the type.
 	pointer bool
@@ -31,6 +30,8 @@ type implementer struct {
 
 // A nil tag records a receiver considered before the scenario boxed it.
 // Keep the actual Go type across retries because distinct types can print alike.
+// A retry may give a type another name in the model, so nothing in here holds one:
+// keep the typeKey, and ask nameOf where an instruction is written.
 type receiverSet struct {
 	// types names the types in an interface.
 	types   typeNames
@@ -60,8 +61,8 @@ type receiverSet struct {
 	// entries hold a time or a duration, and missed those a lookup may miss in
 	// (see knownEntry).
 	madeMaps, missed []*types.Map
-	// timeBoxes holds, in the order of their identities, the types in an interface that have a method
-	// of a time or a duration, and guessing is set once a call of an
+	// timeBoxes holds, in the order of their identities, the types in an
+	// interface that have a method of a time or a duration, and guessing is set once a call of an
 	// interface may run a library's method.
 	timeBoxes []timeBox
 	guessing  bool
@@ -100,7 +101,7 @@ func (l *lowerer) implementers(iface *types.Interface, name string) []implemente
 				continue
 			}
 			_, pointer := t.(*types.Pointer)
-			found = append(found, implementer{typeTag: of, typ: t, pointer: pointer, method: method, decl: l.pkg.decls[method.Origin()], promoted: len(index) > 1})
+			found = append(found, implementer{typeKey: of.key(), typ: t, pointer: pointer, method: method, decl: l.pkg.decls[method.Origin()], promoted: len(index) > 1})
 		}
 	}
 	if l.receivers.methods == nil {
@@ -115,10 +116,10 @@ func (l *lowerer) implementers(iface *types.Interface, name string) []implemente
 // so keep every branch there. For stored values, boxName records each
 // type the scenario puts in an interface, including in a later actor.
 func (l *lowerer) includeReceiver(receiver ast.Expr, im implementer) bool {
-	if boxed := l.receivers.tags[im.key()]; boxed != nil {
+	if boxed := l.receivers.tags[im.typeKey]; boxed != nil {
 		return types.Identical(boxed, im.typ)
 	}
-	l.receivers.tags[im.key()] = nil
+	l.receivers.tags[im.typeKey] = nil
 	_, returned := ast.Unparen(receiver).(*ast.CallExpr)
 	return returned
 }
@@ -194,13 +195,13 @@ func (l *lowerer) dispatch(call *ast.CallExpr, fn *types.Func, receiver ast.Expr
 		l.libraryErrorMethod(call, fn, iface, box, outs, end)
 	}
 	for _, t := range impls {
-		for _, alike := range l.receivers.alike(t.key()) {
-			l.halts(call.Pos(), boxedType(box)+" = "+quote(l.p.types.of(alike).tag), "the interface holds a different Go type also named "+t.printed+", whose "+fn.Name()+" method the check does not select,")
+		for _, alike := range l.receivers.alike(t.typeKey) {
+			l.halts(call.Pos(), boxedType(box)+" = "+quote(l.nameOf(alike)), "the interface holds a different Go type also named "+t.printed+", whose "+fn.Name()+" method the check does not select,")
 		}
 		if !l.includeReceiver(receiver, t) {
 			continue
 		}
-		next := l.when(call.Pos(), boxedType(box)+" = "+quote(t.tag))
+		next := l.when(call.Pos(), boxedType(box)+" = "+quote(l.nameOf(t.typeKey)))
 		why := ""
 		switch {
 		case t.decl == nil || t.decl.Body == nil:

@@ -124,6 +124,9 @@ func (l *lowerer) tagType(t types.Type) (typeTag, bool) {
 	return l.p.types.of(key), true
 }
 
+// nameOf gives the name a type has in the model in this reading of the scenario.
+func (l *lowerer) nameOf(t typeKey) string { return l.p.types.of(t).tag }
+
 // typeIdentity writes a type spelled can write so that no other type has the
 // same text: with import paths, and with the function that declares it, if one
 // does. It reports false for a type that a generic function declares, of which Go

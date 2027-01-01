@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"reflect"
 	"syscall"
 	"testing"
 )
@@ -115,5 +116,41 @@ func TestTypesThatPrintAlikeHaveTwoNames(t *testing.T) {
 	}
 	if got := n.of(typeKey{errnoTag.printed, errnoTag.identity}); got != errnoTag {
 		t.Errorf("the library's own type is %v", got)
+	}
+}
+
+// What a second reading of a scenario finds again holds no name of a type, which
+// that reading may decide otherwise.
+func TestNoNameOutlivesAReading(t *testing.T) {
+	name := reflect.TypeFor[typeTag]()
+	seen := map[reflect.Type]bool{}
+	var walk func(of reflect.Type, path string)
+	walk = func(of reflect.Type, path string) {
+		if of == name {
+			t.Errorf("%s holds a typeTag: keep its typeKey, and ask nameOf for the name", path)
+		}
+		if seen[of] {
+			return
+		}
+		seen[of] = true
+		switch of.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Array:
+			walk(of.Elem(), path)
+		case reflect.Map:
+			walk(of.Key(), path+" (key)")
+			walk(of.Elem(), path)
+		case reflect.Struct:
+			if of.PkgPath() == name.PkgPath() {
+				for field := range of.Fields() {
+					walk(field.Type, path+"."+field.Name)
+				}
+			}
+		}
+	}
+	for _, of := range []reflect.Type{reflect.TypeFor[receiverSet](), reflect.TypeFor[Package](), reflect.TypeFor[Scenario]()} {
+		walk(of, of.Name())
+	}
+	if !seen[reflect.TypeFor[implementer]()] || !seen[reflect.TypeFor[timeBox]()] {
+		t.Error("the walk does not come to the types kept for a later reading")
 	}
 }

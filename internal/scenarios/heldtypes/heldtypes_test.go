@@ -28,3 +28,15 @@ func TestInterfaceReceiverIdentity(t *testing.T) {
 		})
 	}
 }
+
+// A method runs on a type whose name in the model changes once the reader meets
+// another type that prints alike, which is after the call.
+func TestAMethodOfATypeThatIsNamedLater(t *testing.T) {
+	if got := scenariotest.Run(t, empty, (*purse).poke).got; got != 3 {
+		t.Fatalf("Go gives %d, want 3", got)
+	}
+	scenariotest.Verify(t, empty, (*purse).poke, "Three", isThree)
+	scenariotest.Breaks(t, empty, (*purse).poke, "NotThree", notThree)
+	want := scenariotest.GoPanic(t, empty(), (*purse).pokeNothing)
+	scenariotest.PanicContaining(t, scenariotest.One(empty, (*purse).pokeNothing, "Three", isThree), want)
+}
