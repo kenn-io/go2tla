@@ -271,8 +271,8 @@ func (l *lowerer) knownPlace(pos token.Pos, p place) {
 
 // madeError and madeValue record that an interface may hold an error, or a
 // value, the policy made up. The value may have any method.
-func (l *lowerer) madeError() { l.mayHold(outsideErrorTag.tag, types.Universe.Lookup("error").Type()) }
-func (l *lowerer) madeValue() { l.mayHold(outsideValueTag.tag, nil) }
+func (l *lowerer) madeError() { l.mayHold(outsideError, types.Universe.Lookup("error").Type()) }
+func (l *lowerer) madeValue() { l.mayHold(outsideValue, nil) }
 
 // mayHold records that an interface of the scenario may hold a value of the
 // type t, by its name in the model.

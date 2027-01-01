@@ -32,7 +32,9 @@ type implementer struct {
 // A nil tag records a receiver considered before the scenario boxed it.
 // Keep the actual Go type across retries because distinct types can print alike.
 type receiverSet struct {
-	tags    map[typeTag]types.Type
+	// types names the types in an interface.
+	types   typeNames
+	tags    map[typeKey]types.Type
 	methods map[interfaceMethod][]implementer
 	// makers names the calls whose results the outside call policy made up,
 	// where a number can come from one, and asked is set once the lowering
@@ -58,7 +60,7 @@ type receiverSet struct {
 	// entries hold a time or a duration, and missed those a lookup may miss in
 	// (see knownEntry).
 	madeMaps, missed []*types.Map
-	// timeBoxes holds, in the order of their tags, the types in an interface that have a method
+	// timeBoxes holds, in the order of their identities, the types in an interface that have a method
 	// of a time or a duration, and guessing is set once a call of an
 	// interface may run a library's method.
 	timeBoxes []timeBox
@@ -113,10 +115,10 @@ func (l *lowerer) implementers(iface *types.Interface, name string) []implemente
 // so keep every branch there. For stored values, boxName records each
 // type the scenario puts in an interface, including in a later actor.
 func (l *lowerer) includeReceiver(receiver ast.Expr, im implementer) bool {
-	if boxed := l.receivers.tags[im.typeTag]; boxed != nil {
+	if boxed := l.receivers.tags[im.key()]; boxed != nil {
 		return types.Identical(boxed, im.typ)
 	}
-	l.receivers.tags[im.typeTag] = nil
+	l.receivers.tags[im.key()] = nil
 	_, returned := ast.Unparen(receiver).(*ast.CallExpr)
 	return returned
 }
@@ -124,14 +126,14 @@ func (l *lowerer) includeReceiver(receiver ast.Expr, im implementer) bool {
 // alike gives the other types in an interface that print as one does. The
 // policy for calls outside the package would guess what their methods give, and
 // a reader of the code would take them for the package's.
-func (r *receiverSet) alike(of typeTag) []typeTag {
-	var others []typeTag
+func (r *receiverSet) alike(of typeKey) []typeKey {
+	var others []typeKey
 	for other, t := range r.tags {
 		if t != nil && other != of && other.printed == of.printed {
 			others = append(others, other)
 		}
 	}
-	slices.SortFunc(others, func(a, b typeTag) int { return strings.Compare(a.tag, b.tag) })
+	slices.SortFunc(others, func(a, b typeKey) int { return strings.Compare(a.identity, b.identity) })
 	return others
 }
 
@@ -192,8 +194,8 @@ func (l *lowerer) dispatch(call *ast.CallExpr, fn *types.Func, receiver ast.Expr
 		l.libraryErrorMethod(call, fn, iface, box, outs, end)
 	}
 	for _, t := range impls {
-		for _, alike := range l.receivers.alike(t.typeTag) {
-			l.halts(call.Pos(), boxedType(box)+" = "+quote(alike.tag), "the interface holds a different Go type also named "+t.printed+", whose "+fn.Name()+" method the check does not select,")
+		for _, alike := range l.receivers.alike(t.key()) {
+			l.halts(call.Pos(), boxedType(box)+" = "+quote(l.p.types.of(alike).tag), "the interface holds a different Go type also named "+t.printed+", whose "+fn.Name()+" method the check does not select,")
 		}
 		if !l.includeReceiver(receiver, t) {
 			continue

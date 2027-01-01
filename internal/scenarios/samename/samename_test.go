@@ -3,6 +3,7 @@ package samename
 import (
 	"strings"
 	"testing"
+	stduuid "uuid"
 
 	"go.kenn.io/go2tla"
 	"go.kenn.io/go2tla/internal/scenariotest"
@@ -10,6 +11,9 @@ import (
 
 func is1(d *desk) bool { return d.got == 0 || d.got == 1 }
 func is2(d *desk) bool { return d.got == 0 || d.got == 2 }
+
+func is2NoneYet(d *desk) bool { return !go2tla.Done("a") || d.got == 2 }
+func otherwise(d *desk) bool  { return !go2tla.Done("a") || d.got == 1 }
 
 // Each function finds in the check what it finds in Go.
 func TestTypesThatPrintAlike(t *testing.T) {
@@ -30,42 +34,53 @@ func TestTypesThatPrintAlike(t *testing.T) {
 		{"a pointer to the other", (*desk).otherPointer, 2, is2, is1},
 		{"a struct with the type", (*desk).sameStruct, 1, is1, is2},
 		{"a struct with the other", (*desk).otherStruct, 2, is2, is1},
+		{"texts that are names of types", (*desk).nameTexts, 2, is2NoneYet, otherwise},
 		{"one local type", (*desk).sameLocal, 1, is1, is2},
 		{"the local types of two functions", (*desk).otherLocal, 2, is2, is1},
 	})
 }
 
-// A contract reads each of two types that print alike by the name Go prints.
-func TestAContractReadsTypesThatPrintAlike(t *testing.T) {
-	for name, run := range map[string]func(*desk){"one": (*desk).keepGoogles, "other": (*desk).keepOwn} {
-		check := go2tla.Scenario[*desk]{Setup: fresh, Actors: map[string]func(*desk){"a": run}}
-		named := func(want string) string {
-			return scenariotest.Contract(t, "Named", "EXTENDS GoData\nNamed == GoDone(\"a\") => GoTypeOf(goHeap[goRoot][\"kept\"]) = \""+want+"\"\n", "INVARIANT Named")
+// A contract reads the one type a state can hold by the name Go prints, in
+// whichever way it writes that, also where the code asks for another type that
+// prints alike. Each rule that says otherwise is broken.
+func TestAContractReadsATypeThatPrintsAlike(t *testing.T) {
+	for name, tc := range map[string]struct {
+		run     func(*desk)
+		printed string
+	}{
+		"one": {(*desk).keepGoogles, "uuid.UUID"}, "the other": {(*desk).keepOwn, "uuid.UUID"},
+		"asked by a generic function": {(*desk).keepAsked, "uuid.UUID"},
+		"a nil pointer":               {(*desk).keepNil, "*uuid.UUID"}, "a type that prints alone": {(*desk).keepBox, "box.T"},
+	} {
+		forms := map[string]string{
+			"GoTypeOf":       `GoTypeOf(x) OP "` + tc.printed + `"`,
+			"the name first": `"` + tc.printed + `" OP GoTypeOf(x)`,
+			"a pair":         `x OP <<"` + tc.printed + `", GoValueOf(x)>>`,
+			"a pair again":   `x OP <<GoTypeOf(x), GoValueOf(x)>>`,
 		}
-		scenariotest.WithContract(check, named("uuid.UUID")).Verify(t)
-		text := scenariotest.WithContract(check, named("other")).ExpectViolation(t, "Named").Error()
-		if !strings.Contains(text, "uuid.UUID") || strings.Contains(text, "uuid.UUID~") {
-			t.Errorf("%s: the text shows the tag, or no type: %s", name, text)
+		if tc.printed == "uuid.UUID" {
+			forms["a name of the program"] = `x[1] OP goHeap[goRoot]["name"]`
+		}
+		for form, rule := range forms {
+			t.Run(name+"/"+form, func(t *testing.T) {
+				check := go2tla.Scenario[*desk]{Setup: fresh, Actors: map[string]func(*desk){"a": tc.run}}
+				contract := func(op string) string {
+					return scenariotest.Contract(t, "Named", "EXTENDS GoData\n\\* \"uuid.UUID\" in a comment\nNamed == LET x == goHeap[goRoot][\"kept\"] IN GoDone(\"a\") => "+strings.Replace(rule, "OP", op, 1)+"\n", "INVARIANT Named")
+				}
+				scenariotest.WithContract(check, contract("=")).Verify(t)
+				scenariotest.WithContract(check, contract("#")).ExpectViolation(t, "Named")
+			})
 		}
 	}
 }
 
-// A pair with the name of such a type equals nothing, so a contract that has
-// the name in a string is refused, and one of a type that prints alone is not.
-func TestAContractWritesNoPairOfATypeThatPrintsAlike(t *testing.T) {
-	check := go2tla.Scenario[*desk]{Setup: fresh, Actors: map[string]func(*desk){"a": (*desk).keepOwn}}
-	for name, body := range map[string]string{
-		"a pair":                 "Differs == goHeap[goRoot][\"kept\"] # <<\"uuid.UUID\", <<1>>>>\n",
-		"a pair beside GoTypeOf": "Differs == LET e == goHeap[goRoot][\"kept\"] IN GoTypeOf(e) = \"uuid.UUID\" => e # <<\"uuid.UUID\", GoValueOf(e)>>\n",
-		"a name":                 "UUID == \"uuid.UUID\"\nDiffers == goHeap[goRoot][\"kept\"] # <<UUID, <<1>>>>\n",
-	} {
-		err := scenariotest.WithContract(check, scenariotest.Contract(t, "Differs", "EXTENDS GoData\n"+body, "INVARIANT Differs")).Check(t.Context())
-		if want := `Ask for the type with GoTypeOf(x) = "uuid.UUID"`; err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: want %q, got: %v", name, want, err)
-		}
+// Where a state may hold both, a contract could not tell them apart, and is
+// refused. Rules in Go can, as the tests above show.
+func TestAContractOfTwoTypesThatPrintAlikeIsRefused(t *testing.T) {
+	for printed, run := range map[string]func(*desk){"uuid.UUID": (*desk).swapUUID, "box.T": (*desk).swapBox, "samename.local": (*desk).swapHere} {
+		check := go2tla.Scenario[*desk]{Setup: fresh, Actors: map[string]func(*desk){"a": run}}
+		scenariotest.Refused(t, check, "another type that prints as "+printed)
 	}
-	alone := scenariotest.Contract(t, "Differs", "EXTENDS GoData\nDiffers == goHeap[goRoot][\"kept\"] # <<\"box.T\", 1>>\n", "INVARIANT Differs")
-	scenariotest.WithContract(check, alone).Verify(t)
 }
 
 // A step that puts a value of one type in the place of an equal one of the other
@@ -83,12 +98,56 @@ func TestAStepTellsTypesThatPrintAlikeApart(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			failure := scenariotest.One(fresh, tc.run, "Two", is2).ExpectViolation(t, "Two")
 			text := failure.Error()
-			if !strings.Contains(text, "-> "+tc.from) || !strings.Contains(text, "-> "+tc.to) || strings.Contains(text, "~") {
+			if !strings.Contains(text, "-> "+tc.from) || !strings.Contains(text, "-> "+tc.to) {
 				t.Errorf("want %q and then %q in:\n%s", tc.from, tc.to, text)
 			}
-			if state := failure.State["goHeap"]; strings.Contains(state, "~") {
-				t.Errorf("the state shows a tag: %s", state)
+			// The state has the model's name, which has the import path too.
+			if state, printed := failure.State["goHeap"], strings.TrimRight(strings.TrimPrefix(tc.to, dir), "({n:N 1}"); !strings.Contains(state, printed) {
+				t.Errorf("want %q in the state: %s", printed, state)
 			}
 		})
+	}
+}
+
+// Go has one type for each instance of a generic function that declares one, and
+// the reader has one for all, so a check does not put it in an interface.
+func TestATypeOfAGenericFunctionIsRefused(t *testing.T) {
+	if got := scenariotest.Run(t, fresh, (*desk).eachInstance).got; got != 2 {
+		t.Fatalf("Go gives %d", got)
+	}
+	scenariotest.Refused(t, scenariotest.One(fresh, (*desk).eachInstance, "Two", is2), "samename.go:")
+	scenariotest.Refused(t, scenariotest.One(fresh, (*desk).eachInstance, "Two", is2), "which a generic function declares: Go has one such type for each instance")
+}
+
+func same(d *desk) bool    { return !go2tla.Done("a") || d.same }
+func differs(d *desk) bool { return !go2tla.Done("a") || !d.same }
+
+// The types may come out of library bodies that the check follows.
+func TestTypesOutOfFollowedLibraries(t *testing.T) {
+	for name, tc := range map[string]struct {
+		run         func(*desk)
+		want        bool
+		right, left func(*desk) bool
+	}{
+		"of two": {(*desk).fromLibraries, false, differs, same}, "of one": {(*desk).fromLibrary, true, same, differs},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := scenariotest.Run(t, fresh, tc.run).same; got != tc.want {
+				t.Fatalf("Go gives %t, want %t", got, tc.want)
+			}
+			right, left := scenariotest.One(fresh, tc.run, "AsGo", tc.right), scenariotest.One(fresh, tc.run, "Otherwise", tc.left)
+			right.FollowLibrarySource, left.FollowLibrarySource = true, true
+			right.Verify(t)
+			left.ExpectViolation(t, "Otherwise")
+		})
+	}
+}
+
+// A rule puts no type in an interface, so the names are decided without it.
+func TestARuleConvertsNoTypeToAnInterface(t *testing.T) {
+	rule := func(d *desk) bool { return any(stduuid.UUID{}) != d.kept }
+	err := scenariotest.One(fresh, (*desk).keepGoogles, "Converted", rule).Check(t.Context())
+	if want := "a rule compares booleans, integers, strings and pointers to structs"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("want %q, got: %v", want, err)
 	}
 }

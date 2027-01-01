@@ -2,12 +2,8 @@ package extract
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/base32"
 	"go/ast"
-	"go/token"
 	"go/types"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,64 +11,44 @@ import (
 	"go.kenn.io/go2tla/internal/process"
 )
 
-// The model holds names it makes for itself in places where names and texts of
-// the Go code stand too, and some of its names are built from the code's. So
-// a name the model makes is what people read, followed by a hash of all that
-// tells it apart, as in "*errors.errorString~4k2m0q7c". No Go name and no text
-// that somebody wrote has that form with that hash, and two things that read
-// alike have two names.
-//
-// The hash is of what the type checker knows a thing by: an import path and a
-// name, and for what a function declares, the function and which of that name
-// it is there. A file name, a line or a directory is no part of it, so code
-// that moves keeps its names, and a model is the same text in every run and in
-// every checkout.
-
-// ownName gives the name of the thing that kind and identity tell apart, which
-// people read as readable.
-func ownName(readable, kind string, identity ...string) string {
-	var all strings.Builder
-	for _, part := range append([]string{kind}, identity...) {
-		// Quoted, two lists of parts never join to one text.
-		all.WriteString(strconv.Quote(part))
-	}
-	sum := sha256.Sum256([]byte(all.String()))
-	return readable + "~" + shortHash.EncodeToString(sum[:5])
-}
-
-// Five bytes are eight characters. Two of 1,000 names in one model then meet
-// about once in two million models, and tagType stops the check where they do.
-var shortHash = base32.NewEncoding("0123456789abcdefghjkmnpqrstvwxyz").WithPadding(base32.NoPadding)
-
-// A typeTag stands for the type of what an interface holds. Two packages of
+// An interface holds the name of a type, as Go prints it with %T. Two packages of
 // one name may each have a type of one name, as uuid.UUID, and so may two
-// functions, and Go prints both alike. So the model holds the tag, and prints
-// what Go prints from it (see typeOf).
+// functions, and Go prints both alike. One of the two then has a longer name in
+// the model, as "uuid.UUID (github.com/google/uuid.UUID)". Go prints no type an
+// interface may hold here with a ) at its end, so no plain name is that of another
+// type, and what stands between the parentheses is another for each type.
+//
+// The names are decided before the instructions that use them are kept: a
+// scenario is read again where the reader meets a second type that prints as one
+// it has named (see typeNames).
 type typeTag struct {
-	// tag is the name in the model, and printed what Go prints with %T.
-	tag, printed string
+	// tag is the name in the model, printed what Go prints with %T, and identity
+	// what no other type has.
+	tag, printed, identity string
 }
 
-// The types the model makes values of itself. The first four are types of the
-// library, and are told apart from others as any type is. No type of Go is one
-// of the last two.
+func (t typeTag) key() typeKey { return typeKey{t.printed, t.identity} }
+
+// A typeKey is a type whatever its name in the model is.
+type typeKey struct{ printed, identity string }
+
+// The types of the library that the model makes values of itself, and two that
+// stand for any type of another package. Their names never change, so a type of
+// the program that prints as one of them has the longer name.
 var (
-	errorTag   = libraryTag("*", "errors", "errorString")
-	wrapTag    = libraryTag("*", "fmt", "wrapError")
-	joinTag    = libraryTag("*", "errors", "joinError")
-	contextTag = libraryTag("", "context", "backgroundCtx")
-	errnoTag   = libraryTag("", "syscall", "Errno")
+	errorTag   = modelTag(errorSite)
+	wrapTag    = modelTag(wrapSite)
+	joinTag    = modelTag(joinSite)
+	contextTag = modelTag("context.backgroundCtx")
+	errnoTag   = modelTag("syscall.Errno")
 
-	outsideErrorTag = typeTag{ownName(outsideError, "made"), outsideError}
-	outsideValueTag = typeTag{ownName(outsideValue, "made"), outsideValue}
+	outsideErrorTag = modelTag(outsideError)
+	outsideValueTag = modelTag(outsideValue)
 
-	ownTags = []typeTag{errorTag, wrapTag, joinTag, contextTag, errnoTag, outsideErrorTag, outsideValueTag}
+	modelTypes = []typeTag{errorTag, wrapTag, joinTag, contextTag, errnoTag}
 )
 
-func libraryTag(star, pkg, name string) typeTag {
-	printed := star + pkg + "." + name
-	return typeTag{ownName(printed, "type", star+pkg+"."+name), printed}
-}
+func modelTag(name string) typeTag { return typeTag{name, name, name} }
 
 // sentinelTypes are the types of the library's sentinel errors that are not
 // made with errors.New, as Go prints them.
@@ -81,57 +57,97 @@ var sentinelTypes = map[string]string{
 	"net.ErrClosed":            "poll.errNetClosing",
 }
 
-// sentinelTag is the tag of one error of the library, as io.EOF. The model
-// does not look inside it, so it has a tag no other error has. It starts with a
-// keyword of Go, as no type does.
+// sentinelTag is the tag of one error of the library, as io.EOF. The model does
+// not look inside it, so it is named for the variable. var is a keyword of Go, and
+// no type starts with it.
 func sentinelTag(name string) typeTag {
-	return typeTag{globalSite + " " + name, cmp.Or(sentinelTypes[name], errorTag.printed)}
+	id := globalSite + " " + name
+	return typeTag{id, cmp.Or(sentinelTypes[name], errorTag.printed), id}
 }
 
-func (t typeTag) sentinel() bool { return strings.HasPrefix(t.tag, globalSite+" ") }
+// typeNames decides the names of the types in an interface. Each reading of a
+// scenario adds to it what it meets, and one that adds to types that print alike
+// is not the last, so the names of the last reading all come from the same sets.
+type typeNames struct {
+	// met has the types the code names, and boxed those it puts in an interface,
+	// by what Go prints and then by identity.
+	met, boxed map[string]map[string]bool
+}
 
-// tagType gives the tag of a type spelled can write, and reports false for any
-// other. The tag comes from the type alone, also before the program puts one
-// in an interface.
+// add puts a type in one of the sets, and reports whether a name may change.
+func (n *typeNames) add(to *map[string]map[string]bool, t typeKey) bool {
+	if *to == nil {
+		*to = map[string]map[string]bool{}
+	}
+	if (*to)[t.printed] == nil {
+		(*to)[t.printed] = map[string]bool{}
+	}
+	added := !(*to)[t.printed][t.identity]
+	(*to)[t.printed][t.identity] = true
+	return added && len(n.met[t.printed]) > 1
+}
+
+// of names a type. The plain name goes to the one that no other prints as. It
+// also goes to the one that alone is in an interface: no state then holds the
+// others, which are only asked about, as in a type switch.
+func (n *typeNames) of(t typeKey) typeTag {
+	tag := typeTag{t.printed, t.printed, t.identity}
+	alike := func(identity string) bool {
+		return identity != t.identity && (!n.boxed[t.printed][t.identity] || n.boxed[t.printed][identity])
+	}
+	taken := slices.ContainsFunc(modelTypes, func(m typeTag) bool { return m.printed == t.printed && m.identity != t.identity })
+	for identity := range n.met[t.printed] {
+		taken = taken || alike(identity)
+	}
+	if taken {
+		tag.tag += " (" + t.identity + ")"
+	}
+	return tag
+}
+
+// tagType names a type spelled can write, and reports false for any other and
+// for one that is not one type (see typeIdentity).
 func (l *lowerer) tagType(t types.Type) (typeTag, bool) {
 	printed, ok := spelled(t)
 	if !ok {
 		return typeTag{}, false
 	}
-	identity := l.typeIdentity(t)
-	if identity == printed && !strings.Contains(printed, ".") {
-		// A type of no package, as int or []string, prints as all there is to
-		// know of it.
-		return typeTag{printed, printed}, true
+	identity, ok := l.typeIdentity(t)
+	if !ok {
+		return typeTag{}, false
 	}
-	tag := typeTag{ownName(printed, "type", identity), printed}
-	if met, seen := l.p.typeTags[tag]; seen && met != identity {
-		l.refuse(token.NoPos, "%s and %s have one name in the model, %s, which is a defect of go2tla: please report it", met, identity, tag.tag)
+	key := typeKey{printed, identity}
+	if l.p.types == nil {
+		l.p.types = &typeNames{}
 	}
-	if l.p.typeTags == nil {
-		l.p.typeTags = map[typeTag]string{}
-	}
-	l.p.typeTags[tag] = identity
-	return tag, true
+	l.retryDispatch = l.p.types.add(&l.p.types.met, key) || l.retryDispatch
+	return l.p.types.of(key), true
 }
 
 // typeIdentity writes a type spelled can write so that no other type has the
-// same text: with import paths, and with the function that declares it, if one does.
-func (l *lowerer) typeIdentity(t types.Type) string {
+// same text: with import paths, and with the function that declares it, if one
+// does. It reports false for a type that a generic function declares, of which Go
+// has one for each instance, where the reader has one for all.
+func (l *lowerer) typeIdentity(t types.Type) (string, bool) {
 	switch u := types.Unalias(t).(type) {
 	case *types.Named:
 		obj := u.Obj()
 		name := obj.Pkg().Path() + "." + obj.Name()
-		if obj.Pkg().Scope().Lookup(obj.Name()) != obj {
-			name += " in " + l.declaredIn(obj)
+		if obj.Pkg().Scope().Lookup(obj.Name()) == obj {
+			return name, true
 		}
-		return name
+		in, ok := l.declaredIn(obj)
+		return name + " in " + in, ok
 	case *types.Pointer:
-		return "*" + l.typeIdentity(u.Elem())
+		elem, ok := l.typeIdentity(u.Elem())
+		return "*" + elem, ok
 	case *types.Slice:
-		return "[]" + l.typeIdentity(u.Elem())
+		elem, ok := l.typeIdentity(u.Elem())
+		return "[]" + elem, ok
 	case *types.Map:
-		return "map[" + l.typeIdentity(u.Key()) + "]" + l.typeIdentity(u.Elem())
+		key, ok := l.typeIdentity(u.Key())
+		elem, other := l.typeIdentity(u.Elem())
+		return "map[" + key + "]" + elem, ok && other
 	case *types.Struct:
 		var fields []string
 		for i := range u.NumFields() {
@@ -144,22 +160,29 @@ func (l *lowerer) typeIdentity(t types.Type) string {
 			if f.Embedded() {
 				name = "embedded " + name
 			}
-			fields = append(fields, name+" "+l.typeIdentity(f.Type())+" "+strconv.Quote(u.Tag(i)))
+			of, ok := l.typeIdentity(f.Type())
+			if !ok {
+				return "", false
+			}
+			if tag := u.Tag(i); tag != "" {
+				of += " " + strconv.Quote(tag)
+			}
+			fields = append(fields, name+" "+of)
 		}
-		return "struct { " + strings.Join(fields, "; ") + " }"
+		return "struct { " + strings.Join(fields, "; ") + " }", true
 	}
-	printed, _ := spelled(t)
-	return printed
+	return spelled(t)
 }
 
 // declaredIn names the declaration of a package that a type a function declares
-// is in, and says which of its name it is there, in the order of the source.
-func (l *lowerer) declaredIn(obj types.Object) string {
+// is in, and says which of its name it is there, in the order of the source. It
+// reports false where that is a generic function, or is not found.
+func (l *lowerer) declaredIn(obj types.Object) (string, bool) {
 	files, info := l.home.Files, l.home.Info
 	if obj.Pkg() != l.home.Pkg {
 		src := l.pkg.Source[obj.Pkg()]
 		if src == nil {
-			return "a function"
+			return "", false
 		}
 		files, info = src.Syntax, src.TypesInfo
 	}
@@ -173,6 +196,11 @@ func (l *lowerer) declaredIn(obj types.Object) string {
 			if obj.Pos() < decl.Pos() || obj.Pos() >= decl.End() {
 				continue
 			}
+			if fn, ok := decl.(*ast.FuncDecl); ok {
+				if f, _ := info.Defs[fn.Name].(*types.Func); f == nil || generic(f) {
+					return "", false
+				}
+			}
 			nth := 0
 			for node := range ast.Preorder(decl) {
 				spec, ok := node.(*ast.TypeSpec)
@@ -182,17 +210,17 @@ func (l *lowerer) declaredIn(obj types.Object) string {
 				nth++
 				if info.Defs[spec.Name] == obj {
 					if seen[name] > 1 {
-						name += " (" + strconv.Itoa(seen[name]) + ")"
+						name += " #" + strconv.Itoa(seen[name])
 					}
 					if nth > 1 {
 						name += ", type " + strconv.Itoa(nth)
 					}
-					return name
+					return name, true
 				}
 			}
 		}
 	}
-	return "a function"
+	return "", false
 }
 
 // declName names a declaration of a package by what it declares.
@@ -217,119 +245,42 @@ func declName(decl ast.Decl) string {
 	return ""
 }
 
-// sharedTags lists the tags of the types that print as another type of the
-// program does, or as one of the library's, in the order of the tags.
-//
-// The rest need no hash for people to tell them apart, and a contract may write
-// the value of an interface as <<"*x.fault", id>>. So the module is written with
-// the name Go prints for each type that shares it with no other (see plainTags).
-func (p *Program) sharedTags() []typeTag {
-	var shared []typeTag
-	for t := range p.hashedTags() {
-		for other := range p.hashedTags() {
-			if t != other && t.printed == other.printed {
-				shared = append(shared, t)
-				break
-			}
+// refuseAlike refuses a contract where a state may hold a type by its longer
+// name. The contract asks for the name Go prints, and would not find it.
+func (l *lowerer) refuseAlike() {
+	for _, b := range l.p.boxes {
+		if l.contract && !b.library && b.tag != b.printed {
+			l.refuse(b.pos, "a value of type %s is put in an interface here, and the model has another type that prints as %s, which a contract cannot tell apart: state the rules in Go, in Rules", b.identity, b.printed)
 		}
 	}
-	slices.SortFunc(shared, func(a, b typeTag) int { return strings.Compare(a.tag, b.tag) })
-	return shared
 }
 
-// hashedTags is the set of the tags with a hash that the program may use.
-func (p *Program) hashedTags() map[typeTag]bool {
-	all := map[typeTag]bool{}
-	for _, t := range ownTags {
-		all[t] = true
-	}
-	for t := range p.typeTags {
-		all[t] = true
-	}
+// printedType writes the operator that gives the type in an interface as Go
+// prints it with %T.
+func (p *Program) printedType() string {
+	name := "GoTypeOf(x)"
+	var cases []string
 	for _, b := range p.boxes {
-		if b.tag != b.printed && !b.sentinel() {
-			all[b.typeTag] = true
+		if b.tag != b.printed {
+			cases = append(cases, name+" = "+quote(b.tag)+" -> "+quote(b.printed))
 		}
 	}
-	return all
-}
-
-// plainTags writes the text of a module with the name Go prints for each type
-// that no other prints as.
-func (p *Program) plainTags(module string) string {
-	shared := p.sharedTags()
-	var pairs []string
-	for t := range p.hashedTags() {
-		if !slices.Contains(shared, t) {
-			pairs = append(pairs, quote(t.tag), quote(t.printed))
-		}
+	if len(cases) > 0 {
+		name = "CASE " + strings.Join(cases, " [] ") + " [] OTHER -> " + name
 	}
-	return strings.NewReplacer(pairs...).Replace(module)
+	return "\\* The type an interface holds, as Go prints it with %T.\nGoPrinted(x) == " + name + "\n"
 }
 
-// renamedTags lists the tags in the module that are not what Go prints.
-func (p *Program) renamedTags() []typeTag {
-	tags := p.sharedTags()
-	for _, b := range p.boxes {
-		if b.sentinel() {
-			tags = append(tags, b.typeTag)
-		}
-	}
-	return tags
-}
-
-// typeOf gives a contract, and what the model prints, the type an interface
-// holds as Go prints it.
-func (p *Program) typeOf() string {
-	name := "x[1]"
-	if shared := p.renamedTags(); len(shared) > 0 {
-		cases := make([]string, len(shared))
-		for i, t := range shared {
-			cases[i] = "x[1] = " + quote(t.tag) + " -> " + quote(t.printed)
-		}
-		name = "CASE " + strings.Join(cases, " [] ") + " [] OTHER -> x[1]"
-	}
-	return "\\* The type an interface holds, as Go prints it with %T, and its value.\nGoTypeOf(x) == " + name + "\nGoValueOf(x) == x[2]\n"
-}
-
-// WritesAlike gives the name of a type that prints as another type of the program
-// does, where a contract has it in a string that is not what GoTypeOf is
-// compared with, or "". The state holds a tag for such a type, so
-// <<"uuid.UUID", v>> equals nothing, and a rule may hold for that reason.
-func (p *Program) WritesAlike(contract string) string {
-	for _, t := range p.sharedTags() {
-		before := strings.Split(contract, quote(t.printed))
-		for _, text := range before[:len(before)-1] {
-			if !comparesType.MatchString(text) {
-				return t.printed
-			}
-		}
-	}
-	return ""
-}
-
-// comparesType matches text that ends in a comparison of GoTypeOf.
-var comparesType = regexp.MustCompile(`\bGoTypeOf\((?:[^()]|\([^()]*\))*\)\s*[=#]\s*$`)
-
-// fullName gives a type for people: as Go prints it, or with its import path
-// where another type of the program prints so too.
-func (p *Program) fullName(t typeTag) string { return cmp.Or(p.typeTags[t], t.printed) }
-
-// TypeName gives the type a state names in an interface for people.
+// TypeName gives the type a state names in an interface for people: as Go prints
+// it, or with its import path where that may be taken for another.
 func (p *Program) TypeName(tag string) string {
-	for _, t := range p.renamedTags() {
-		if t.tag == tag {
-			return p.fullName(t)
+	for _, b := range p.boxes {
+		if b.tag == tag && b.tag != b.printed {
+			if b.library {
+				return b.printed
+			}
+			return b.identity
 		}
 	}
 	return tag
-}
-
-// PrintedTypes writes the types in the text of a state for people. A
-// sentinel stays as it is: its tag is its value too.
-func (p *Program) PrintedTypes(text string) string {
-	for _, t := range p.sharedTags() {
-		text = strings.ReplaceAll(text, quote(t.tag), quote(p.fullName(t)))
-	}
-	return text
 }

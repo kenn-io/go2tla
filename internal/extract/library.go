@@ -193,7 +193,7 @@ func (l *lowerer) parent(call *ast.CallExpr) string {
 var contextValue = `RECURSIVE GoContextValue(_, _)
 GoContextValue(items, k) ==
   IF items = <<>> THEN [c |-> GoDifferent, v |-> ` + nilBox + `]
-  ELSE IF GoTag(Head(items).key) = "" THEN [c |-> GoDifferent, v |-> Head(items).value]
+  ELSE IF GoTypeOf(Head(items).key) = "" THEN [c |-> GoDifferent, v |-> Head(items).value]
   ELSE LET item == Head(items)
            c == GoBoxCompare(item.key, k)
        IN IF c.blind \/ c.bad # "" \/ c.eq THEN [c |-> c, v |-> item.value]

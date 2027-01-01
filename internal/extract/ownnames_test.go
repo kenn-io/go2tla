@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
-	"regexp"
 	"syscall"
 	"testing"
 )
@@ -41,22 +40,6 @@ func TestLibraryTypesPrintAsGoPrintsThem(t *testing.T) {
 	}
 }
 
-// A name has a readable part and a hash of its identity, and nothing else.
-func TestAnOwnNameIsItsIdentity(t *testing.T) {
-	name := ownName("uuid.UUID", "type", "uuid.UUID")
-	if !regexp.MustCompile(`^uuid\.UUID~[0-9a-z]{8}$`).MatchString(name) {
-		t.Errorf("the name is %s", name)
-	}
-	for _, other := range []string{
-		ownName("uuid.UUID", "type", "github.com/google/uuid.UUID"), ownName("uuid.UUID", "made", "uuid.UUID"),
-		ownName("uuid.UUID", "type", "uuid", "UUID"), ownName("uuid.UUID", "type", "uuid.UUID", ""),
-	} {
-		if other == name {
-			t.Errorf("two identities have the name %s", name)
-		}
-	}
-}
-
 // Two spellings of one type have one tag, and a function in a type has none:
 // a check puts no such value in an interface.
 func TestTagsOfTypesMadeOfOthers(t *testing.T) {
@@ -80,9 +63,10 @@ func TestTagsOfTypesMadeOfOthers(t *testing.T) {
 		"map[K]T":  func(t types.Type) types.Type { return types.NewMap(types.Typ[types.Int], t) },
 		"struct":   field,
 	} {
+		l.tagType(of(x))
+		b, ok := l.tagType(of(y))
 		a, _ := l.tagType(of(x))
 		again, _ := l.tagType(of(x))
-		b, ok := l.tagType(of(y))
 		if !ok || a != again || a.tag == b.tag || a.printed != b.printed {
 			t.Errorf("%s: %v, %v and %v", name, a, again, b)
 		}
@@ -95,27 +79,41 @@ func TestTagsOfTypesMadeOfOthers(t *testing.T) {
 	}
 }
 
-// A module names a type as Go prints it, unless the program has two types that
-// print so. A sentinel is no second type.
-func TestOnlyTypesThatPrintAlikeKeepTheirHash(t *testing.T) {
-	one, two := typeTag{ownName("uuid.UUID", "type", "x"), "uuid.UUID"}, typeTag{ownName("uuid.UUID", "type", "y"), "uuid.UUID"}
-	text := quote(one.tag) + quote(errorTag.tag)
-	alone := &Program{typeTags: map[typeTag]string{one: "x"}, boxes: []*boxType{{typeTag: sentinelTag("io.EOF"), library: true}}}
-	if got, want := alone.plainTags(text), `"uuid.UUID""*errors.errorString"`; got != want {
-		t.Errorf("got %s, want %s", got, want)
+// The longer name goes to a type that prints as another one, unless it alone is
+// in an interface.
+func TestTypesThatPrintAlikeHaveTwoNames(t *testing.T) {
+	one, two := typeKey{"uuid.UUID", "github.com/google/uuid.UUID"}, typeKey{"uuid.UUID", "uuid.UUID"}
+	const long, other, plain = "uuid.UUID (github.com/google/uuid.UUID)", "uuid.UUID (uuid.UUID)", "uuid.UUID"
+	var n typeNames
+	want := func(when, first, second string) {
+		t.Helper()
+		if a, b := n.of(one).tag, n.of(two).tag; a != first || b != second {
+			t.Errorf("%s: %q and %q, want %q and %q", when, a, b, first, second)
+		}
 	}
-	both := &Program{typeTags: map[typeTag]string{one: "x", two: "y"}}
-	if got, want := both.plainTags(text), quote(one.tag)+`"*errors.errorString"`; got != want {
-		t.Errorf("got %s, want %s", got, want)
+	if n.add(&n.met, one) || n.of(one).tag != plain {
+		t.Errorf("a type alone is %q", n.of(one).tag)
 	}
-	if got := both.PrintedTypes(text); got != `"x"`+quote(errorTag.tag) {
-		t.Errorf("a state reads %s", got)
+	if !n.add(&n.met, two) {
+		t.Error("a second type that prints alike changes no name")
 	}
-	const held = `<<"var io.EOF", "var io.EOF">>`
-	if got := alone.PrintedTypes(held); got != held {
-		t.Errorf("the value of io.EOF reads %s", got)
+	want("both asked about", long, other)
+	if !n.add(&n.boxed, one) {
+		t.Error("one in an interface changes no name")
 	}
-	if got := alone.TypeName("var io.EOF"); got != "*errors.errorString" {
-		t.Errorf("io.EOF is a %s", got)
+	want("one in an interface", plain, other)
+	n.add(&n.boxed, two)
+	want("both in an interface", long, other)
+	if n.add(&n.met, one) || n.add(&n.boxed, two) {
+		t.Error("what is known changes a name")
+	}
+	own := typeKey{errorTag.printed, "*example.com/errors.errorString"}
+	n.add(&n.met, own)
+	n.add(&n.boxed, own)
+	if got := n.of(own).tag; got != "*errors.errorString (*example.com/errors.errorString)" {
+		t.Errorf("an error of the program is %q", got)
+	}
+	if got := n.of(typeKey{errnoTag.printed, errnoTag.identity}); got != errnoTag {
+		t.Errorf("the library's own type is %v", got)
 	}
 }

@@ -35,7 +35,6 @@ func readableNumbers(text string) string {
 // where, and how far the time is from it. It leaves out what the model knows
 // of the clock, which is not part of the program.
 func readableTimes(p *extract.Program, text string) string {
-	text = p.PrintedTypes(text)
 	const clock = `"goClock" :> `
 	if at := strings.Index(text, clock); at >= 0 {
 		// The bounds are a function in parentheses, or <<>> before the first

@@ -394,7 +394,7 @@ func (l *lowerer) judgeRecovered() {
 	}
 	says := []string{keptTest + "(x) -> " + quote("a value another package of the module made, which may keep a pointer it was given. "+who+" may run a method that writes through it, and the check does not know its type. Give the function that made it a stub, or give the function that panics one")}
 	for _, box := range l.p.boxes {
-		is := "GoTag(x) = " + quote(box.tag) + " -> "
+		is := "GoTypeOf(x) = " + quote(box.tag) + " -> "
 		spelled := "a value of type " + types.TypeString(box.typ, l.qualify)
 		switch {
 		case box.typeTag == wrapTag:

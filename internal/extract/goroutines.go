@@ -346,7 +346,7 @@ func (l *lowerer) goroutine(sp *spawn) {
 		if sp.errField != "" && len(f.results) == 1 {
 			// The first error a function of the group returns is kept.
 			errPath := ".h[" + read(group) + "]" + sp.errField
-			kept = ", !" + errPath + " = IF GoTag(@) = \"\" THEN " + read(f.results[0]) + " ELSE @"
+			kept = ", !" + errPath + " = IF GoTypeOf(@) = \"\" THEN " + read(f.results[0]) + " ELSE @"
 		}
 		updated := tla.Transition(l.next(), "!"+path+" = count"+kept)
 		effect := "LET count == s" + path + " - 1 IN IF count < 0 THEN GoPanic(s, " + quote("sync: negative WaitGroup counter") + ") ELSE " + updated

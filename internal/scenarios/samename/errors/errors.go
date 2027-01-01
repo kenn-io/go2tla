@@ -24,18 +24,11 @@ type joinError struct {
 
 func (e *joinError) Error() string { return "mine" }
 
-type wrapError struct {
-	s string
-	w error
-	k bool
-}
-
-func (e *wrapError) Error() string { return "mine" }
-
 // Desk keeps what an actor found out about an error.
 type Desk struct {
 	mu  sync.Mutex
 	Got int
+	Err error
 }
 
 // New makes a Desk nobody wrote to.
@@ -77,17 +70,31 @@ func (d *Desk) Tells() {
 // of the package's type is ever put in an interface.
 func (d *Desk) Asserted() {
 	err := std.New("x")
-	if _, mine := err.(*wrapError); mine {
-		d.note(1)
-	} else if _, mine := err.(*errorString); mine {
+	if _, mine := err.(*errorString); mine {
 		d.note(1)
 	} else {
 		d.note(2)
 	}
 }
 
-// Wrapped asks an error that wraps another by a type of the package's own.
-func (d *Desk) Wrapped() { d.says(&wrapError{s: "other", k: true}) }
+// Keep stores an error of the package's own, and Ask one of the library, which it
+// asks for the package's type.
+func (d *Desk) Keep() { d.keep(&errorString{Code: 7}) }
+
+func (d *Desk) Ask() {
+	err := std.New("x")
+	d.keep(err)
+	_, mine := err.(*errorString)
+	if mine {
+		d.note(1)
+	}
+}
+
+func (d *Desk) keep(err error) {
+	d.mu.Lock()
+	d.Err = err
+	d.mu.Unlock()
+}
 
 // Printed keeps whether fmt gives both types the name Go does.
 func (d *Desk) Printed() {

@@ -675,7 +675,8 @@ func (l *lowerer) printedTime(arg ast.Expr, t types.Type) string {
 // slots outs, at end.
 func (l *lowerer) timeInInterface(call *ast.CallExpr, fn *types.Func, box string, outs []string, end int) {
 	l.receivers.guessing = true
-	for _, of := range l.receivers.timeBoxes {
+	for _, held := range l.receivers.timeBoxes {
+		of := timeBox{l.p.types.of(held.key()), held.typ}
 		sel := methodSelection(of.typ, nil, fn.Name())
 		if sel == nil {
 			continue
@@ -724,13 +725,13 @@ func (l *lowerer) dropsAll(call *ast.CallExpr, fn *types.Func) bool {
 // method whose result must not be sampled, and reads the scenario again where a call
 // of an interface may have run one.
 func (l *lowerer) boxesTime(of typeTag, t types.Type) {
-	if slices.ContainsFunc(l.receivers.timeBoxes, func(b timeBox) bool { return b.typeTag == of }) {
+	if slices.ContainsFunc(l.receivers.timeBoxes, func(b timeBox) bool { return b.key() == of.key() }) {
 		return
 	}
 	for sel := range types.NewMethodSet(t).Methods() {
 		if fn, ok := sel.Obj().(*types.Func); ok && answersTime(fn) {
 			l.receivers.timeBoxes = append(l.receivers.timeBoxes, timeBox{of, t})
-			slices.SortFunc(l.receivers.timeBoxes, func(a, b timeBox) int { return strings.Compare(a.tag, b.tag) })
+			slices.SortFunc(l.receivers.timeBoxes, func(a, b timeBox) int { return strings.Compare(a.identity, b.identity) })
 			l.retryDispatch = l.retryDispatch || l.receivers.guessing
 			return
 		}

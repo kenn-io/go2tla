@@ -10,7 +10,7 @@ import (
 )
 
 // An interface value is a pair of the type it holds and its value, as in
-// <<"*x.fault~4k2m0q7c", "fault@x.go:3#A.1">>. The type has a tag that no other
+// <<"*x.fault", "fault@x.go:3#A.1">>. The type has a name that no other
 // type has (see ownnames.go). A nil interface holds no type.
 //
 // The checker orders the states of a step, and stops where it has to order a
@@ -39,12 +39,14 @@ func boxValue(of typeTag, value string) string {
 }
 
 // boxedType and boxedValue read the two parts of an interface value.
-func boxedType(box string) string  { return "GoTag(" + box + ")" }
+func boxedType(box string) string  { return "GoTypeOf(" + box + ")" }
 func boxedValue(box string) string { return "GoValueOf(" + box + ")" }
 
-// boxTag is what the model tells the types of two interfaces apart by. A
-// contract reads the type as Go prints it (see Program.typeOf).
-const boxTag = "\\* The tag of the type an interface holds.\nGoTag(x) == x[1]\n"
+// boxParts gives a contract and the model the same names for the parts.
+const boxParts = `\* The type an interface holds, as Go prints it with %T, and its value.
+GoTypeOf(x) == x[1]
+GoValueOf(x) == x[2]
+`
 
 // nilBox is the nil interface.
 var nilBox = boxValue(typeTag{}, `""`)
@@ -63,6 +65,8 @@ type boxType struct {
 	// which stands for a type of another package by its name and holds no
 	// Go type: no type the program boxes is it.
 	library bool
+	// pos is where the program first puts one in an interface.
+	pos token.Pos
 	// For errors.Is, the direct error field returned by a value receiver.
 	unwrap string
 }
@@ -111,6 +115,10 @@ func (l *lowerer) box(pos token.Pos, value string, from, to types.Type) string {
 // share it, as an alias and the type it names do.
 func (l *lowerer) boxName(pos token.Pos, t types.Type, what string) (typeTag, bool) {
 	of, ok := l.tagType(t)
+	if _, prints := spelled(t); prints && !ok {
+		l.refuse(pos, "%s is a %s, which a generic function declares: Go has one such type for each instance, and a scenario check would take them for one. Declare it outside the function", what, types.TypeString(t, l.qualify))
+		return typeTag{}, false
+	}
 	if !ok {
 		l.refuse(pos, "%s is a %s, and a scenario check puts in an interface only named types, basic types, the empty interface, structs with no name of those, and pointers, slices and maps of those: give the type a name", what, types.TypeString(t, l.qualify))
 		return typeTag{}, false
@@ -149,16 +157,19 @@ func (l *lowerer) boxName(pos token.Pos, t types.Type, what string) (typeTag, bo
 		l.refuse(pos, "%s is a %s, which a scenario check holds in part and does not put in an interface, where == or errors.Is or a key of a map or a context would compare it: %s", what, types.TypeString(t, l.qualify), why)
 		return typeTag{}, false
 	}
-	b := &boxType{typeTag: of, typ: t, unwrap: l.unwrapField(t), shares: l.reaches(t, nil) != "", comparison: l.compareValues(t, "x", "y")}
+	if l.p.types.add(&l.p.types.boxed, of.key()) {
+		l.retryDispatch = true
+	}
+	b := &boxType{typeTag: of, typ: t, pos: pos, unwrap: l.unwrapField(t), shares: l.reaches(t, nil) != "", comparison: l.compareValues(t, "x", "y")}
 	l.p.boxes = append(l.p.boxes, b)
-	l.mayHold(of.tag, t)
+	l.mayHold(of.identity, t)
 	l.boxesTime(of, t)
-	if l.receivers.tags[of] == nil {
+	if l.receivers.tags[of.key()] == nil {
 		for asked, have := range l.receivers.tags {
 			l.retryDispatch = l.retryDispatch || have == nil && asked.printed == of.printed
 		}
 	}
-	l.receivers.tags[of] = t
+	l.receivers.tags[of.key()] = t
 	return of, true
 }
 
@@ -412,7 +423,7 @@ RECURSIVE GoBoxCompare(_, _)
 	for i, t := range p.boxes {
 		name := "GoCompare" + strconv.Itoa(i+1)
 		fmt.Fprintf(&b, "%s(x, y) == [eq |-> %s, bad |-> %s, blind |-> %s]\n", name, t.eq, t.bad, t.blind)
-		cases = append(cases, "GoTag(a) = "+quote(t.tag)+" -> "+name+"(GoValueOf(a), GoValueOf(b))")
+		cases = append(cases, "GoTypeOf(a) = "+quote(t.tag)+" -> "+name+"(GoValueOf(a), GoValueOf(b))")
 	}
 	// A value the outside policy made up has no known identity, and neither has
 	// a context: the model holds one from context.TODO, from WithCancel or from
@@ -420,10 +431,10 @@ RECURSIVE GoBoxCompare(_, _)
 	// with nil.
 	fmt.Fprintf(&b, `GoDifferent == [eq |-> FALSE, bad |-> "", blind |-> FALSE]
 GoBoxCompare(a, b) ==
-  IF GoTag(a) = "" \/ GoTag(b) = "" THEN [eq |-> GoTag(a) = GoTag(b), bad |-> "", blind |-> FALSE]
-  ELSE IF GoTag(a) \in {%[1]s, %[2]s, %[3]s} \/ GoTag(b) \in {%[1]s, %[2]s, %[3]s} THEN [eq |-> FALSE, bad |-> "", blind |-> TRUE]
-  ELSE IF GoTag(a) # GoTag(b) THEN GoDifferent
-  ELSE IF GoTag(a) \in GoUncomparable THEN [eq |-> FALSE, bad |-> "panic: runtime error: comparing uncomparable type " \o GoTypeOf(a), blind |-> FALSE]
+  IF GoTypeOf(a) = "" \/ GoTypeOf(b) = "" THEN [eq |-> GoTypeOf(a) = GoTypeOf(b), bad |-> "", blind |-> FALSE]
+  ELSE IF GoTypeOf(a) \in {%[1]s, %[2]s, %[3]s} \/ GoTypeOf(b) \in {%[1]s, %[2]s, %[3]s} THEN [eq |-> FALSE, bad |-> "", blind |-> TRUE]
+  ELSE IF GoTypeOf(a) # GoTypeOf(b) THEN GoDifferent
+  ELSE IF GoTypeOf(a) \in GoUncomparable THEN [eq |-> FALSE, bad |-> "panic: runtime error: comparing uncomparable type " \o GoPrinted(a), blind |-> FALSE]
 `, quote(outsideErrorTag.tag), quote(outsideValueTag.tag), quote(contextTag.tag))
 	if len(cases) == 0 {
 		b.WriteString("  ELSE GoDifferent\n")

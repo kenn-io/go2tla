@@ -17,9 +17,11 @@ type desk struct {
 	mu   sync.Mutex
 	got  int
 	kept any
+	name string
+	same bool
 }
 
-func fresh() *desk { return &desk{} }
+func fresh() *desk { return &desk{name: "uuid.UUID"} }
 
 func (d *desk) note(yes bool) {
 	d.mu.Lock()
@@ -94,6 +96,41 @@ func (d *desk) keepOwn() {
 	d.note(isGoogles(d.kept))
 }
 
+// keepNil keeps a nil pointer to one of them, and keepBox a type that prints
+// alone, beside a switch on both.
+func (d *desk) keepNil() {
+	var p *uuid.UUID
+	d.mu.Lock()
+	d.kept = p
+	d.mu.Unlock()
+	_, other := d.kept.(*stduuid.UUID)
+	d.note(other)
+}
+
+// keepAsked asks for the other type in a generic function.
+func (d *desk) keepAsked() {
+	d.mu.Lock()
+	d.kept = uuid.UUID{}
+	d.mu.Unlock()
+	d.note(is[stduuid.UUID](d.kept))
+}
+
+func is[T any](x any) bool {
+	_, ok := x.(T)
+	return ok
+}
+
+// fromLibraries compares what the bodies of two libraries give.
+func (d *desk) fromLibraries() { d.same = any(xbox.Make()) == any(ybox.Make()) }
+func (d *desk) fromLibrary()   { d.same = any(xbox.Make()) == any(xbox.Make()) }
+
+func (d *desk) keepBox() {
+	d.mu.Lock()
+	d.kept = xbox.T{N: 1}
+	d.mu.Unlock()
+	d.note(isGoogles(d.kept))
+}
+
 // swapUUID and swapBox put a value of one type in the place of an equal one of
 // the other.
 func (d *desk) swapUUID() { d.swap(uuid.UUID{}, stduuid.UUID{}) }
@@ -116,6 +153,25 @@ func (d *desk) sameKey() {
 
 func (d *desk) otherKey() {
 	d.note(context.WithValue(context.Background(), uuid.UUID{}, "x").Value(stduuid.UUID{}) != nil)
+}
+
+// fromEach makes a type of its own in each instance, and the two differ in Go.
+func fromEach[T any]() any {
+	type token int
+	return token(1)
+}
+
+func (d *desk) eachInstance() { d.note(fromEach[int]() == fromEach[string]()) }
+
+// nameTexts compares texts that are the two names the model has for a type, and
+// keeps one beside a value of each type.
+func (d *desk) nameTexts() {
+	d.mu.Lock()
+	d.name = "uuid.UUID (github.com/google/uuid.UUID)"
+	same := d.name == "uuid.UUID"
+	d.mu.Unlock()
+	d.swapUUID()
+	d.note(same)
 }
 
 func firstLocal() any {

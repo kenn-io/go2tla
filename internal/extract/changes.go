@@ -181,7 +181,7 @@ func (l *lowerer) changeOperator(name string, run changeRun, s *effects.Summary,
 			continue
 		}
 		if why := l.boxChange(box, run, s, o); why != "" {
-			says = append(says, "GoTag(x) = "+quote(box.tag)+" -> "+quote("a value of type "+types.TypeString(box.typ, l.qualify)+", "+why+". "+run.remedy))
+			says = append(says, "GoTypeOf(x) = "+quote(box.tag)+" -> "+quote("a value of type "+types.TypeString(box.typ, l.qualify)+", "+why+". "+run.remedy))
 		}
 	}
 	if !run.printed && (touchesHeld(s, o) || runsMethods(s, o)) {
@@ -197,11 +197,11 @@ func (l *lowerer) changeOperator(name string, run changeRun, s *effects.Summary,
 	for _, box := range l.p.boxes {
 		switch box.typeTag {
 		case contextTag:
-			says = append(says, "GoTag(x) = "+quote(contextTag.tag)+" -> ("+inner("GoValueOf(x)", "GoValueOf(x)[i].value", "a context that carries ")+")")
+			says = append(says, "GoTypeOf(x) = "+quote(contextTag.tag)+" -> ("+inner("GoValueOf(x)", "GoValueOf(x)[i].value", "a context that carries ")+")")
 		case wrapTag:
-			says = append(says, "GoTag(x) = "+quote(wrapTag.tag)+" -> (LET w == "+name+`(h, h[GoValueOf(x)].w) IN IF w = "" THEN "" ELSE `+quote("an error that wraps ")+" \\o w)")
+			says = append(says, "GoTypeOf(x) = "+quote(wrapTag.tag)+" -> (LET w == "+name+`(h, h[GoValueOf(x)].w) IN IF w = "" THEN "" ELSE `+quote("an error that wraps ")+" \\o w)")
 		case joinTag:
-			says = append(says, "GoTag(x) = "+quote(joinTag.tag)+" -> ("+inner("h[GoValueOf(x)].es", "h[GoValueOf(x)].es[i]", "an error that wraps ")+")")
+			says = append(says, "GoTypeOf(x) = "+quote(joinTag.tag)+" -> ("+inner("h[GoValueOf(x)].es", "h[GoValueOf(x)].es[i]", "an error that wraps ")+")")
 		}
 	}
 	return "RECURSIVE " + name + "(_, _)\n" + name + "(h, x) == CASE " + strings.Join(append(says, `OTHER -> ""`), " [] ")

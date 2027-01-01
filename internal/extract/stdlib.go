@@ -194,7 +194,7 @@ func (l *lowerer) printed(arg ast.Expr, t types.Type, verb byte, stringer *types
 			if !ok {
 				return "", ""
 			}
-			return `(IF ` + boxedType(v) + ` = "" THEN "<nil>" ELSE IF ` + unknown + ` THEN ` + guess + ` ELSE GoTypeOf(` + v + `))`, ""
+			return `(IF ` + boxedType(v) + ` = "" THEN "<nil>" ELSE IF ` + unknown + ` THEN ` + guess + ` ELSE GoPrinted(` + v + `))`, ""
 		}
 		// Go prints the type as the runtime names it: uint8 for byte, and
 		// the type an alias names.
