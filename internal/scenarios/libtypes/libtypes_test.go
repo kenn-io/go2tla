@@ -2,6 +2,7 @@ package libtypes
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"go.kenn.io/go2tla"
@@ -33,12 +34,40 @@ func TestEachValueHasItsTypeInGo(t *testing.T) {
 }
 
 // The model does not know the type of a context another package gives, nor of one
-// with a second deadline, and names none that Go has.
-func TestAContextOfAnUnknownType(t *testing.T) {
-	for name, run := range map[string]func(*box){"of another function": (*box).without, "of two deadlines": (*box).soon} {
+// with a second deadline. A contract that asks for it is stopped, whatever it says
+// of the type, and told where the code gets the context.
+func TestAskingForTheTypeOfAnUnknownContextEndsTheCheck(t *testing.T) {
+	for name, tc := range map[string]struct {
+		run func(*box)
+		at  string
+	}{"of another function": {(*box).without, "libtypes.go:73:"}, "of two deadlines": {(*box).soon, "libtypes.go:67:"}} {
 		t.Run(name, func(t *testing.T) {
-			contract(t, run, "=", "context of another package").Verify(t)
-			contract(t, run, "#", "context of another package").ExpectViolation(t, "Typed")
+			b := fresh()
+			tc.run(b)
+			for _, op := range []string{"=", "#"} {
+				scenariotest.UnfinishedBecause(t, contract(t, tc.run, op, fmt.Sprintf("%T", b.kept)),
+					"a rule asks GoTypeOf for the type of a context that the check does not know, which the code may get at "+tc.at)
+			}
+		})
+	}
+}
+
+// One that does not ask runs, and is held to what it says. So does one that asks
+// only where the value is another one.
+func TestAContractThatDoesNotAskRuns(t *testing.T) {
+	for name, rule := range map[string]string{
+		"of another value":       `goHeap[goRoot]["text"] OP ""`,
+		"whether it is nil":      `(goHeap[goRoot]["kept"] = <<"", "">>) OP FALSE`,
+		"of a type it knows":     `IF goHeap[goRoot]["text"] = "" THEN 1 OP 1 ELSE GoTypeOf(goHeap[goRoot]["kept"]) = ""`,
+		"the name the model has": `goHeap[goRoot]["kept"][1] OP "context of another package"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			check := func(op string) go2tla.Scenario[*box] {
+				s := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"a": (*box).without}}
+				return scenariotest.WithContract(s, scenariotest.Contract(t, "Quiet", "EXTENDS GoData, Integers\nQuiet == GoDone(\"a\") => "+strings.Replace(rule, "OP", op, 1)+"\n", "INVARIANT Quiet"))
+			}
+			check("=").Verify(t)
+			check("#").ExpectViolation(t, "Quiet")
 		})
 	}
 }

@@ -239,13 +239,13 @@ func (l *lowerer) join(call *ast.CallExpr) bool {
 			return false
 		}
 		s := l.read(call.Args[0])
-		errs = "SelectSeq(" + elementsOf(s) + ", LAMBDA x : GoTypeOf(x) # \"\")"
+		errs = "SelectSeq(" + elementsOf(s) + ", LAMBDA x : GoTag(x) # \"\")"
 	} else {
 		var each []string
 		for _, arg := range call.Args {
 			each = append(each, l.value(arg, errType))
 		}
-		errs = "SelectSeq(<<" + strings.Join(each, ", ") + ">>, LAMBDA x : GoTypeOf(x) # \"\")"
+		errs = "SelectSeq(<<" + strings.Join(each, ", ") + ">>, LAMBDA x : GoTag(x) # \"\")"
 	}
 	kept := l.temporary("joined", "<<>>")
 	l.update(call.Pos(), write(kept)+" = "+errs)
@@ -279,7 +279,7 @@ func (l *lowerer) errorf(call *ast.CallExpr) bool {
 		// Several %w: Go's error wraps each one that is not nil, as a join
 		// does, and has the format's text. It is never nil.
 		kept := l.temporary("joined", "<<>>")
-		l.update(call.Pos(), write(kept)+" = SelectSeq(<<"+strings.Join(wrapped, ", ")+`>>, LAMBDA x : GoTypeOf(x) # "")`)
+		l.update(call.Pos(), write(kept)+" = SelectSeq(<<"+strings.Join(wrapped, ", ")+`>>, LAMBDA x : GoTag(x) # "")`)
 		l.makeError(call, severalErrors(wrapsSite, text, read(kept), knownText), "")
 		l.update(call.Pos(), write(kept)+" = <<>>")
 	}

@@ -242,7 +242,7 @@ func (l *lowerer) judgeKeepers() {
 		}
 	}
 	l.p.runs = append(l.p.runs,
-		keptTest+"(x) == GoTypeOf(x) \\in {"+quote(outsideValue)+", "+quote(outsideError)+"} /\\ GoValueOf(x) = "+quote(keptValue),
+		keptTest+"(x) == GoTag(x) \\in {"+quote(outsideValue)+", "+quote(outsideError)+"} /\\ GoValueOf(x) = "+quote(keptValue),
 		"GoReaches == {"+strings.Join(reaches, ", ")+"}",
 		givesTest+" == "+strings.ToUpper(strconv.FormatBool(len(l.runs) > 0 || l.recovers)))
 	for _, k := range l.keepers {

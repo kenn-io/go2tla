@@ -737,26 +737,26 @@ func (l *lowerer) judgeRuns() {
 		iface := run.param.Underlying().(*types.Interface)
 		var says []string
 		if run.reaches {
-			says = append(says, "GoTypeOf(x) \\in "+contextTypes+" /\\ \\E i \\in DOMAIN GoValueOf(x) : GoTypeOf(GoValueOf(x)[i].value) \\in {"+strings.Join(shared, ", ")+"} -> "+
+			says = append(says, "GoTag(x) \\in "+contextTypes+" /\\ \\E i \\in DOMAIN GoValueOf(x) : GoTag(GoValueOf(x)[i].value) \\in {"+strings.Join(shared, ", ")+"} -> "+
 				quote("a context with a value that reaches what the scenario shares. The check does not know what "+run.callee+" changes. "+strings.ToUpper(run.remedy[:1])+run.remedy[1:]))
 		}
 		for _, box := range l.p.boxes {
 			if run.reaches && (box.name == wrapSite || box.name == joinSite || box.name == wrapsSite) {
-				says = append(says, "GoTypeOf(x) = "+quote(box.name)+" -> "+quote("an error that wraps others, which may reach values the scenario shares. The check does not know what "+run.callee+" changes. "+strings.ToUpper(run.remedy[:1])+run.remedy[1:]))
+				says = append(says, "GoTag(x) = "+quote(box.name)+" -> "+quote("an error that wraps others, which may reach values the scenario shares. The check does not know what "+run.callee+" changes. "+strings.ToUpper(run.remedy[:1])+run.remedy[1:]))
 				continue
 			}
 			if box.library || !types.AssignableTo(box.typ, run.held) || !types.Implements(box.typ, iface) {
 				continue
 			}
 			if run.reaches && l.reaches(box.typ, nil) != "" {
-				says = append(says, "GoTypeOf(x) = "+quote(box.name)+" -> "+quote("a value of type "+types.TypeString(box.typ, l.qualify)+", which reaches values the scenario shares. The check does not know what "+run.callee+" changes. Pass a copy, or "+run.remedy))
+				says = append(says, "GoTag(x) = "+quote(box.name)+" -> "+quote("a value of type "+types.TypeString(box.typ, l.qualify)+", which reaches values the scenario shares. The check does not know what "+run.callee+" changes. Pass a copy, or "+run.remedy))
 				continue
 			}
 			proof := methodReader{l: l, forwarding: run.kept}
 			m, method, why, _ := proof.check(box.typ, iface)
 			if why == "" && run.begins {
 				if why := l.begun(box.typ, iface); why != "" {
-					says = append(says, "GoTypeOf(x) = "+quote(box.name)+" -> "+quote("a value of type "+types.TypeString(box.typ, l.qualify)+"; "+why+". "+run.callee+" may run that, and the check does not. "+strings.ToUpper(run.remedy[:1])+run.remedy[1:]))
+					says = append(says, "GoTag(x) = "+quote(box.name)+" -> "+quote("a value of type "+types.TypeString(box.typ, l.qualify)+"; "+why+". "+run.callee+" may run that, and the check does not. "+strings.ToUpper(run.remedy[:1])+run.remedy[1:]))
 				}
 			}
 			if why == "" {
@@ -766,7 +766,7 @@ func (l *lowerer) judgeRuns() {
 			if method != nil {
 				ran = l.calleeName(method)
 			}
-			says = append(says, "GoTypeOf(x) = "+quote(box.name)+" -> "+quote("a value of type "+types.TypeString(box.typ, l.qualify)+". "+run.callee+" may run "+ran+", which "+why+". The check does not run it there. Pass a value whose methods only read, or "+run.remedy))
+			says = append(says, "GoTag(x) = "+quote(box.name)+" -> "+quote("a value of type "+types.TypeString(box.typ, l.qualify)+". "+run.callee+" may run "+ran+", which "+why+". The check does not run it there. Pass a value whose methods only read, or "+run.remedy))
 		}
 		other := `""`
 		if says != nil {

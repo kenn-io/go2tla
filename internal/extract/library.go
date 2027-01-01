@@ -194,7 +194,11 @@ func (l *lowerer) contextFunction(call *ast.CallExpr, name string) bool {
 			}
 		}
 		made := l.boxContext(cancelContext, boxedValue(parent))
-		if name != "WithCancel" && name != "WithCancelCause" {
+		switch {
+		case name == "WithCancel" || name == "WithCancelCause":
+		case l.noDeadline(call.Args[0]):
+			made = l.boxContext(timerContext, boxedValue(parent))
+		default:
 			made = "(IF " + boxedType(parent) + " \\in " + emptyContexts + " THEN " + l.boxContext(timerContext, boxedValue(parent)) + " ELSE " + l.boxContext(outsideContext, boxedValue(parent)) + ")"
 		}
 		ctx, cancel := l.local("context", l.resultType(call, 0)), l.local("cancel", l.resultType(call, 1))
@@ -208,6 +212,16 @@ func (l *lowerer) contextFunction(call *ast.CallExpr, name string) bool {
 		return false
 	}
 	return true
+}
+
+// noDeadline reports a parent written as context.Background() or context.TODO().
+func (l *lowerer) noDeadline(parent ast.Expr) bool {
+	call, ok := ast.Unparen(parent).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	fn := l.functionOf(call.Fun)
+	return fn != nil && packagePath(fn.Pkg()) == "context" && (fn.Name() == "Background" || fn.Name() == "TODO") && l.stubFor(fn) == nil
 }
 
 // parent reads the parent context of a call of context, which Go stops the
@@ -224,7 +238,7 @@ func (l *lowerer) parent(call *ast.CallExpr) string {
 var contextValue = `RECURSIVE GoContextValue(_, _)
 GoContextValue(items, k) ==
   IF items = <<>> THEN [c |-> GoDifferent, v |-> ` + nilBox + `]
-  ELSE IF GoTypeOf(Head(items).key) = "" THEN [c |-> GoDifferent, v |-> Head(items).value]
+  ELSE IF GoTag(Head(items).key) = "" THEN [c |-> GoDifferent, v |-> Head(items).value]
   ELSE LET item == Head(items)
            c == GoBoxCompare(item.key, k)
        IN IF c.blind \/ c.bad # "" \/ c.eq THEN [c |-> c, v |-> item.value]
