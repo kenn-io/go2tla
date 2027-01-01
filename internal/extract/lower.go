@@ -472,6 +472,9 @@ func (l *lowerer) enter(name string, node ast.Node) *frame {
 	f := &frame{id: len(l.r.frames) + 1, name: name, parent: l.f, startPC: len(l.r.instrs) + 1, node: node}
 	l.r.frames = append(l.r.frames, f)
 	l.f = f
+	if l.info.base == l.home.Info {
+		l.runsBody(nil, node)
+	}
 	return f
 }
 

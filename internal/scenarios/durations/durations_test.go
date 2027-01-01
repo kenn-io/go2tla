@@ -350,7 +350,7 @@ func TestNoZeroHidesInWhatALibraryGives(t *testing.T) {
 			if test.run(inGo); inGo.ok {
 				t.Fatal("Go gives a duration that is not zero")
 			}
-			scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, test.run, "Zero", observed), test.reason)
+			scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, test.run, "Any", func(*box) bool { return true }), test.reason)
 			check := scenariotest.One(fresh, test.run, "Zero", observed)
 			check.Stubs = test.stub
 			check.ExpectViolation(t, "Zero")
@@ -428,7 +428,8 @@ func TestAMapTheCheckDoesNotHoldIsNotEmpty(t *testing.T) {
 	}
 	// One it holds is read in the same three ways.
 	held := func(b *box) { _, ok := lib.Waits(b.d)["last"]; b.ok = !ok && len(lib.Waits(b.d)) < 2 }
-	scenariotest.Verify(t, fresh, held, "Read", observed)
+	scenariotest.Breaks(t, fresh, held, "Read", observed)
+	scenariotest.Breaks(t, fresh, func(b *box) { _, b.ok = lib.Waits(b.d)["last"] }, "Missed", observed)
 	scenariotest.Breaks(t, fresh, func(b *box) { b.ok = len(lib.Waits(b.d)) == 0 }, "Empty", observed)
 }
 

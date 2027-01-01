@@ -484,6 +484,9 @@ func (l *lowerer) enterCall(call *ast.CallExpr, target inlineTarget, passed []st
 		back = append(back, l.local("result", v.Type()))
 	}
 	callee := l.enter(target.name, target.node)
+	if l.info.base == l.home.Info {
+		l.runsBody(call, target.node)
+	}
 	callee.call, callee.followed, callee.known = call, l.treeDepth > 0, target.known
 	// A function deferred where it is called: recover in it stops a panic.
 	if d := l.deferring; d != nil && d.call == call {

@@ -449,7 +449,7 @@ func (l *lowerer) decodeTime(call *ast.CallExpr, fn *types.Func) {
 			l.checkNil(call.Pos(), pointer)
 		}
 		of, _ := receiverOf(fn.Signature().Recv())
-		l.fillAt(call, of, p, "")
+		l.fillAt(call, writtenAt(0), of, p, "")
 	}
 	l.choose(call, l.calledSig(call, fn).Results(), nil, nil)
 }

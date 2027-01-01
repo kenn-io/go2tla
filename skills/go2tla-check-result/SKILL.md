@@ -45,7 +45,7 @@ Then open those lines and decide which of these it is:
 The search finished and no rule broke, but it says nothing about the states the message names. Find out what keeps the callers away, in this order:
 
 - **The setup**: the callers do not compete. Give them one item, not five.
-- **A sampled result**: a branch that needs `n >= 10` is never taken, because the check made up -1, 0 or 1. Add a stub that returns the value that matters.
+- **A sampled result**: a branch that needs `n > 0 && n%2 == 0` is never taken, because the check made up -1, 0 or 1. It adds the constants the code compares `n` with, and does not solve for others. Add a stub that returns the value that matters.
 - **The code**: the state cannot happen, such as a refusal the code never gives. Then the test expects something the code does not do. Tell the user before you take the state out.
 
 ## Control

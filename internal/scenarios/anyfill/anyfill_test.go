@@ -8,10 +8,10 @@ import (
 
 // The any decode is given always holds a *config, so json.Unmarshal fills
 // the config: it keeps its value, or takes its zero value or one whose
-// every field takes a made-up value.
+// every field takes a made-up value, which may be any number.
 func TestAnAnyOfOneTypeIsFilled(t *testing.T) {
-	sample := func(s *store) bool { return s.conf.Port == 5 || s.conf.Port == 0 || s.conf.Port == -1 }
-	scenariotest.Verify(t, fresh, (*store).load, "Sample", sample)
+	small := func(s *store) bool { return s.conf.Port == 5 || s.conf.Port == 0 || s.conf.Port == -1 }
+	scenariotest.Breaks(t, fresh, (*store).load, "Small", small)
 	kept := func(s *store) bool { return !s.done || s.conf.Port == 5 }
 	scenariotest.Breaks(t, fresh, (*store).load, "Kept", kept)
 	notMinus := func(s *store) bool { return s.conf.Port != -1 }
@@ -22,10 +22,10 @@ func TestAnAnyOfOneTypeIsFilled(t *testing.T) {
 // type it holds where the call runs: each struct keeps its value, or takes
 // its zero value or a made-up one.
 func TestAnAnyOfTwoTypesIsFilled(t *testing.T) {
-	sample := func(s *store) bool {
+	small := func(s *store) bool {
 		return (s.conf.Port == 5 || s.conf.Port == 0 || s.conf.Port == -1) && (s.other.Size == 0 || s.other.Size == -1)
 	}
-	scenariotest.Verify(t, fresh, (*store).loadBoth, "Sample", sample)
+	scenariotest.Breaks(t, fresh, (*store).loadBoth, "Small", small)
 	otherKept := func(s *store) bool { return !s.done || s.other.Size == 0 }
 	scenariotest.Breaks(t, fresh, (*store).loadBoth, "OtherKept", otherKept)
 	confKept := func(s *store) bool { return !s.done || s.conf.Port == 5 }

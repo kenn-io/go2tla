@@ -138,7 +138,7 @@ Under the hood, `go2tla` builds a TLA+ model and runs the [Everystate](https://g
 
 - **No data races.** Callers switch only at synchronization points: calls on sync types, atomic operations, or channel operations. Keep running `go test -race` on real concurrent runs.
 - **Fixed scenario and bounded search.** A pass covers only the callers and start state you named. Searches stop after 100,000 distinct states unless `MaxStates` changes the limit.
-- **Sampled library results.** For outside calls the check does not read from source, some results are sampled (for example, a signed integer is `-1`, `0`, or `1`). Read [what a passing check does not prove](docs/reference.md#what-a-passing-check-does-not-prove) before relying on a green check.
+- **Sampled library results.** For outside calls the check does not read from source, some results are sampled (for example, a signed integer is `-1`, `0`, `1`, or a value your code compares it with). Read [what a passing check does not prove](docs/reference.md#what-a-passing-check-does-not-prove) before relying on a green check.
 
 ## go2tla checks its own code
 

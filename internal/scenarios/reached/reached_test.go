@@ -257,8 +257,8 @@ func TestAStateThatReadsThroughNil(t *testing.T) {
 	buying(one, states{"AnnBought": func(s *sale) bool { return s.receipt != nil && s.receipt.buyer == "Ann" }}).Verify(t)
 }
 
-// The sampled result of Atoi is never 10 or more, so the rule holds and is
-// wrong. Naming the state finds that out.
+// No sampled result of Atoi is even and above 0, so the rule holds and is wrong.
+// Naming the state finds that out.
 func TestASampleMissesTheBranch(t *testing.T) {
 	check := alone(func(s *sale) { s.order("12") }, nil)
 	check.Rules = states{"NeverAsked": func(s *sale) bool { return s.asked == 0 }}

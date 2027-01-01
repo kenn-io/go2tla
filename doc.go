@@ -92,7 +92,7 @@
 //     named, and a bounded search.
 //   - Sampled library results. For outside calls the check does not read from
 //     source, some results are sampled (for example, a signed integer is -1,
-//     0, or 1).
+//     0, 1, or a value your code compares it with).
 //
 // # Run the checker
 //

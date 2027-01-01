@@ -835,11 +835,12 @@ func (l *lowerer) madeCell(t types.Type) bool {
 
 // freshHeld makes the map or the cell a result of the call may be, and gives
 // it. The call can give it only where able holds (see mayGive).
-func (l *lowerer) freshHeld(call *ast.CallExpr, t types.Type, able string) string {
+func (l *lowerer) freshHeld(call *ast.CallExpr, at int, t types.Type, able string) string {
 	key := l.local("new", t)
 	if p, ok := t.Underlying().(*types.Pointer); ok {
 		v, _ := l.other(p.Elem())
 		return l.mayGive(call, able, func() string {
+			v := l.oneOf(call, at, p.Elem(), v)
 			l.ownObject(call.Pos(), key, l.cellObject(p.Elem(), l.ownLengths(v)), p.Elem())
 			return read(key)
 		})
@@ -858,28 +859,33 @@ func (l *lowerer) freshHeld(call *ast.CallExpr, t types.Type, able string) strin
 		value, _ := l.entryValue(m.Elem())
 		if _, isSlice := m.Elem().Underlying().(*types.Slice); isSlice {
 			element, _ := l.sliceElement(m.Elem())
-			value = l.freshSlice(call, m.Elem(), element)
+			value = l.freshSlice(call, at, m.Elem(), element)
+		} else {
+			value = l.oneOf(call, at, m.Elem(), value)
 		}
+		k := l.oneOf(call, at, m.Key(), k)
 		l.objectAt(call.Pos(), key, "("+k+" :> "+l.ownLengths(value)+")", mapSite, m)
 		return read(key)
 	})
 }
 
 // freshSlice makes an array of one element and gives the slice of it.
-func (l *lowerer) freshSlice(call *ast.CallExpr, t types.Type, element string) string {
+func (l *lowerer) freshSlice(call *ast.CallExpr, at int, t types.Type, element string) string {
 	return l.mayGive(call, "", func() string {
+		element := l.oneOf(call, at, t.Underlying().(*types.Slice).Elem(), element)
 		return l.arrayAt(call.Pos(), t, "<<"+l.ownLengths(element)+">>", "1", "1")
 	})
 }
 
 // freshObject makes the object a pointer result of an outside call may
 // point to and gives the expression that reads it.
-func (l *lowerer) freshObject(call *ast.CallExpr, t types.Type) string {
+func (l *lowerer) freshObject(call *ast.CallExpr, at int, t types.Type) string {
 	elem := t.Underlying().(*types.Pointer).Elem()
 	named := types.Unalias(elem).(*types.Named)
 	full, _ := l.filled(elem)
 	key := l.local("new", t)
 	return l.mayGive(call, "", func() string {
+		full := l.oneOf(call, at, elem, full)
 		l.recordAt(call.Pos(), key, l.ownLengths(full), l.objectName(named), elem)
 		return read(key)
 	})
@@ -1198,14 +1204,14 @@ func (l *lowerer) fill(call *ast.CallExpr, fn *types.Func) {
 		// What the call is given new, as make([]byte, n) or &T{}, no
 		// other code can read.
 		if w.fillsInto(fn, t, i) && !l.fresh(e) {
-			l.fillOne(call, e)
+			l.fillOne(call, i)
 			continue
 		}
 		// A function of the module that stores only to fields of what a
 		// pointer it is given points to.
 		if _, isPointer := t.Underlying().(*types.Pointer); isPointer && !l.handle(t) && l.inModule(fn.Pkg().Path()) && !l.fresh(e) {
 			if fields := l.ownFields(fn, i); len(fields) > 0 {
-				l.fillFields(call, e, fields)
+				l.fillFields(call, i, fields)
 			}
 		}
 	}
@@ -1228,17 +1234,23 @@ func (l *lowerer) fillPlace(e ast.Expr) (place, string, bool) {
 
 // fillFields lowers what a function of the module writes into the fields
 // of what e points to, before it returns: they keep their values, or each
-// takes its zero value, or each takes the policy's other value. The other
-// fields keep theirs. A nil pointer ends the check, where Go may stop.
-func (l *lowerer) fillFields(call *ast.CallExpr, e ast.Expr, fields [][]string) {
+// takes its zero value, or each takes the policy's other value, or a further
+// one the code compares it with (see samples.go). The other fields keep
+// theirs. A nil pointer ends the check, where Go may stop.
+func (l *lowerer) fillFields(call *ast.CallExpr, argument int, fields [][]string) {
+	e := call.Args[argument]
 	elem := l.info.TypeOf(e).Underlying().(*types.Pointer).Elem()
 	p, pointer, ok := l.fillPlace(e)
 	if !ok {
 		return
 	}
+	var places []place
 	var zeroes, others []string
+	var choices [][]string
+	further := false
 	for _, path := range fields {
 		fp, t := p, elem
+		var last *types.Var
 		for _, name := range path {
 			pkg := l.pkg.Pkg
 			if named, isNamed := types.Unalias(t).(*types.Named); isNamed && named.Obj().Pkg() != nil {
@@ -1259,18 +1271,38 @@ func (l *lowerer) fillFields(call *ast.CallExpr, e ast.Expr, fields [][]string) 
 				}
 				field := st.Field(i)
 				fp.selectField(field)
-				t = field.Type()
+				t, last = field.Type(), field.Origin()
 			}
 		}
-		values := l.outsideValues(call, t, false)
+		values := l.outsideValues(call, writtenAt(argument), t, false)
 		if values == nil {
 			l.refuse(call.Pos(), "%s writes the field %s, a %s, which the check cannot make up", types.ExprString(call.Fun), strings.Join(path, "."), types.TypeString(t, l.qualify))
 			return
 		}
 		zero := l.zero(t)
 		other, _ := nonzero(values, zero)
-		zeroes = append(zeroes, fp.store(zero)...)
-		others = append(others, fp.store(other)...)
+		zeroes, others = append(zeroes, zero), append(others, other)
+		made := madeUp{l.id(call), writtenAt(argument), last}
+		l.makesUp(made, t)
+		each := []string{other, zero}
+		more := l.moreValues(made, t, each)
+		if l.receivers != nil {
+			if _, compared := l.receivers.demands[made]; !compared {
+				each = each[:1]
+			}
+		}
+		if k, _ := l.kindOf(t); k == record {
+			for _, v := range values {
+				if v != zero && v != other {
+					more = append(more, v) // Another struct for the whole field.
+				}
+			}
+		}
+		further = further || len(more) > 0
+		places, choices = append(places, fp), append(choices, append(each, more...))
+	}
+	if further {
+		l.receivers.tried[l.supplierName(call)] = true
 	}
 	next, settled := l.next(), l.settled()
 	outcome := func(stores []string) string {
@@ -1281,7 +1313,17 @@ func (l *lowerer) fillFields(call *ast.CallExpr, e ast.Expr, fields [][]string) 
 		// it is nil; the check does not follow which read stops first.
 		l.halts(call.Pos(), pointer+` = ""`, types.ExprString(call.Fun)+" is given a nil "+types.TypeString(l.info.TypeOf(e), l.qualify)+", which it reads through, which the check does not follow,")
 	}
-	l.emit(call.Pos(), "{"+outcome(nil)+", "+outcome(zeroes)+", "+outcome(others)+"}")
+	outcomes := []string{outcome(nil)}
+	for _, values := range slices.Concat([][]string{zeroes, others}, combined(choices)) {
+		var stores []string
+		for i, p := range places {
+			stores = append(stores, p.store(values[i])...)
+		}
+		if o := outcome(stores); !slices.Contains(outcomes, o) {
+			outcomes = append(outcomes, o)
+		}
+	}
+	l.emit(call.Pos(), "{"+strings.Join(outcomes, ", ")+"}")
 }
 
 // readFrom guards the reader a writer reads from, whose Read the check
@@ -1323,7 +1365,8 @@ func (l *lowerer) readFrom(call *ast.CallExpr, fn *types.Func, e ast.Expr) {
 }
 
 // fillOne lowers a write of a made-up value through e.
-func (l *lowerer) fillOne(call *ast.CallExpr, e ast.Expr) {
+func (l *lowerer) fillOne(call *ast.CallExpr, argument int) {
+	e := call.Args[argument]
 	t := l.info.TypeOf(e)
 	pos := call.Pos()
 	switch u := t.Underlying().(type) {
@@ -1339,6 +1382,7 @@ func (l *lowerer) fillOne(call *ast.CallExpr, e ast.Expr) {
 		}
 		for _, h := range held {
 			l.makesNumbers(call, h.Underlying().(*types.Pointer).Elem())
+			l.makesUpIn(call, argument, h.Underlying().(*types.Pointer).Elem())
 		}
 		names := make([]string, len(held))
 		for i, h := range held {
@@ -1355,7 +1399,7 @@ func (l *lowerer) fillOne(call *ast.CallExpr, e ast.Expr) {
 				// A decoder makes a map only for the pointer the interface
 				// holds, so the other types have no choice to make: one for
 				// each would double the states of the step.
-				fresh[i] = l.freshHeld(call, elem, boxedType(box)+" = "+quote(names[i])+` /\ `+boxedValue(box)+` # ""`)
+				fresh[i] = l.freshHeld(call, writtenAt(argument), elem, boxedType(box)+" = "+quote(names[i])+` /\ `+boxedValue(box)+` # ""`)
 			}
 		}
 		next, settled := l.next(), l.settled()
@@ -1397,7 +1441,11 @@ func (l *lowerer) fillOne(call *ast.CallExpr, e ast.Expr) {
 				return
 			}
 			full, _ := l.filled(elem)
-			b.WriteString(" ELSE IF GoTypeOf(filled) = " + quoted[i] + " THEN {" + kept + ", " + after("!.h[GoValueOf(filled)] = "+l.zero(elem)) + ", " + after("!.h[GoValueOf(filled)] = "+l.ownLengths(full)) + "}")
+			b.WriteString(" ELSE IF GoTypeOf(filled) = " + quoted[i] + " THEN {" + kept + ", " + after("!.h[GoValueOf(filled)] = "+l.zero(elem)) + ", " + after("!.h[GoValueOf(filled)] = "+l.ownLengths(full)))
+			for _, more := range l.moreOf(call, writtenAt(argument), elem, l.zero(elem), full) {
+				b.WriteString(", " + after("!.h[GoValueOf(filled)] = "+more))
+			}
+			b.WriteString("}")
 		}
 		b.WriteString(" ELSE " + halt)
 		l.emit(pos, b.String())
@@ -1405,11 +1453,13 @@ func (l *lowerer) fillOne(call *ast.CallExpr, e ast.Expr) {
 		// The buffer keeps what it held, as after a read that gives no
 		// byte, or each element takes one made-up value.
 		l.makesNumbers(call, u.Elem())
+		l.makesUpIn(call, argument, u.Elem())
 		slice := l.expr(e)
 		settled := l.settled()
 		kept := "[s EXCEPT " + strings.Join(append(slices.Clone(settled), "!.pc = "+l.next()), ", ") + "]"
 		outcomes := []string{kept}
-		for _, v := range l.anyValues(u.Elem()) {
+		values := l.anyValues(u.Elem())
+		for _, v := range append(values, l.moreOf(call, writtenAt(argument), u.Elem(), values...)...) {
 			outcomes = append(outcomes, "[s EXCEPT "+strings.Join(append(slices.Clone(settled), fillElements("filled", v), "!.pc = "+l.next()), ", ")+"]")
 		}
 		l.emit(pos, "LET filled == "+slice+` IN IF filled.a = "" THEN {`+kept+"} ELSE {"+strings.Join(outcomes, ", ")+"}")
@@ -1425,14 +1475,16 @@ func (l *lowerer) fillOne(call *ast.CallExpr, e ast.Expr) {
 		if !ok {
 			return
 		}
-		l.fillAt(call, elem, p, pointer)
+		l.makesUpIn(call, argument, elem)
+		l.fillAt(call, writtenAt(argument), elem, p, pointer)
 	}
 }
 
 // fillAt lowers a write of a made-up value of the type t to the place p,
-// which pointer points to, or "" where it cannot be nil.
-func (l *lowerer) fillAt(call *ast.CallExpr, t types.Type, p place, pointer string) {
-	values := l.outsideValues(call, t, false)
+// which pointer points to, or "" where it cannot be nil. at is as in
+// outsideValues.
+func (l *lowerer) fillAt(call *ast.CallExpr, at int, t types.Type, p place, pointer string) {
+	values := l.outsideValues(call, at, t, false)
 	// The place keeps its value, as where the input sets none of it, or
 	// takes a made-up one.
 	next, settled := l.next(), l.settled()

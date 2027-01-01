@@ -120,6 +120,8 @@ type Program struct {
 	gaps, unknowns, wides bool
 	// makers names the calls that made values up, as in receiverSet.
 	makers map[string]bool
+	// tried is receiverSet's, for a message.
+	tried map[string]bool
 	// madeMaps is receiverSet's, for the rules.
 	madeMaps []*types.Map
 	// numberGaps is set once a duration was made from a number that may be
@@ -333,13 +335,13 @@ func Compile(ctx context.Context, pkg Package, s Scenario) (*Program, error) {
 	// A later actor, loop iteration or stub may install a receiver for
 	// a call already lowered. Revisit a branch when we learn the Go
 	// type behind its tag. Each retry resolves at least one more tag.
-	receivers := &receiverSet{tags: make(map[string]types.Type), makers: make(map[string]bool), boxed: make(map[string]types.Type)}
+	receivers := &receiverSet{tags: make(map[string]types.Type), makers: make(map[string]bool), boxed: make(map[string]types.Type), facts: newFlowFacts(s.Rules), tried: make(map[string]bool)}
 	for _, rule := range s.Rules {
 		// A rule may compare any integer of the state with its constant.
 		receivers.wides = receivers.wides || namesLarge(pkg.Info, rule.Func)
 	}
 	l := lowerScenario(ctx, pkg, s, receivers)
-	for l.retryDispatch {
+	for l.retryDispatch || l.refusals == 0 && l.learnDemands() {
 		l = lowerScenario(ctx, pkg, s, receivers)
 	}
 	span.SetAttributes(otelattribute.Int("go2tla.functions_lowered", l.p.lowered))
@@ -350,7 +352,7 @@ func Compile(ctx context.Context, pkg Package, s Scenario) (*Program, error) {
 		return nil, err
 	}
 	l.p.gaps, l.p.unknowns, l.p.wides = receivers.gaps, receivers.unknowns || receivers.wides, receivers.wides
-	l.p.makers, l.p.madeMaps = receivers.makers, receivers.madeMaps
+	l.p.makers, l.p.madeMaps, l.p.tried = receivers.makers, receivers.madeMaps, receivers.tried
 	l.p.settleClock()
 	l.judgeKeepers()
 	l.judgeRuns()

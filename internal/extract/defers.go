@@ -243,6 +243,7 @@ func (l *lowerer) unwind() {
 			// literal, not the function.
 			f := l.f
 			l.deferring.direct = f
+			l.runsBody(d.call, lit)
 			var given []string
 			params := l.info.TypeOf(lit).(*types.Signature).Params()
 			for i := range params.Len() {

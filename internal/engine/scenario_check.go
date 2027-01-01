@@ -323,6 +323,9 @@ func (u *Unfinished) stopped(p *extract.Program, actor string) {
 	const boundary = "A step runs from one call on a sync type to the next, and the checker cannot stop inside one."
 	if kind == extract.StopWide {
 		u.Reason = fmt.Sprintf("one step of %s can be in more than 1,000 different states%s. %s Go leaves the order of a statement's operands open, and each order is a state. This is a limit of the tool, not something to change in the code.", who, where, boundary)
+		if calls := p.Tries(); calls != "" {
+			u.Reason += " Each value the check tries for what a call outside the package gives is one too, and it tries the ones the code compares these calls' results with: " + calls + ". Give one of them a stub in the scenario's Stubs."
+		}
 		return
 	}
 	u.Reason = fmt.Sprintf("%s ran 1,000 instructions in one step without reaching a synchronization point%s. %s A loop with no such call in it has to end.", who, where, boundary)

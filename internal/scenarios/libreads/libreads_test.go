@@ -25,7 +25,7 @@ func TestALibraryReadsWhatAPointerPointsTo(t *testing.T) {
 	same := func(s *signer) bool { return !go2tla.Done("a") || s.same }
 	scenariotest.Pair(fresh, (*signer).stamp, "Same", same).ExpectViolation(t, "Same")
 	// keys.Clean changes only its own copy of the stamp, and returns it.
-	cleaned := func(s *signer) bool { return !go2tla.Done("a") || s.tag.N == 1 }
+	cleaned := func(s *signer) bool { return !go2tla.Done("a") || s.tag.N == 0 }
 	scenariotest.Pair(fresh, (*signer).stamp, "Cleaned", cleaned).ExpectViolation(t, "Cleaned")
 }
 
@@ -69,13 +69,13 @@ func TestAFunctionOfTheModuleThatOnlyReads(t *testing.T) {
 // value or a made-up one, and the items stay as they were.
 func TestAFunctionThatStoresFieldsFillsThem(t *testing.T) {
 	scenariotest.Pair(fresh, (*signer).settled, "Counted", counted).Verify(t)
-	// Each stored field keeps its value, takes its zero value, or takes
-	// the policy's other value; the items stay as they were.
-	sample := func(s *signer) bool {
+	// Each stored field keeps its value or takes any other; the items stay as
+	// they were.
+	small := func(s *signer) bool {
 		return (s.result.Outcome == "start" || s.result.Outcome == "" || s.result.Outcome == "{text}") &&
 			(s.result.Count == 5 || s.result.Count == 0 || s.result.Count == -1)
 	}
-	scenariotest.Pair(fresh, (*signer).settled, "Sample", sample).Verify(t)
+	scenariotest.Pair(fresh, (*signer).settled, "Small", small).ExpectViolation(t, "Small")
 	kept := func(s *signer) bool { return !go2tla.Done("a") || s.result.Count == 5 }
 	scenariotest.Pair(fresh, (*signer).settled, "Kept", kept).ExpectViolation(t, "Kept")
 	outcomeKept := func(s *signer) bool { return !go2tla.Done("a") || s.result.Outcome == "start" }

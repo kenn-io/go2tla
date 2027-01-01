@@ -66,10 +66,10 @@ func (s *sale) bobBuys() { s.bob = s.shelf.reserve() }
 func (s *sale) annRelocked() { s.ann = s.shelf.reserveRelocked() }
 func (s *sale) bobRelocked() { s.bob = s.shelf.reserveRelocked() }
 
-// order keeps a large quantity.
+// order keeps a quantity of whole pairs.
 func (s *sale) order(quantity string) {
 	n, err := strconv.Atoi(quantity)
-	if err == nil && n >= 10 {
+	if err == nil && n > 0 && n%2 == 0 {
 		s.asked = n
 	}
 }

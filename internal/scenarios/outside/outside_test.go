@@ -30,7 +30,7 @@ func TestACallOfAnotherPackageGivesAnyValue(t *testing.T) {
 	scenariotest.Breaks(t, fresh, (*box).parse, "Parsed", isOK)
 	scenariotest.Breaks(t, fresh, (*box).parse, "Failed", notOK)
 	scenariotest.Breaks(t, fresh, (*box).parse, "Zero", zero)
-	scenariotest.Verify(t, fresh, (*box).parse, "Small", small)
+	scenariotest.Breaks(t, fresh, (*box).parse, "Small", small)
 	scenariotest.Breaks(t, fresh, (*box).parse, "One", isOne)
 	scenariotest.Breaks(t, fresh, (*box).parse, "MinusOne", less)
 	// cmp.Compare of integers or strings is read exactly.
@@ -151,7 +151,8 @@ func TestAStructOrPointerOfAnotherPackage(t *testing.T) {
 	scenariotest.Breaks(t, fresh, (*box).point, "Other", otherX)
 	named := func(b *box) bool { return !go2tla.Done("a") || !b.done || b.text != "" }
 	unnamed := func(b *box) bool { return !go2tla.Done("a") || !b.done || b.text == "" }
-	scenariotest.Verify(t, fresh, (*box).current, "Named", named)
+	// The code asks for no name, so the pointer leads to one without it too.
+	scenariotest.Breaks(t, fresh, (*box).current, "Named", named)
 	scenariotest.Breaks(t, fresh, (*box).current, "Unnamed", unnamed)
 }
 

@@ -60,7 +60,8 @@ func TestBoundarySamples(t *testing.T) {
 	}
 }
 
-// The checker still proves the opposite of the Go result for captures.
+// A function a library gives keeps no count between its calls in the model, so
+// each call may give any number: neither answer is proven.
 func TestBoundaryCaptureGap(t *testing.T) {
 	run := func(b *box) { next := library.Next(); b.ok = next() == 1 && next() == 2 }
 	b := fresh()
@@ -68,7 +69,7 @@ func TestBoundaryCaptureGap(t *testing.T) {
 	if !b.ok {
 		t.Fatal("Go lost the captured counter")
 	}
-	scenariotest.Verify(t, fresh, run, "Capture", opposite)
+	scenariotest.Breaks(t, fresh, run, "Capture", opposite)
 	scenariotest.Breaks(t, fresh, run, "Capture", observed)
 }
 
@@ -175,7 +176,7 @@ func TestBoundaryHiddenCall(t *testing.T) {
 	s := scenariotest.One(fresh, run, "Hidden", opposite)
 	s.FollowLibrarySource = true
 	s.Stubs = map[string]any{"library.Two": func() int { return 2 }}
-	s.Verify(t)
+	s.ExpectViolation(t, "Hidden")
 	s.Rules["Hidden"] = observed
 	s.ExpectViolation(t, "Hidden")
 	s.Stubs["library.Outer"] = func() int { return library.Two() }
