@@ -309,11 +309,63 @@ func (b *belt) loadsManyInPlace() {
 	b.mu.Unlock()
 }
 
+// line is a belt whose current item is in a struct without a name.
+type line struct {
+	mu           sync.Mutex
+	at           struct{ current *item }
+	first, other *item
+}
+
+func (l *line) loads() {
+	l.mu.Lock()
+	l.at.current = l.other
+	l.first.n += 3
+	l.mu.Unlock()
+	l.mu.Lock()
+	l.first.n -= 3
+	l.at.current = l.first
+	l.mu.Unlock()
+}
+
+// loadsInPlace forgets to put the other item in place.
+func (l *line) loadsInPlace() {
+	l.mu.Lock()
+	l.first.n += 3
+	l.mu.Unlock()
+	l.mu.Lock()
+	l.first.n -= 3
+	l.mu.Unlock()
+}
+
 func (i *item) leaves() {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	i.self = nil
 	i.n += 3
+}
+
+// office opens its first desk once the stock is counted.
+type office struct {
+	mu    sync.Mutex
+	stock int
+	first *ledger
+}
+
+type ledger struct{ closed bool }
+
+func (o *office) counts() {
+	o.mu.Lock()
+	o.stock += 3
+	o.mu.Unlock()
+	o.mu.Lock()
+	o.stock -= 3
+	o.mu.Unlock()
+}
+
+func (o *office) opens() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.first = &ledger{}
 }
 
 // lease is a number one holds.

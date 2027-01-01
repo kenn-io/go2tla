@@ -43,8 +43,7 @@ type part struct {
 	register int // of its first way
 	// fails is set for one where one answer makes the rule return false.
 	fails bool
-	// reads holds the watches of the values it reads, and -1 for one that has
-	// none.
+	// reads holds the watches of the values it reads, NotFollowed or LoopObject.
 	reads []int
 	// room tells how far a comparison of integers is from its other answer.
 	room *Room
@@ -56,6 +55,24 @@ type part struct {
 	// mark says nothing of what Go would do, so it has none.
 	moved bool
 }
+
+// What a condition may read beside a value with a watch.
+const (
+	// NotFollowed is a value of which the log knows nothing.
+	NotFollowed = -1
+	// LoopObject is the variable of a loop, which is each object in turn.
+	LoopObject = -2
+)
+
+// standing is what the log knows of a value. That it has no note of a change is
+// not known to stay: a line may rest on stays, and never on unknown.
+type standing int
+
+const (
+	unknown standing = iota
+	stays
+	changes
+)
 
 // Room is a comparison that is true for as long as Low is less than High, by
 // Least or more. Equal is set for one with == or !=, which has none.
@@ -126,7 +143,7 @@ func (r *Rule) Unsure(parts []int) {
 	}
 }
 
-// Reads notes the watches of what a condition reads, -1 for a value without.
+// Reads notes the watches of what a condition reads, NotFollowed or LoopObject.
 func (r *Rule) Reads(n int, watches []int) {
 	for _, w := range watches {
 		if !slices.Contains(r.parts[n].reads, w) {
@@ -166,16 +183,42 @@ func (r *Rule) untested(open map[int]bool, known facts) []cause {
 		}
 		return !open[r.parts[n].register+1]
 	}
-	// same reports a part whose values were the same each time.
+	// value tells whether a value that was read was the same each time.
+	value := func(w int) standing {
+		switch {
+		case w == LoopObject:
+			return stays
+		case w < 0 || open[r.watches[w].mark]:
+			return unknown
+		case open[r.watches[w].mark+1]:
+			return stays
+		}
+		return changes
+	}
+	// same reports a part all of whose values are known to have stayed.
 	var same func(n int) bool
 	same = func(n int) bool {
-		return !slices.ContainsFunc(r.parts[n].reads, func(w int) bool { return w >= 0 && !open[r.watches[w].mark+1] }) &&
-			!slices.ContainsFunc(r.parts[n].operands, func(o int) bool { return !same(o) })
+		p := r.parts[n]
+		if p.moved || len(p.reads)+len(p.operands) == 0 {
+			return false
+		}
+		return !slices.ContainsFunc(p.reads, func(w int) bool { return value(w) != stays }) &&
+			!slices.ContainsFunc(p.operands, func(o int) bool { return !same(o) })
+	}
+	// answer tells whether a condition gave the same answer each time. There is
+	// no record of one that is moved, or whose operands a loop in a loop reads
+	// one by one.
+	answer := func(n int) standing {
+		switch yes, no := was(n, true), was(n, false); {
+		case r.parts[n].moved || !yes && !no:
+			return unknown
+		case yes && no:
+			return changes
+		}
+		return stays
 	}
 	// hidden reports a part that may not have been read in every state, for what
 	// the rule asked before it. The count or the loop may be another one there.
-	// A guard went one way for sure only where the log saw it go that way. It has
-	// no record of one whose operands a loop in a loop reads one by one.
 	var hidden func(n int) bool
 	hidden = func(n int) bool {
 		p := r.parts[n]
@@ -183,7 +226,7 @@ func (r *Rule) untested(open map[int]bool, known facts) []cause {
 			return true
 		}
 		return p.unsure || slices.ContainsFunc(r.guards, func(g guard) bool {
-			return !g.loop && !(g.picks && same(g.part)) && slices.Contains(g.next, n) && (r.parts[g.part].moved || was(g.part, true) == was(g.part, false))
+			return !g.loop && !(g.picks && same(g.part)) && slices.Contains(g.next, n) && answer(g.part) != stays
 		})
 	}
 	var causes []cause
@@ -215,14 +258,14 @@ func (r *Rule) untested(open map[int]bool, known facts) []cause {
 			}
 			at := r.parts[g.part]
 			if g.loop {
-				if !was(g.part, true) && (g.before < 0 || !r.parts[g.before].moved && was(g.before, g.through)) && !hidden(g.part) {
+				if !was(g.part, true) && (g.before < 0 || answer(g.before) != unknown && was(g.before, g.through)) && !hidden(g.part) {
 					text := at.Text + "  is empty wherever the rule reads it here"
 					add(cause{key: text, text: text}, at, p.Condition)
 					break
 				}
 				continue
 			}
-			if p.moved || at.moved || !was(g.part, !g.way) || was(g.part, g.way) {
+			if p.moved || answer(g.part) != stays || was(g.part, g.way) {
 				continue
 			}
 			if c, counts, ok := r.fixed(at, hidden(g.part), open, known); ok && (!counts || g.skips && r.hasRoom(g.part, was, known)) {
@@ -305,7 +348,7 @@ func (r *Rule) hasRoom(n int, was func(n int, way bool) bool, known facts) bool 
 	p := r.parts[n]
 	if len(p.operands) > 0 {
 		for _, o := range p.operands {
-			counts := slices.ContainsFunc(r.parts[o].reads, func(w int) bool { return w < 0 || r.watches[w].counts })
+			counts := slices.ContainsFunc(r.parts[o].reads, func(w int) bool { return w == NotFollowed || w >= 0 && r.watches[w].counts })
 			if read := was(o, true) || was(o, false); read && counts && !r.hasRoom(o, was, known) {
 				return false
 			}

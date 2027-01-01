@@ -381,6 +381,58 @@ func currentIsFirst(b *belt) bool {
 
 func itself(i *item) bool { return i.self != i || i.n < 2 }
 
+func newLine() *line {
+	first := &item{}
+	return &line{at: struct{ current *item }{first}, first: first, other: &item{}}
+}
+
+func currentOfTheLine(l *line) bool {
+	for _, i := range go2tla.All[*item]() {
+		if i == l.at.current && i.n > 1 {
+			return false
+		}
+	}
+	return true
+}
+
+// The log does not follow the pointer, so it cannot know that it stays.
+func TestAPointerThatIsNotFollowedHidesStates(t *testing.T) {
+	check := go2tla.Scenario[*line]{
+		Setup:  newLine,
+		Actors: map[string]func(*line){"a": (*line).loads},
+		Rules:  map[string]func(*line) bool{"R": currentOfTheLine},
+	}
+	if got := text(t, check); got != "" {
+		t.Errorf("got %s", got)
+	}
+	check.Actors["a"] = (*line).loadsInPlace
+	check.ExpectViolation(t, "R")
+}
+
+func countedWhileOpen(o *office) bool {
+	for _, l := range go2tla.All[*ledger]() {
+		if !l.closed && o.stock > 1 {
+			return false
+		}
+	}
+	return true
+}
+
+// The rule reads the stock only once there is a ledger, and the first one comes
+// late. What the stock did before, the loop hides.
+func TestALoopThatGetsItsFirstObjectHidesStates(t *testing.T) {
+	check := go2tla.Scenario[*office]{
+		Setup:  func() *office { return &office{} },
+		Actors: map[string]func(*office){"a": func(o *office) { o.counts(); o.opens() }},
+		Rules:  map[string]func(*office) bool{"R": countedWhileOpen},
+	}
+	if got := text(t, check); got != "" {
+		t.Errorf("got %s", got)
+	}
+	check.Actors["a"] = func(o *office) { o.opens(); o.counts() }
+	check.ExpectViolation(t, "R")
+}
+
 // A comparison of two pointers picks an object for as long as the one it asks
 // for stays the same. Here it changes, and hides what the count does.
 func TestAPointerThatChangesHidesStates(t *testing.T) {

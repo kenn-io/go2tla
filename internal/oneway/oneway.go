@@ -94,7 +94,7 @@ type Span struct {
 }
 
 func (s Span) holds(at token.Position) bool {
-	return s.File == at.Filename && s.Start <= at.Offset && at.Offset < s.End
+	return s.Start <= at.Offset && at.Offset < s.End && s.File == at.Filename
 }
 
 const (
@@ -230,18 +230,18 @@ type finding struct {
 }
 
 // lost is the code the finding kept the search from.
-func (f finding) lost() Code {
+func (f *finding) lost() *Code {
 	switch {
 	case !f.evaluated:
-		return f.behind.Any
+		return &f.behind.Any
 	case f.yes:
-		return f.behind.False
+		return &f.behind.False
 	}
-	return f.behind.True
+	return &f.behind.True
 }
 
 // counted reports a finding that is only counted.
-func (f finding) counted() bool {
+func (f *finding) counted() bool {
 	switch f.Kind {
 	case ErrNotNil:
 		return !f.yes
@@ -310,19 +310,36 @@ func (m *Marks) report(unset map[int]bool, known facts) Report {
 	}
 	r.Rules = untestedBy(causes)
 	// A function that ran has a finding of its own for what it did not do.
+	asked := map[Span]bool{}
 	ran := func(s Span) bool {
-		for i, k := range m.all {
-			if !k.rule && k.Kind != Callee && (!unset[first+2*i] || !unset[first+2*i+1]) && s.holds(k.Pos) {
+		yes, known := asked[s]
+		if !known {
+			for i := range m.all {
+				k := &m.all[i]
+				if !k.rule && k.Kind != Callee && (!unset[first+2*i] || !unset[first+2*i+1]) && s.holds(k.Pos) {
+					yes = true
+					break
+				}
+			}
+			asked[s] = yes
+		}
+		return yes
+	}
+	explains := func(g, f *finding) bool {
+		for _, s := range g.lost().Spans {
+			if s.holds(f.Pos) && g.Condition != f.Condition && !(s.Callee && ran(s)) {
 				return true
 			}
 		}
 		return false
 	}
-	explains := func(g, f finding) bool {
-		return g.Condition != f.Condition && slices.ContainsFunc(g.lost().Spans, func(s Span) bool { return s.holds(f.Pos) && !(s.Callee && ran(s)) })
-	}
 	explained := func(by []finding, f finding) bool {
-		return slices.ContainsFunc(by, func(g finding) bool { return explains(g, f) })
+		for i := range by {
+			if explains(&by[i], &f) {
+				return true
+			}
+		}
+		return false
 	}
 	var listed, counted, unpicked, never []finding
 	all := m.findings(unset)
@@ -340,26 +357,24 @@ func (m *Marks) report(unset map[int]bool, known facts) Report {
 			listed = append(listed, f)
 		}
 	}
-	went := slices.Clone(listed)
+	went := len(listed)
 	for i, f := range never {
 		// Of two that explain each other, as in a recursion, the first stays.
-		var plain, quiet []finding
-		for j, g := range never {
-			switch {
-			case j > i && explains(f, g):
-			case g.counted():
-				quiet = append(quiet, g)
-			default:
-				plain = append(plain, g)
+		byNever := func(counted bool) bool {
+			for j := range never {
+				if g := &never[j]; g.counted() == counted && explains(g, &f) && (j <= i || !explains(&f, g)) {
+					return true
+				}
 			}
+			return false
 		}
 		switch {
-		case explained(went, f):
-		case explained(counted, f) || explained(quiet, f):
+		case explained(listed[:went], f):
+		case explained(counted, f) || byNever(true):
 			r.Behind++
 		case explained(unpicked, f):
 			r.Uncalled++
-		case explained(plain, f):
+		case byNever(false):
 		case f.counted():
 			counted = append(counted, f)
 		default:

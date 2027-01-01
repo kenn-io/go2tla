@@ -48,9 +48,22 @@ type world struct {
 	name     string
 	p, q     *item
 	ghosts   *ghost
+	s        struct {
+		c int
+		f bool
+		p *item
+	}
+	u *struct{ c int }
 }
 
-func start() *world { return &world{cap: 2, a: 0, b: 1, name: "GoOneWayValue", p: &item{}, q: &item{on: true}} }
+func start() *world {
+	w := &world{cap: 2, a: 0, b: 1, name: "GoOneWayValue", p: &item{}, q: &item{on: true}, u: &struct{ c int }{}}
+	w.s.p = w.p
+	return w
+}
+
+// add writes the type of its parameter out again.
+func add(u *struct{ c int }, by int) { u.c += by }
 `
 
 // partsState holds the fields of the world by the names the source has, and
@@ -58,16 +71,18 @@ func start() *world { return &world{cap: 2, a: 0, b: 1, name: "GoOneWayValue", p
 type partsState map[string]int
 
 func partsStart() partsState {
-	return partsState{"w.a": 0, "w.b": 1, "w.cap": 2, "w.f": 0, "w.g": 0, "w.p": 0, "w.q": 1, "item0.n": 0, "item0.on": 0, "item1.n": 0, "item1.on": 1, "w.ghosts": 0, "ghost.n": 1, "ghost.on": 0}
+	return partsState{"w.a": 0, "w.b": 1, "w.cap": 2, "w.f": 0, "w.g": 0, "w.p": 0, "w.q": 1, "item0.n": 0, "item0.on": 0, "item1.n": 0, "item1.on": 1, "w.ghosts": 0, "ghost.n": 1, "ghost.on": 0, "w.s.c": 0, "w.s.f": 0, "w.s.p": 0, "w.u.c": 0}
 }
 
-// at gives the key of a field, where x is the object of a loop.
+// at gives the key of a field, where x is the object of a loop, and y that of
+// a loop in it.
 func (s partsState) at(field, object string) string {
-	owner, name, _ := strings.Cut(strings.TrimPrefix(field, "w."), ".")
-	switch {
-	case name == "":
-		return field
-	case owner == "x" || owner == "y":
+	dot := strings.LastIndex(field, ".")
+	owner, name := field[:dot], field[dot+1:]
+	switch owner {
+	case "w.p", "w.q", "w.s.p":
+		return fmt.Sprintf("item%d.%s", s[owner], name)
+	case "x", "y":
 		// A loop in a loop has two objects, "item0 item1".
 		x, y, pair := strings.Cut(object, " ")
 		if owner == "y" && pair {
@@ -77,8 +92,6 @@ func (s partsState) at(field, object string) string {
 			x = "ghost" // all ghosts are alike
 		}
 		return x + "." + name
-	case strings.HasPrefix(field, "w."):
-		return fmt.Sprintf("item%d.%s", s["w."+owner], name)
 	}
 	return field
 }
@@ -88,15 +101,14 @@ func ofLoop(f string) bool { return strings.HasPrefix(f, "x.") || strings.HasPre
 
 // alike reports two names that may be the same field of one item.
 func alike(a, b string) bool {
-	item := func(f string) bool { return ofLoop(f) || strings.Count(f, ".") == 2 }
 	last := func(f string) string { return f[strings.LastIndex(f, ".")+1:] }
-	return a == b || item(a) && item(b) && last(a) == last(b)
+	return a == b || last(a) == last(b) && (last(a) == "n" || last(a) == "on")
 }
 
 // change is one statement: it adds to a number, sets or clears a flag, makes an
-// object, or lets w.p and w.q trade theirs. A guarded one
-// adds only while the number is below the cap, and sets the flag only once
-// w.a is past 5, which no state may see.
+// object, or lets w.q trade its item with w.p or w.s.p. A guarded one adds only
+// while the number is below the cap, and sets the flag only once w.a is past 5,
+// which no state may see.
 type change struct {
 	field   string
 	by      int // 0 sets a flag
@@ -109,8 +121,11 @@ func (c change) String() string {
 	if c.field == "w.ghosts" {
 		text = "w.ghosts = &ghost{n: 1}"
 	}
-	if c.field == "w.p" {
-		return "w.p, w.q = w.q, w.p"
+	if c.field == "w.p" || c.field == "w.s.p" {
+		return c.field + ", w.q = w.q, " + c.field
+	}
+	if c.field == "w.u.c" && c.by != 0 && !c.guarded {
+		return fmt.Sprintf("add(w.u, %d)", c.by)
 	}
 	switch c.by {
 	case 1:
@@ -134,8 +149,8 @@ func (c change) String() string {
 func (c change) run(s partsState) {
 	at := s.at(c.field, "")
 	switch {
-	case c.field == "w.p":
-		s["w.p"], s["w.q"] = s["w.q"], s["w.p"]
+	case c.field == "w.p" || c.field == "w.s.p":
+		s[at], s["w.q"] = s["w.q"], s[at]
 	case c.guarded && c.by == 0 && s["w.a"] <= 5:
 	case c.guarded && c.by != 0 && s[at] >= s["w.cap"]:
 	case c.field == "w.ghosts":
@@ -283,7 +298,7 @@ func (a *ask) is(s partsState, w *watching, object string) bool {
 		return true
 	case "pick":
 		x, _, _ := strings.Cut(object, " ")
-		return x == fmt.Sprintf("item%d", s["w.p"])
+		return x == fmt.Sprintf("item%d", s[a.x.text])
 	case "other":
 		x, y, _ := strings.Cut(object, " ")
 		return x != y
@@ -408,16 +423,25 @@ func (r *partsWriter) pick(of ...string) string { return of[r.IntN(len(of))] }
 
 func (r *partsWriter) program() callers {
 	var p callers
+	if r.IntN(6) == 0 {
+		// An item leaves its place while its count moves, and little else happens
+		// that could show it.
+		swap, by := change{field: r.pick("w.p", "w.s.p")}, 1+r.IntN(2)
+		p[0] = [][]change{{swap, {field: "w.q.n", by: by}}, {{field: "w.q.n", by: -by}, swap}}
+		p[1] = [][]change{{{field: r.pick("w.a", "w.s.c", "w.u.c"), by: 1}}}
+		return p
+	}
 	for c := range p {
 		for range 1 + r.IntN(2) {
 			var step []change
 			for range 1 + r.IntN(2) {
-				field := r.pick("w.a", "w.a", "w.b", "w.p.n", "w.q.n")
+				field := r.pick("w.a", "w.a", "w.b", "w.p.n", "w.q.n", "w.s.c", "w.u.c")
 				switch r.IntN(8) {
 				case 7:
-					swap := change{field: "w.p"}
+					// w.q has the item of w.p or w.s.p after they trade.
+					swap := change{field: r.pick("w.p", "w.s.p")}
 					if step = append(step, swap); r.IntN(2) == 0 {
-						// The count of an item moves while w.p has the other one.
+						// The count of an item moves while another one is in its place.
 						p[c] = append(p[c], append(step, change{field: "w.q.n", by: 2}))
 						step = []change{{field: "w.q.n", by: -2}, swap}
 					}
@@ -428,13 +452,13 @@ func (r *partsWriter) program() callers {
 				case 4:
 					step = append(step, change{field: field, by: 1 + r.IntN(2)})
 				case 5:
-					step = append(step, change{field: r.pick("w.f", "w.p.on"), guarded: r.IntN(2) == 0})
+					step = append(step, change{field: r.pick("w.f", "w.p.on", "w.s.f"), guarded: r.IntN(2) == 0})
 				case 6:
 					switch r.IntN(4) {
 					case 0:
 						step = append(step, change{field: "w.ghosts"})
 					case 1, 2:
-						step = append(step, change{field: r.pick("w.f", "w.p.on"), clears: true})
+						step = append(step, change{field: r.pick("w.f", "w.p.on", "w.s.f"), clears: true})
 					}
 				}
 			}
@@ -445,6 +469,12 @@ func (r *partsWriter) program() callers {
 }
 
 func (r *partsWriter) ask(depth int, over string) *ask {
+	if depth > 0 && over == "item" && r.IntN(3) == 0 {
+		// What a rule asks of the one item that a pointer names.
+		to, n := r.pick("w.p", "w.s.p"), &ask{op: r.pick(">", ">=", "=="), x: &ask{text: "x.n"}, y: &ask{text: r.pick("1", "2", "w.cap")}}
+		n.text = n.x.text + " " + n.op + " " + n.y.text
+		return &ask{op: "&&", x: &ask{op: "pick", x: &ask{text: to}, text: "x == " + to}, y: n}
+	}
 	if depth > 0 && r.IntN(2) == 0 {
 		op := r.pick("&&", "||", "!")
 		a := &ask{op: op, x: r.ask(depth-1, over)}
@@ -453,7 +483,7 @@ func (r *partsWriter) ask(depth int, over string) *ask {
 		}
 		return a
 	}
-	numbers, flags := []string{"w.a", "w.b", "w.p.n"}, []string{"w.f", "w.g", "w.p.on"}
+	numbers, flags := []string{"w.a", "w.b", "w.p.n", "w.s.c", "w.u.c", "w.s.p.n"}, []string{"w.f", "w.g", "w.p.on", "w.s.f"}
 	if over != "" {
 		numbers, flags = []string{"x.n"}, []string{"x.on"}
 	}
@@ -464,7 +494,8 @@ func (r *partsWriter) ask(depth int, over string) *ask {
 	case kind == 3 && over == "":
 		a = &ask{op: "name", text: `w.name != ""`}
 	case kind == 3 && over == "item":
-		a = &ask{op: "pick", text: "x == w.p"}
+		to := r.pick("w.p", "w.s.p")
+		a = &ask{op: "pick", x: &ask{text: to}, text: "x == " + to}
 	default:
 		a = &ask{op: r.pick("<", "<=", "<=", ">", ">=", "==", "!="), x: &ask{text: r.pick(numbers...)}, y: &ask{text: r.pick("0", "1", "2", "w.cap", "w.cap", "w.b")}}
 		a.text = a.x.text + " " + a.op + " " + a.y.text
@@ -644,8 +675,8 @@ type partsJudge struct {
 	// operands starts where its first does.
 	places map[string][][]*ask
 	loops  map[string]*clause
-	// picks is set for a rule that picks an item, and ghosts holds what it asks
-	// of a ghost.
+	// picks is set for a rule that picks an item that is always the same one, and
+	// ghosts holds what it asks of a ghost.
 	picks  bool
 	ghosts map[*ask]bool
 }
@@ -680,7 +711,7 @@ func (j *partsJudge) locate(fset *token.FileSet, rule ast.Node) {
 		leaves(c.cond)
 		leaves(c.other)
 		for _, a := range asks[from:] {
-			j.picks = j.picks || a.op == "pick"
+			j.picks = j.picks || a.op == "pick" && !slices.ContainsFunc(j.states, func(s partsState) bool { return s[a.x.text] != j.states[0][a.x.text] })
 			j.ghosts[a] = c.over == "ghost"
 		}
 	}

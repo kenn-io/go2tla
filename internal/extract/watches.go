@@ -21,7 +21,7 @@ type watcher struct {
 	rule *oneway.Rule
 	// known holds the watch of each place that reads a value.
 	known map[ast.Expr]int
-	// log lists the watches as the rule reads them, with -1 for a value that
+	// log lists the watches as the rule reads them, with a note for a value that
 	// has none, and reads those of each expression.
 	log   []int
 	reads map[ast.Expr][]int
@@ -60,7 +60,7 @@ func (w *watcher) read(e ast.Expr, value string, from int) string {
 			if from := w.given[v]; from != nil {
 				w.log = append(w.log, w.reads[from]...)
 			} else {
-				w.log = append(w.log, -1)
+				w.log = append(w.log, oneway.LoopObject)
 			}
 		}
 		return value
@@ -68,7 +68,7 @@ func (w *watcher) read(e ast.Expr, value string, from int) string {
 	case *ast.CallExpr:
 		sel, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr)
 		if !ok || sel.Sel.Name != "Load" || len(x.Args) != 0 {
-			w.log = append(w.log, -1) // whether a caller is done changes
+			w.log = append(w.log, oneway.NotFollowed) // whether a caller is done changes
 			return value
 		}
 		path, alias, load = sel.X, isPointer(info.TypeOf(sel.X)), ".Load()"
@@ -89,7 +89,7 @@ func (w *watcher) read(e ast.Expr, value string, from int) string {
 	basic, _ := typ.Underlying().(*types.Basic)
 	unknown := w.t.model.unknowns() && basic != nil && basic.Info()&types.IsBoolean == 0
 	if len(fields) == 0 || !simple(typ) || isDuration(typ) || w.t.model.handle(typ) || unknown {
-		w.log = append(w.log[:from], -1)
+		w.log = append(w.log[:from], oneway.NotFollowed)
 		return value
 	}
 	at := ""
@@ -245,7 +245,7 @@ func (w *watcher) side(e ast.Expr) oneway.Side {
 	} else if read := w.reads[e]; len(read) == 1 {
 		return oneway.Side{Value: read[0]}
 	}
-	return oneway.Side{Value: -1}
+	return oneway.Side{Value: oneway.NotFollowed}
 }
 
 // spot names a number in the heap: its object, and the fields that lead to it
