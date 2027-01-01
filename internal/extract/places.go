@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"go.kenn.io/go2tla/internal/oneway"
+	"go.kenn.io/go2tla/internal/tla"
 )
 
 // A place is a local, a value in the heap or a map entry.
@@ -93,6 +94,49 @@ func (p place) store(value string) []string {
 
 // isLocal reports an object held in a slot of the frame.
 func isLocal(object string) bool { return strings.HasPrefix(object, "s.l[") }
+
+// isSlot reports one that is all of a slot, and not a part of what it holds.
+func isSlot(object string) bool {
+	_, end, ok := flatIndexAt(object, len("s.l"))
+	return isLocal(object) && ok && end == len(object)
+}
+
+// lockPlace says where the lock at a place is, for a trace. The way from there
+// leads on to the name of who has it, or to the count of readers.
+func (p place) lockPlace(on ...string) *LockPlace {
+	at := &LockPlace{}
+	field := p.field
+	switch {
+	case p.object == "":
+		// The field of a local starts at its slot.
+		key, end, ok := flatIndexAt(field, len(".l"))
+		if !ok {
+			return nil
+		}
+		at.Local, at.Slot, field = true, key, field[end:]
+	case isSlot(p.object):
+		at.Slot, _, _ = flatIndexAt(p.object, len("s.l"))
+	default:
+		id, ok := tla.Unquote(p.object)
+		if !ok || p.index != "" {
+			return nil
+		}
+		at.Object = id
+	}
+	for field != "" {
+		if key, end, ok := flatIndexAt(field, 0); ok {
+			at.Fields, field = append(at.Fields, key), field[end:]
+			continue
+		}
+		name := fieldAt(field)
+		if name == "" {
+			return nil
+		}
+		at.Fields, field = append(at.Fields, name), field[1+len(name):]
+	}
+	at.Fields = append(at.Fields, on...)
+	return at
+}
 
 // saveObject makes p use the object it names now and gives the clause
 // that saves its identity in the frame.

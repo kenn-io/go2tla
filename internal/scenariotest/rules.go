@@ -1,6 +1,9 @@
 package scenariotest
 
 import (
+	"context"
+	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -29,10 +32,45 @@ func Verify[T any](t *testing.T, setup func() T, run func(T), name string, rule 
 	One(setup, run, name, rule).Verify(t)
 }
 
-// Breaks requires a counterexample to the named rule.
+// Breaks requires a counterexample to the named rule, each of whose steps can
+// name the lines that made its changes.
 func Breaks[T any](t *testing.T, setup func() T, run func(T), name string, rule func(T) bool) {
 	t.Helper()
-	One(setup, run, name, rule).ExpectViolation(t, name)
+	Followed(t, One(setup, run, name, rule).ExpectViolation(t, name))
+}
+
+// Followed requires that each step of a counterexample names who took it and
+// where, and that the checker could take it again. One it cannot names no line
+// for what it changed.
+func Followed(t testing.TB, v *go2tla.Violation) {
+	t.Helper()
+	for _, step := range v.Steps {
+		// A name of the model stands alone. Who took a step is followed by where.
+		name, _, _ := strings.Cut(step, "\n")
+		if !strings.Contains(name, " ") {
+			t.Errorf("a step has the name it has in the model: %s", step)
+		}
+	}
+	if text := v.Error(); strings.Contains(text, "\n      (the check could not follow ") {
+		t.Error(text)
+	}
+}
+
+// Printed requires a counterexample as ExpectViolation does, and gives it with
+// the Go lines of its steps, as somebody who prints it reads them.
+func Printed(t testing.TB, check interface {
+	Check(context.Context, ...go2tla.Option) error
+}, name string) *go2tla.Violation {
+	t.Helper()
+	err := check.Check(t.Context())
+	if errors.Is(err, go2tla.ErrNoChecker) && os.Getenv("CI") == "" && os.Getenv("GO2TLA_REQUIRE_EVERYSTATE") == "" {
+		t.Skip(err)
+	}
+	v, ok := errors.AsType[*go2tla.Violation](err)
+	if !ok || v.Name != name || v.Status == "panic" {
+		t.Fatalf("want a violation of %q, got: %v", name, err)
+	}
+	return v
 }
 
 type RuleCase[T any] = struct {

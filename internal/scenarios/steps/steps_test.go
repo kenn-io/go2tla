@@ -38,8 +38,8 @@ func TestCallersThatLockInOppositeOrderDeadlock(t *testing.T) {
 	}
 	failure := scenariotest.Deadlock(t, scenariotest.WithContract(check, contract))
 	want := []string{
-		"Left waits at steps.go:35:2  t.right.Lock",
-		"Right waits at steps.go:42:2  t.left.Lock",
+		"Left waits at steps.go:35:2  t.right.Lock, held by Right",
+		"Right waits at steps.go:42:2  t.left.Lock, held by Left",
 	}
 	if !slices.Equal(failure.Waiting, want) {
 		t.Errorf("waiting:\n%q\nwant:\n%q", failure.Waiting, want)

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"go.kenn.io/go2tla/internal/extract"
 	"go.kenn.io/go2tla/internal/tla"
 )
 
@@ -101,6 +102,22 @@ func (r *Reader) with(text map[string]string, roots map[string]*node) map[string
 	return out
 }
 
+// Changes is the text of one step of two states: its lines, and the line that
+// counts what they leave out.
+func (r *Reader) Changes(before, after map[string]string) []string {
+	was, is := r.state(before), r.state(after)
+	lines, left := r.changes("", "A", ways{}, was, is)
+	return append(lines, left.text()...)
+}
+
+// counts reports a slot of the model's own, by its path, of which the text says
+// only that there is one.
+func (r *Reader) counts(path string) bool {
+	return slices.ContainsFunc(r.calls("A", 2), func(slot extract.Slot) bool {
+		return path == "goLocals A "+slot.Key && slot.Var == "" && slot.Defers == "" && slot.From == "" && !slot.Returns
+	})
+}
+
 // changed names the objects and the variables a step changed.
 func (r *Reader) changed(before, after map[string]string) (paths []string) {
 	r.visit(r.roots(after), r.roots(before), r.state(before), func(path string, was, is *node, _ func(*node)) {
@@ -131,15 +148,21 @@ func (r *Reader) hidden(before, after map[string]string, text func(before, after
 		if was != nil && same(was, is) {
 			return
 		}
+		top := path
+		counted := r.counts(top)
 		var walk func(path string, was, is *node, put func(*node))
 		walk = func(path string, was, is *node, put func(*node)) {
-			if was != nil && same(was, is) {
+			if was != nil && same(was, is) || counted && path != top {
 				return
 			}
 			check := func(how string, n *node) {
 				put(n)
 				tried++
 				changed := r.with(after, roots)
+				if counted && how != "undone" {
+					put(is)
+					return
+				}
 				if text(before, changed) == want {
 					missed = append(missed, path+" "+how+" "+is.text+" -> "+n.text)
 				}

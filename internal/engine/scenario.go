@@ -248,7 +248,7 @@ func verifyScenario(t testing.TB, r reader, contract string, opts []Option) {
 
 func expectScenarioViolation(t testing.TB, r reader, contract, name string, opts []Option) *Violation {
 	t.Helper()
-	err := checkScenario(TestContext(t), r, contract, opts)
+	err := checkScenario(TestContext(t), r, contract, append(slices.Clip(opts), Unprinted))
 	return Expected(t, err, err, contract, name)
 }
 

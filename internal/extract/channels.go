@@ -185,6 +185,7 @@ func (l *lowerer) commute(node ast.Node, kind, text string, cases []comm, dflt i
 	// ahead.
 	l.mark(wait)
 	back := l.stopAt(node, kind, text+" goes on")
+	back.Cases = len(cases)
 	l.syncStep(node.Pos(), back, "s.k[self] # "+awake, "LET r == s.k[self] IN CASE "+strings.Join(arms, "\n    [] "))
 }
 

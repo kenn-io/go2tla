@@ -24,6 +24,7 @@ type search struct {
 	config    checkerConfig
 	limited   string
 	oneWay    *oneway.Report
+	unprinted bool
 }
 
 func (s *search) close(err error) {

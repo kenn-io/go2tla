@@ -102,8 +102,8 @@ func TestSkillExamplesRun(t *testing.T) {
 		"--- PASS: TestGo2tlaReserve ",
 		"--- PASS: TestGo2tlaBulk ",
 		"invariant SoldOnce violated",
-		"shelf.left: 1 -> 0\n",
-		"Bob's left: 0 -> 1\n",
+		"shelf.left: 1 -> 0  (shelf_go2tla_test.go:",
+		"Bob's left: 0 -> 1  (shelf_go2tla_test.go:",
 	)
 	for _, dumped := range []string{"goHeap", "goLocals", "|->"} {
 		if strings.Contains(output.String(), dumped) {

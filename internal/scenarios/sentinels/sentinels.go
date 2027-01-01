@@ -73,6 +73,9 @@ func (b *box) unset() { b.ok = other.Unset == nil }
 // another, which Go answers false for.
 func (b *box) mayWrap() { b.ok = errors.Is(other.ErrMade, other.ErrGone) }
 
+// keeps holds on to an error that wraps another.
+func (b *box) keeps() { b.err = other.ErrWrapped }
+
 func (b *box) last() { b.err = other.LastError }
 
 var (

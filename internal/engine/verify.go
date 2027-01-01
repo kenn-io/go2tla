@@ -17,13 +17,16 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
 	"golang.org/x/tools/go/cfg"
 
 	"go.kenn.io/go2tla/internal/everystate"
+	"go.kenn.io/go2tla/internal/extract"
 	"go.kenn.io/go2tla/internal/oneway"
+	"go.kenn.io/go2tla/internal/steptext"
 	"go.kenn.io/go2tla/internal/telemetry"
 	"go.kenn.io/go2tla/internal/tla"
 )
@@ -100,6 +103,9 @@ type Options struct {
 	// OneWay receives the conditions a scenario check that passes saw go only
 	// one way. Nil leaves them out of the model.
 	OneWay *oneway.Report
+	// Unprinted says that nobody may read the text of a counterexample. A
+	// scenario check then finds the Go lines of its steps when it is printed.
+	Unprinted bool
 }
 
 func (s *search) configure(opts []Option) error {
@@ -110,7 +116,7 @@ func (s *search) configure(opts []Option) error {
 	if o.MaxStates < 0 {
 		return fmt.Errorf("go2tla: MaxStates(%d): want a positive limit, or 0 for none", o.MaxStates)
 	}
-	s.maxStates, s.oneWay = o.MaxStates, o.OneWay
+	s.maxStates, s.oneWay, s.unprinted = o.MaxStates, o.OneWay, o.Unprinted
 	return nil
 }
 
@@ -119,6 +125,9 @@ func MaxStates(n int) Option { return func(o *Options) { o.MaxStates = n } }
 
 // OneWay asks a scenario check for the conditions that went only one way.
 func OneWay(to *oneway.Report) Option { return func(o *Options) { o.OneWay = to } }
+
+// Unprinted is set for a check that is expected to find a counterexample.
+func Unprinted(o *Options) { o.Unprinted = true }
 
 // LogOneWay writes them to the test's log, where there is anything to say.
 func LogOneWay(t testing.TB, r oneway.Report) {
@@ -363,9 +372,69 @@ type Violation struct {
 	Final        []string
 	Waiting      []string
 	Broke        string
+	// Printed has the steps and the final state with the Go lines, where Steps
+	// and Final leave them out.
+	Printed *Printed
+}
+
+// Printed is the text of a counterexample that costs another run of the checker,
+// which it makes when somebody asks for the text. A run that did not follow every
+// step is made once more, for whoever asks next.
+type Printed struct {
+	mu sync.Mutex
+	// tell makes the run, and says whether it followed every step.
+	tell         func() (steps, final []string, whole bool)
+	tried        bool
+	steps, final []string
+}
+
+func (p *Printed) text() (steps, final []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.tell == nil {
+		return p.steps, p.final
+	}
+	var whole bool
+	if p.steps, p.final, whole = p.tell(); whole || p.tried {
+		// It holds the program and the trace.
+		p.tell = nil
+	}
+	p.tried = true
+	return p.steps, p.final
+}
+
+// told writes the steps of a counterexample under their lines. follow asks the
+// checker for the way through each. A violation is found by then, so nothing that
+// goes wrong here may lose it: without the way, or without the text at all, it says
+// why.
+func told(lines []string, reader func() *steptext.Reader, follow func() (map[int][]extract.Ran, string)) (steps, final []string, whole bool) {
+	try := func(follow func() (map[int][]extract.Ran, string)) (failed string) {
+		defer func() {
+			if why := recover(); why != nil {
+				failed = oneLine(fmt.Sprintf("go2tla failed: %v", why))
+			}
+		}()
+		r := reader()
+		r.Paths(follow())
+		steps, final = r.Text(lines)
+		whole = r.Followed()
+		return ""
+	}
+	failed := try(follow)
+	if failed == "" {
+		return steps, final, whole
+	}
+	if again := try(func() (map[int][]extract.Ran, string) { return nil, failed }); again != "" {
+		steps, final = lines, []string{"(the steps do not say what changed: " + again + ")"}
+	}
+	return steps, final, false
 }
 
 func (v *Violation) Error() string {
+	steps, final := v.Steps, v.Final
+	if v.Printed != nil {
+		steps, final = v.Printed.text()
+	}
 	var b strings.Builder
 	switch v.Status {
 	case "deadlock":
@@ -378,17 +447,17 @@ func (v *Violation) Error() string {
 	default:
 		fmt.Fprintf(&b, "go2tla: %s %s violated after %d steps", v.Status, v.Name, max(len(v.Steps)-1, 0))
 	}
-	for i, step := range v.Steps {
+	for i, step := range steps {
 		fmt.Fprintf(&b, "\n%4d  %s", i, step)
 	}
 	for _, waiting := range v.Waiting {
 		fmt.Fprintf(&b, "\n      %s", waiting)
 	}
 	b.WriteString("\nfinal state:")
-	for _, object := range v.Final {
+	for _, object := range final {
 		b.WriteString("\n      " + object)
 	}
-	if v.Final != nil {
+	if final != nil {
 		return b.String()
 	}
 	for _, name := range slices.Sorted(maps.Keys(v.State)) {

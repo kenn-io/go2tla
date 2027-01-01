@@ -31,6 +31,9 @@ type deferral struct {
 	// the defer statement: the arguments, and the receiver or the pointer
 	// it is reached through.
 	copies map[ast.Expr]string
+	// places marks a part that is another name for a place, as a receiver that
+	// is the address of a field. Its slot holds nothing.
+	places map[ast.Expr]bool
 	// at holds the instructions that arm the call and that ask, where the
 	// function returns, whether to run it.
 	at *deferSteps
@@ -45,7 +48,7 @@ func (l *lowerer) deferred(s *ast.DeferStmt) {
 		l.refuse(s.Pos(), "%s", why)
 		return
 	}
-	d := deferral{call: s.Call, copies: map[ast.Expr]string{}, at: &deferSteps{}}
+	d := deferral{call: s.Call, copies: map[ast.Expr]string{}, places: map[ast.Expr]bool{}, at: &deferSteps{}}
 	// Each argument is kept as its own type: the call puts it in the
 	// parameter's type when it runs, as it would any argument.
 	var parts []ast.Expr
@@ -92,6 +95,7 @@ func (l *lowerer) deferred(s *ast.DeferStmt) {
 	keep := func(e ast.Expr, value string, t types.Type) {
 		key := l.local("deferred", t)
 		d.copies[e] = key
+		_, d.places[e] = l.aliasOf(e)
 		clauses = append(clauses, write(key)+" = "+value)
 	}
 	held := ""
