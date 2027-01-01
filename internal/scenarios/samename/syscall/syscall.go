@@ -4,6 +4,7 @@ package syscall
 import (
 	"errors"
 	"sync"
+	std "syscall"
 )
 
 // Errno is a number of an error.
@@ -35,6 +36,13 @@ func (d *Desk) note(yes bool) {
 
 // Matches asks errors.Is for another number, which Errno.Is answers.
 func (d *Desk) Matches() { d.note(errors.Is(Errno(1), Errno(2))) }
+
+// Library asks the library's Errno for another number, beside one of the
+// package's own in an interface.
+func (d *Desk) Library() {
+	var own any = Errno(1)
+	d.note(own == nil || errors.Is(std.EAGAIN, std.ENOENT))
+}
 
 // Same asks for the same number, which needs no method.
 func (d *Desk) Same() { d.note(errors.Is(Errno(1), Errno(1))) }

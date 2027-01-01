@@ -114,8 +114,17 @@ func TestTypesThatPrintAlikeHaveTwoNames(t *testing.T) {
 	if got := n.of(own).tag; got != "*errors.errorString (*example.com/errors.errorString)" {
 		t.Errorf("an error of the program is %q", got)
 	}
-	if got := n.of(typeKey{errnoTag.printed, errnoTag.identity}); got != errnoTag {
+	// The rules of the model for the library's types go by their names.
+	number := typeKey{errnoTag.printed, "example.com/syscall.Errno"}
+	for _, t := range []typeKey{errnoTag.key(), number} {
+		n.add(&n.met, t)
+		n.add(&n.boxed, t)
+	}
+	if got := n.of(errnoTag.key()); got != errnoTag {
 		t.Errorf("the library's own type is %v", got)
+	}
+	if got := n.of(number).tag; got != "syscall.Errno (example.com/syscall.Errno)" {
+		t.Errorf("a number of the program is %q", got)
 	}
 }
 

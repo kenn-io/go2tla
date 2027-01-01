@@ -92,10 +92,13 @@ func (n *typeNames) add(to *map[string]map[string]bool, t typeKey) bool {
 // others, which are only asked about, as in a type switch.
 func (n *typeNames) of(t typeKey) typeTag {
 	tag := typeTag{t.printed, t.printed, t.identity}
+	if slices.Contains(modelTypes, tag) {
+		return tag
+	}
+	taken := slices.ContainsFunc(modelTypes, func(m typeTag) bool { return m.printed == t.printed })
 	alike := func(identity string) bool {
 		return identity != t.identity && (!n.boxed[t.printed][t.identity] || n.boxed[t.printed][identity])
 	}
-	taken := slices.ContainsFunc(modelTypes, func(m typeTag) bool { return m.printed == t.printed && m.identity != t.identity })
 	for identity := range n.met[t.printed] {
 		taken = taken || alike(identity)
 	}
