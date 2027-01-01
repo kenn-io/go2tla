@@ -184,6 +184,61 @@ func (s *shop) cancel() {
 	s.limit++
 }
 
+// plant has gauges of types that other code names in another way.
+type plant struct {
+	mu      sync.Mutex
+	unnamed *struct{ heat int }
+	inline  struct{ heat int }
+	probe   *probe
+	box     *box[int]
+}
+
+type probe struct{ heat int }
+
+// reading has the fields of a probe.
+type reading struct{ heat int }
+
+type box[T any] struct{ heat T }
+
+func (b *box[T]) set(v T) { b.heat = v }
+
+// heatUp writes the type of its parameter out again.
+func heatUp(g *struct{ heat int }, by int) {
+	if by > 5 {
+		g.heat = by
+	}
+}
+
+func (p *plant) heats(by int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	heatUp(p.unnamed, by)
+}
+
+func (p *plant) replaces(by int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if by > 5 {
+		p.inline = struct{ heat int }{by}
+	}
+}
+
+func (p *plant) converts(by int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if by > 5 {
+		*p.probe = probe(reading{by})
+	}
+}
+
+func (p *plant) fills(by int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if by > 5 {
+		p.box.set(by)
+	}
+}
+
 // bank activates the accounts that are not frozen.
 type bank struct {
 	mu            sync.Mutex

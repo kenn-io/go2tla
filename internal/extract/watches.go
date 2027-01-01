@@ -123,7 +123,11 @@ func (w *watcher) fields(path ast.Expr) (fields []any, way string, root *ast.Ide
 			if sel == nil || sel.Kind() != types.FieldVal {
 				return nil, "", nil
 			}
-			for _, v := range slices.Backward(selected(sel)) {
+			through := selected(sel)
+			if through == nil {
+				return nil, "", nil
+			}
+			for _, v := range slices.Backward(through) {
 				fields = append(fields, v)
 				way = fmt.Sprintf(".%p", v) + way
 			}
@@ -145,13 +149,18 @@ func (w *watcher) fields(path ast.Expr) (fields []any, way string, root *ast.Ide
 }
 
 // selected gives the fields a selector goes through, with those of embedded
-// structs that the source leaves out.
+// structs that the source leaves out. It gives nil where one is of a struct type
+// without a name: each place that writes such a type out declares its fields
+// again, so a store to one of them would not be known for a store to this one.
 func selected(sel *types.Selection) []*types.Var {
 	var fields []*types.Var
 	t := sel.Recv()
 	for _, i := range sel.Index() {
 		if p, ok := t.Underlying().(*types.Pointer); ok {
 			t = p.Elem()
+		}
+		if _, unnamed := types.Unalias(t).(*types.Struct); unnamed {
+			return nil
 		}
 		f := t.Underlying().(*types.Struct).Field(i)
 		fields = append(fields, f.Origin())

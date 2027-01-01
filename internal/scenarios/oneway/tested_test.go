@@ -450,6 +450,53 @@ func TestAnObjectThatIsHiddenDiffers(t *testing.T) {
 	check.ExpectViolation(t, "R")
 }
 
+func newPlant() *plant {
+	return &plant{unnamed: &struct{ heat int }{}, probe: &probe{}, box: &box[int]{}}
+}
+
+// The code sets each of these fields under another declaration than the rule
+// reads it by, or with its whole struct.
+func TestAFieldThatIsDeclaredTwice(t *testing.T) {
+	for name, tc := range map[string]struct {
+		run, breaks func(*plant)
+		rule        func(*plant) bool
+	}{
+		"a type without a name": {
+			func(p *plant) { p.heats(1) },
+			func(p *plant) { p.heats(9) },
+			func(p *plant) bool { return p.unnamed.heat < 7 },
+		},
+		"such a type in a struct": {
+			func(p *plant) { p.replaces(1) },
+			func(p *plant) { p.replaces(9) },
+			func(p *plant) bool { return p.inline.heat < 7 },
+		},
+		"a converted value": {
+			func(p *plant) { p.converts(1) },
+			func(p *plant) { p.converts(9) },
+			func(p *plant) bool { return p.probe.heat < 7 },
+		},
+		"a generic type": {
+			func(p *plant) { p.fills(1) },
+			func(p *plant) { p.fills(9) },
+			func(p *plant) bool { return p.box.heat < 7 },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			check := go2tla.Scenario[*plant]{
+				Setup:  newPlant,
+				Actors: map[string]func(*plant){"a": tc.run},
+				Rules:  map[string]func(*plant) bool{"R": tc.rule},
+			}
+			if got := text(t, check); strings.Contains(got, untested) {
+				t.Errorf("got %s", got)
+			}
+			check.Actors["a"] = tc.breaks
+			check.ExpectViolation(t, "R")
+		})
+	}
+}
+
 func frozenIsNotActive(*bank) bool {
 	for _, a := range go2tla.All[*account]() {
 		if a.active && a.frozen {
