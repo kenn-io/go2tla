@@ -6,11 +6,11 @@ workflows:
     '.github/workflows/ci.yml':
         - 'actions/checkout@v7.0.1'
         - 'jdx/mise-action@v5.2.7'
-        - 'kenn-io/kit@v0.85.0'
+        - 'kenn-io/kit@v0.86.0'
     '.github/workflows/workflow-validation.yml':
         - 'actions/checkout@v7.0.1'
         - 'jdx/arbitre@v2.3.0'
-        - 'kenn-io/kit@v0.85.0'
+        - 'kenn-io/kit@v0.86.0'
 dependencies:
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'
@@ -34,8 +34,8 @@ dependencies:
         commit: 'sha1-b44d12e7d0d8ee7461bb893e1b1993500433185b'
         owner_id: 216188
         repo_id: 738284564
-    'kenn-io/kit@v0.85.0':
-        ref: 'v0.85.0'
-        commit: 'sha1-86788999a079f8a1b57e7b3e56e60076f939403b'
+    'kenn-io/kit@v0.86.0':
+        ref: 'v0.86.0'
+        commit: 'sha1-4c3b79b6287b881b9b28e47ad9f6c8085a9a973d'
         owner_id: 259885253
         repo_id: 1238000987
