@@ -1,6 +1,7 @@
 package samename
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	stduuid "uuid"
@@ -98,8 +99,8 @@ func TestAStepTellsTypesThatPrintAlikeApart(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			failure := scenariotest.One(fresh, tc.run, "Two", is2).ExpectViolation(t, "Two")
 			text := failure.Error()
-			if !strings.Contains(text, "-> "+tc.from) || !strings.Contains(text, "-> "+tc.to) {
-				t.Errorf("want %q and then %q in:\n%s", tc.from, tc.to, text)
+			if change := regexp.QuoteMeta(tc.from) + `[^\n]*\n?\s*-> ` + regexp.QuoteMeta(tc.to); !regexp.MustCompile(change).MatchString(text) {
+				t.Errorf("want %q -> %q in:\n%s", tc.from, tc.to, text)
 			}
 			// The state has the model's name, which has the import path too.
 			if state, printed := failure.State["goHeap"], strings.TrimRight(strings.TrimPrefix(tc.to, dir), "({n:N 1}"); !strings.Contains(state, printed) {
