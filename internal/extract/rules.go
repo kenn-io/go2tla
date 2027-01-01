@@ -377,10 +377,11 @@ func (t *translator) moves(condition ast.Expr, outer, inner types.Object) bool {
 // so it stays behind them.
 func (t *translator) hoists(expr ast.Expr, outer types.Object) bool {
 	known := true
-	operands(expr, func(e ast.Expr) {
-		if x, ok := ast.Unparen(e).(*ast.BinaryExpr); ok {
+	ast.Inspect(expr, func(n ast.Node) bool {
+		if x, ok := n.(*ast.BinaryExpr); ok {
 			known = known && !t.mayStop(x.X) && !t.mayStop(x.Y)
 		}
+		return known
 	})
 	return known && safeToHoist(t.info, expr, outer)
 }

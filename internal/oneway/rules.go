@@ -167,11 +167,15 @@ func (r *Rule) untested(open map[int]bool, known facts) []cause {
 		return !open[r.parts[n].register+1]
 	}
 	// same reports a part whose values were the same each time.
-	same := func(n int) bool {
-		return !slices.ContainsFunc(r.parts[n].reads, func(w int) bool { return w >= 0 && !open[r.watches[w].mark+1] })
+	var same func(n int) bool
+	same = func(n int) bool {
+		return !slices.ContainsFunc(r.parts[n].reads, func(w int) bool { return w >= 0 && !open[r.watches[w].mark+1] }) &&
+			!slices.ContainsFunc(r.parts[n].operands, func(o int) bool { return !same(o) })
 	}
 	// hidden reports a part that may not have been read in every state, for what
 	// the rule asked before it. The count or the loop may be another one there.
+	// A guard went one way for sure only where the log saw it go that way. It has
+	// no record of one whose operands a loop in a loop reads one by one.
 	var hidden func(n int) bool
 	hidden = func(n int) bool {
 		p := r.parts[n]
@@ -179,7 +183,7 @@ func (r *Rule) untested(open map[int]bool, known facts) []cause {
 			return true
 		}
 		return p.unsure || slices.ContainsFunc(r.guards, func(g guard) bool {
-			return !g.loop && !(g.picks && same(g.part)) && slices.Contains(g.next, n) && (r.parts[g.part].moved || was(g.part, true) && was(g.part, false))
+			return !g.loop && !(g.picks && same(g.part)) && slices.Contains(g.next, n) && (r.parts[g.part].moved || was(g.part, true) == was(g.part, false))
 		})
 	}
 	var causes []cause

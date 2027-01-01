@@ -2,6 +2,7 @@ package oneway
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -359,6 +360,17 @@ func currentInLoop(b *belt) bool {
 	return true
 }
 
+func currentInPair(b *belt) bool {
+	for _, i := range go2tla.All[*item]() {
+		for _, j := range go2tla.All[*item]() {
+			if j == b.current && i != j && j.n > 1 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func currentIsFirst(b *belt) bool {
 	if b.first == b.current {
 		return b.first.n < 2
@@ -378,7 +390,7 @@ func TestAPointerThatChangesHidesStates(t *testing.T) {
 			Rules:  map[string]func(*belt) bool{"R": rule},
 		}
 	}
-	for name, rule := range map[string]func(*belt) bool{"in a loop": currentInLoop, "by two fields": currentIsFirst} {
+	for name, rule := range map[string]func(*belt) bool{"in a loop": currentInLoop, "in a pair": currentInPair, "by two fields": currentIsFirst} {
 		if got := text(t, belts(rule)); got != "" {
 			t.Errorf("%s: got %s", name, got)
 		}
@@ -451,6 +463,32 @@ func TestAnAccountThatIsLeftAloneDiffers(t *testing.T) {
 		Setup:  func() *bank { return &bank{first: &account{frozen: true}, second: &account{}} },
 		Actors: map[string]func(*bank){"a": (*bank).activate},
 		Rules:  map[string]func(*bank) bool{"R": frozenIsNotActive},
+	}
+	if got := text(t, check); strings.Contains(got, untested) {
+		t.Errorf("got %s", got)
+	}
+	check.Actors["a"] = (*bank).activateAll
+	check.ExpectViolation(t, "R")
+}
+
+func noOtherIsFrozenAndActive(*bank) bool {
+	for _, a := range go2tla.All[*account]() {
+		for _, b := range go2tla.All[*account]() {
+			if a != b && b.active && b.frozen {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// In a loop in a loop the checker reads the operands one by one, and nothing
+// says how the two in front went together.
+func TestAPairThatIsLeftAloneDiffers(t *testing.T) {
+	check := go2tla.Scenario[*bank]{
+		Setup:  func() *bank { return &bank{first: &account{frozen: true}, second: &account{}} },
+		Actors: map[string]func(*bank){"a": (*bank).activate},
+		Rules:  map[string]func(*bank) bool{"R": noOtherIsFrozenAndActive},
 	}
 	if got := text(t, check); strings.Contains(got, untested) {
 		t.Errorf("got %s", got)
@@ -597,8 +635,25 @@ func TestTheSameConditionInTwoPlaces(t *testing.T) {
 	want := untested + "  s.n  is 0 wherever the rule reads it here, though the code writes it at  X, X | R  X  s.n < 3\n" +
 		"  o.name  never changes wherever the rule reads it here, and no caller sets it | R  X  never came to  s.n > 1 (L)\n" +
 		"  s.swapped  is false wherever the rule reads it here, and no caller sets it | R  X  never came to  s.n < 3 (L)\n"
-	if got := text(t, stepping((*step).both, stepRules{"R": inTwoPlaces})); got != want {
+	check := stepping((*step).both, stepRules{"R": inTwoPlaces})
+	if got := text(t, check); got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
+	}
+	// The one in the branch is the one that was not reached.
+	source, err := os.ReadFile("tested_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, rest, _ := strings.Cut(string(source), "\tif s.swapped {\n")
+	line := strings.Count(before, "\n") + 2
+	if !strings.HasPrefix(rest, "\t\treturn s.n < 3\n\t}\n\treturn s.n < 3\n") {
+		t.Fatal("the rule has changed")
+	}
+	got, _ := verify(t, check)
+	for _, place := range []string{fmt.Sprintf("R  tested_test.go:%d:9  s.n < 3\n", line+2), fmt.Sprintf("never came to  s.n < 3 (%d:10)\n", line)} {
+		if !strings.Contains(got, place) {
+			t.Errorf("want %q in\n%s", place, got)
+		}
 	}
 }
 

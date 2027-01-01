@@ -66,17 +66,28 @@ func (s partsState) at(field, object string) string {
 	switch {
 	case name == "":
 		return field
-	case owner == "x":
-		return object + "." + name
+	case owner == "x" || owner == "y":
+		// A loop in a loop has two objects, "item0 item1".
+		x, y, pair := strings.Cut(object, " ")
+		if owner == "y" && pair {
+			x = y
+		}
+		if strings.HasPrefix(x, "ghost") {
+			x = "ghost" // all ghosts are alike
+		}
+		return x + "." + name
 	case strings.HasPrefix(field, "w."):
 		return fmt.Sprintf("item%d.%s", s["w."+owner], name)
 	}
 	return field
 }
 
+// ofLoop reports a field of the object of a loop.
+func ofLoop(f string) bool { return strings.HasPrefix(f, "x.") || strings.HasPrefix(f, "y.") }
+
 // alike reports two names that may be the same field of one item.
 func alike(a, b string) bool {
-	item := func(f string) bool { return strings.HasPrefix(f, "x.") || strings.Count(f, ".") == 2 }
+	item := func(f string) bool { return ofLoop(f) || strings.Count(f, ".") == 2 }
 	last := func(f string) string { return f[strings.LastIndex(f, ".")+1:] }
 	return a == b || item(a) && item(b) && last(a) == last(b)
 }
@@ -270,7 +281,11 @@ func (a *ask) is(s partsState, w *watching, object string) bool {
 	case "name":
 		return true
 	case "pick":
-		return object == fmt.Sprintf("item%d", s["w.p"])
+		x, _, _ := strings.Cut(object, " ")
+		return x == fmt.Sprintf("item%d", s["w.p"])
+	case "other":
+		x, y, _ := strings.Cut(object, " ")
+		return x != y
 	}
 	x := w.value(a, s, a.x.text, object)
 	if a.op == "flag" {
@@ -291,12 +306,13 @@ func (a *ask) String() string {
 }
 
 // clause is a statement of a rule: if cond { return gives }, with an if around
-// it, or in a loop over the objects of a type, or with an else that returns
-// too.
+// it, or in a loop over the objects of a type, or in two over every pair of
+// them, or with an else that returns too.
 type clause struct {
 	around, cond, other *ask
 	gives, otherGives   bool
 	over                string
+	pairs               bool
 }
 
 type partsRule struct {
@@ -317,6 +333,9 @@ func (r partsRule) source(i int) string {
 		if c.around != nil {
 			text = fmt.Sprintf("if %s {\n%s}\n", c.around, text)
 		}
+		if c.pairs {
+			text = fmt.Sprintf("for _, y := range go2tla.All[*%s]() {\n%s}\n", c.over, text)
+		}
 		if c.over != "" {
 			text = fmt.Sprintf("for _, x := range go2tla.All[*%s]() {\n%s}\n", c.over, text)
 		}
@@ -334,7 +353,19 @@ func (r partsRule) holds(s partsState, w *watching) bool {
 		case "item":
 			objects = []string{"item0", "item1"}
 		case "ghost":
-			objects = slices.Repeat([]string{"ghost"}, s["w.ghosts"])
+			objects = nil
+			for i := range s["w.ghosts"] {
+				objects = append(objects, fmt.Sprintf("ghost%d", i))
+			}
+		}
+		if c.pairs {
+			var pairs []string
+			for _, x := range objects {
+				for _, y := range objects {
+					pairs = append(pairs, x+" "+y)
+				}
+			}
+			objects = pairs
 		}
 		if c.over != "" {
 			w.objects[c] = max(w.objects[c], len(objects))
@@ -444,15 +475,55 @@ func (r *partsWriter) ask(depth int, over string) *ask {
 	return a
 }
 
+// pair writes the conditions that a loop in a loop asks of two objects, mostly
+// after it asked that they are not one.
+func (r *partsWriter) pair(over string) *ask {
+	all := []*ask{{op: "other", text: "x != y"}}
+	if r.IntN(5) == 0 {
+		all = nil
+	}
+	// What they ask is mostly of one of the two, where the first answer hides an
+	// object from the second.
+	inner := r.IntN(4) > 0
+	for range 2 + r.IntN(2) {
+		a := r.ask(r.IntN(6)/5, over)
+		if inner != (r.IntN(6) == 0) {
+			a.turn()
+		}
+		all = append(all, a)
+	}
+	cond := all[0]
+	for _, a := range all[1:] {
+		cond = &ask{op: "&&", x: cond, y: a}
+	}
+	return cond
+}
+
+// turn asks the same of the object of the inner loop.
+func (a *ask) turn() {
+	if a != nil && a.op != "pick" {
+		a.text = strings.ReplaceAll(a.text, "x.", "y.")
+		a.x.turn()
+		a.y.turn()
+	}
+}
+
 func (r *partsWriter) rule() partsRule {
 	r.vars = 0
 	var rule partsRule
 	for range r.IntN(3) {
-		c := clause{gives: r.IntN(2) == 0, over: r.pick("", "", "item", "ghost")}
+		c := clause{gives: r.IntN(2) == 0, over: r.pick("", "", "item", "item", "ghost")}
 		if r.IntN(3) == 0 {
 			c.around = r.ask(0, c.over)
 		}
 		c.cond = r.ask(1, c.over)
+		if c.over != "" && r.IntN(3) > 0 {
+			// Most rules on pairs forbid something, and ask nothing around it.
+			c.pairs, c.cond, c.gives = true, r.pair(c.over), r.IntN(4) == 0
+			if r.IntN(4) > 0 {
+				c.around = nil
+			}
+		}
 		if c.over == "" && r.IntN(3) == 0 {
 			c.other, c.otherGives = r.ask(0, ""), r.IntN(2) == 0
 		}
@@ -595,6 +666,9 @@ func (j *partsJudge) locate(fset *token.FileSet, rule ast.Node) {
 	for i := range j.rule.clauses {
 		c := &j.rule.clauses[i]
 		if c.over != "" {
+			over = append(over, c)
+		}
+		if c.pairs {
 			over = append(over, c)
 		}
 		from := len(asks)
@@ -755,7 +829,7 @@ func (j *partsJudge) atPlace(cause string, values map[string]int, asks, missing 
 		}
 		// No condition in front hides a state with another value.
 		objects := []string{""}
-		if strings.HasPrefix(field, "x.") {
+		if ofLoop(field) {
 			if objects = []string{"item0", "item1"}; j.picks || j.ghosts[asks[0]] {
 				continue // it asks for one of them, or for a ghost
 			}

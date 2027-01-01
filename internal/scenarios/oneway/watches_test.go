@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"go.kenn.io/go2tla"
+	"go.kenn.io/go2tla/internal/scenariotest"
 )
 
 func gauged(setup func() *gauge, call func(*gauge), rule func(*gauge) bool) go2tla.Scenario[*gauge] {
@@ -45,8 +46,12 @@ func TestWhatARuleGuardsIsNotReadWithoutTheGuard(t *testing.T) {
 		"a variable of the rule":     childOK,
 	} {
 		t.Run(name, func(t *testing.T) {
-			gauged(bare, (*gauge).read, rule).Verify(t)
-			gauged(fitted, (*gauge).read, rule).Verify(t)
+			for _, setup := range []func() *gauge{bare, fitted} {
+				// A read that stopped the check would show as a second run.
+				if got := text(t, gauged(setup, (*gauge).read, rule)); strings.Contains(got, "ran again") || strings.Contains(got, "cannot be read") {
+					t.Errorf("got %s", got)
+				}
+			}
 		})
 	}
 	// Control: the rule breaks once there is something to read.
@@ -341,7 +346,10 @@ func TestAnUnknownTextLeavesFlagsWatched(t *testing.T) {
 	}
 }
 
-type tagged struct{ name string }
+type tagged struct {
+	name string
+	read bool
+}
 
 type tags struct {
 	mu   sync.Mutex
@@ -366,19 +374,35 @@ func noTwoOfOneName(*tags) bool {
 	return true
 }
 
+func noneNamedAsRead(*tags) bool {
+	for _, a := range go2tla.All[*tagged]() {
+		for _, b := range go2tla.All[*tagged]() {
+			if a != b && (a.name != "") == a.read {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // The check does not know the text of a moment, and ends where a rule compares
 // it. With one object the rule comes to no text, so the check passes.
 func TestALoopReadsNoUnknownTextInFrontOfItsGuard(t *testing.T) {
-	check := go2tla.Scenario[*tags]{
-		Setup:  func() *tags { return &tags{} },
-		Actors: map[string]func(*tags){"a": (*tags).add},
-		Rules:  map[string]func(*tags) bool{"R": noTwoOfOneName},
-	}
-	check.Verify(t)
-	// Control: with two the rule compares them.
-	check.Actors["b"] = (*tags).add
-	if err := check.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "does not know") {
-		t.Errorf("got %v", err)
+	scenariotest.Checker(t)
+	for name, rule := range map[string]func(*tags) bool{"compared": noTwoOfOneName, "in a comparison of flags": noneNamedAsRead} {
+		check := go2tla.Scenario[*tags]{
+			Setup:  func() *tags { return &tags{} },
+			Actors: map[string]func(*tags){"a": (*tags).add},
+			Rules:  map[string]func(*tags) bool{"R": rule},
+		}
+		if err := check.Check(t.Context()); err != nil {
+			t.Errorf("%s: want a pass, got %v", name, err)
+		}
+		// Control: with two the rule compares them.
+		check.Actors["b"] = (*tags).add
+		if err := check.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "does not know") {
+			t.Errorf("%s: got %v", name, err)
+		}
 	}
 }
 

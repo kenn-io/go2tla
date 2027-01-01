@@ -272,8 +272,10 @@ func TestADefectInTheLogCostsTheLogOnly(t *testing.T) {
 	defect := func(r reader, passes bool, want string) {
 		t.Helper()
 		var seen oneway.Report
-		if err := checkScenario(t.Context(), r, "", []Option{OneWay(&seen)}); (err == nil) != passes {
-			t.Errorf("want a pass: %v, got %v", passes, err)
+		err := checkScenario(t.Context(), r, "", []Option{OneWay(&seen)})
+		v, violated := errors.AsType[*Violation](err)
+		if passes && err != nil || !passes && (!violated || v.Name != "Rule" || v.Status != "invariant") {
+			t.Errorf("want a pass: %v, or the rule broken, got %v", passes, err)
 		}
 		if !strings.Contains(seen.Defect, want) || !strings.Contains(seen.Text(""), "ran again without it. Please report how it stopped: "+seen.Defect) {
 			t.Errorf("want the defect %q, got %+v", want, seen)
