@@ -33,7 +33,10 @@ type checkerOutput struct {
 }
 
 func invokeChecker(ctx context.Context, bin string, args ...string) checkerOutput {
-	out, err := exec.CommandContext(ctx, bin, args...).Output()
+	cmd := exec.CommandContext(ctx, bin, args...)
+	// A child of a wrapper may hold the output open after the wrapper has ended.
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
 	r := checkerOutput{bin: bin, stdout: out, err: err}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		r.code, r.stderr = exit.ExitCode(), exit.Stderr

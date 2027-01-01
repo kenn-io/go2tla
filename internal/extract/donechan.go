@@ -111,7 +111,7 @@ func (l *lowerer) madeDone(call *ast.CallExpr, fn *types.Func, receiver ast.Expr
 // channel. Every caller waiting to receive from it goes on with the zero
 // value, as close does.
 func closeDone(zero string) string {
-	return `GoCloseDone ==
+	return CloseDone + ` ==
   /\ goFatal = "" /\ goStop = ""
   /\ \E o \in GoDoneChannels :
        /\ o \in DOMAIN goHeap

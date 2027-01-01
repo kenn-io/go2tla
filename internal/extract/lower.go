@@ -234,8 +234,12 @@ type frame struct {
 	// followed is set for a library body the check follows, and known holds
 	// the parameters that keep a constant in this run of it.
 	followed bool
-	known    map[*types.Var]constant.Value
-	call     *ast.CallExpr
+	// inTest is set for a function of a test file.
+	inTest bool
+	// at is the position of the call.
+	at    token.Position
+	known map[*types.Var]constant.Value
+	call  *ast.CallExpr
 	// An empty key marks a declaration already refused at its first use.
 	vars map[*types.Var]string
 	keys []slot
@@ -470,6 +474,9 @@ func quote(s string) string {
 // enter makes a frame for a run of the function node and makes it current.
 func (l *lowerer) enter(name string, node ast.Node) *frame {
 	f := &frame{id: len(l.r.frames) + 1, name: name, parent: l.f, startPC: len(l.r.instrs) + 1, node: node}
+	if node != nil {
+		f.inTest = strings.HasSuffix(l.position(node.Pos()).Filename, "_test.go")
+	}
 	l.r.frames = append(l.r.frames, f)
 	l.f = f
 	return f

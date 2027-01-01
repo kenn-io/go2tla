@@ -91,23 +91,23 @@ go2tla: invariant NeverOverdrawn violated after 8 steps
           bob enters account.withdrawInTwoSteps(a: account, n: 80)
    2  ann  account.go:19:2  a.mu.Lock
           account.mu: unlocked -> locked by ann
-          ann's enough: false -> true
+          ann's enough: false -> true  (account.go:20)
    3  ann  account.go:21:2  a.mu.Unlock
           account.mu: locked by ann -> unlocked
    4  bob  account.go:19:2  a.mu.Lock
           account.mu: unlocked -> locked by bob
-          bob's enough: false -> true
+          bob's enough: false -> true  (account.go:20)
    5  bob  account.go:21:2  a.mu.Unlock
           account.mu: locked by bob -> unlocked
    6  ann  account.go:23:3  a.mu.Lock
+          account.balance: 100 -> 20  (account.go:24)
           account.mu: unlocked -> locked by ann
-          account.balance: 100 -> 20
    7  ann  account.go:25:3  a.mu.Unlock
           account.mu: locked by ann -> unlocked
           ann returns
    8  bob  account.go:23:3  a.mu.Lock
+          account.balance: 20 -> -60  (account.go:24)
           account.mu: unlocked -> locked by bob
-          account.balance: 20 -> -60
 final state:
       account {mu: locked by bob, balance: -60}
 ```

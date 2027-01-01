@@ -49,7 +49,7 @@ func (l *lowerer) syncPlace(call *ast.CallExpr, receiver ast.Expr, embedded []in
 	switch {
 	case p.object != "" && k == waitGroup:
 		l.update(call.Pos(), l.saveObject(&p, "group"))
-	case p.object != "" && !isLocal(p.object):
+	case p.object != "" && !isSlot(p.object):
 		l.update(call.Pos(), l.saveObject(&p, "at"))
 	case len(l.checks) > 0:
 		l.update(call.Pos())
