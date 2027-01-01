@@ -36,7 +36,10 @@ func TestEachValueHasItsTypeInGo(t *testing.T) {
 // with a second deadline, and names none that Go has.
 func TestAContextOfAnUnknownType(t *testing.T) {
 	for name, run := range map[string]func(*box){"of another function": (*box).without, "of two deadlines": (*box).soon} {
-		t.Run(name, func(t *testing.T) { contract(t, run, "=", "context of another package").Verify(t) })
+		t.Run(name, func(t *testing.T) {
+			contract(t, run, "=", "context of another package").Verify(t)
+			contract(t, run, "#", "context of another package").ExpectViolation(t, "Typed")
+		})
 	}
 }
 
