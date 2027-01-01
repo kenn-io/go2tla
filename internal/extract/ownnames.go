@@ -181,7 +181,13 @@ func (l *lowerer) declaredIn(obj types.Object) string {
 				}
 				nth++
 				if info.Defs[spec.Name] == obj {
-					return name + " " + strconv.Itoa(seen[name]) + " type " + strconv.Itoa(nth)
+					if seen[name] > 1 {
+						name += " (" + strconv.Itoa(seen[name]) + ")"
+					}
+					if nth > 1 {
+						name += ", type " + strconv.Itoa(nth)
+					}
+					return name
 				}
 			}
 		}
@@ -193,7 +199,10 @@ func (l *lowerer) declaredIn(obj types.Object) string {
 func declName(decl ast.Decl) string {
 	switch d := decl.(type) {
 	case *ast.FuncDecl:
-		return "func " + process.Receiver(d) + "." + d.Name.Name
+		if recv := process.Receiver(d); recv != "" {
+			return "func " + recv + "." + d.Name.Name
+		}
+		return "func " + d.Name.Name
 	case *ast.GenDecl:
 		names := d.Tok.String()
 		for _, spec := range d.Specs {
@@ -302,21 +311,25 @@ func (p *Program) WritesAlike(contract string) string {
 // comparesType matches text that ends in a comparison of GoTypeOf.
 var comparesType = regexp.MustCompile(`\bGoTypeOf\((?:[^()]|\([^()]*\))*\)\s*[=#]\s*$`)
 
-// TypeName gives the type a state names in an interface as Go prints it.
+// fullName gives a type for people: as Go prints it, or with its import path
+// where another type of the program prints so too.
+func (p *Program) fullName(t typeTag) string { return cmp.Or(p.typeTags[t], t.printed) }
+
+// TypeName gives the type a state names in an interface for people.
 func (p *Program) TypeName(tag string) string {
 	for _, t := range p.renamedTags() {
 		if t.tag == tag {
-			return t.printed
+			return p.fullName(t)
 		}
 	}
 	return tag
 }
 
-// PrintedTypes writes the types in the text of a state as Go prints them. A
+// PrintedTypes writes the types in the text of a state for people. A
 // sentinel stays as it is: its tag is its value too.
 func (p *Program) PrintedTypes(text string) string {
 	for _, t := range p.sharedTags() {
-		text = strings.ReplaceAll(text, quote(t.tag), quote(t.printed))
+		text = strings.ReplaceAll(text, quote(t.tag), quote(p.fullName(t)))
 	}
 	return text
 }

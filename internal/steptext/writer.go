@@ -396,7 +396,7 @@ func (w *writer) boxed(n *node) (string, bool) {
 	}
 	t, name := w.p.BoxedType(tag), w.p.TypeName(tag)
 	if t == nil {
-		return w.library(name, n.items[1])
+		return w.library(tag, name, n.items[1])
 	}
 	shown, ok := w.inGo(n.items[1], t)
 	if !ok {
@@ -409,6 +409,10 @@ func (w *writer) boxed(n *node) (string, bool) {
 		return shown, of != nil && types.Identical(of, p.Elem())
 	}
 	if structType(t) != nil && strings.HasPrefix(shown, "{") {
+		if name != tag {
+			// Another type of the program prints as this one does.
+			return name + shown, true
+		}
 		return w.typeText(t) + shown, true
 	}
 	if name == "string" || name == "bool" {
@@ -420,7 +424,7 @@ func (w *writer) boxed(n *node) (string, bool) {
 
 // library shows an interface value of a type the model makes: an error of the
 // errors or the fmt package, or a value of another package.
-func (w *writer) library(name string, n *node) (string, bool) {
+func (w *writer) library(tag, name string, n *node) (string, bool) {
 	if name == "context.backgroundCtx" {
 		return w.context(n)
 	}
@@ -438,7 +442,8 @@ func (w *writer) library(name string, n *node) (string, bool) {
 		return "<" + name + id + ">", true
 	}
 	if sentinel, ok := extract.Sentinel(id); ok {
-		return cmp.Or(w.names[id], w.p.Variable(sentinel)), name == "*errors.errorString"
+		// An error the model does not look into, as io.EOF, is its own tag.
+		return cmp.Or(w.names[id], w.p.Variable(sentinel)), tag == id || name == "*errors.errorString"
 	}
 	return w.names[id], w.names[id] != "" && strings.HasPrefix(id, name+"@")
 }

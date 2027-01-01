@@ -67,3 +67,28 @@ func TestAContractWritesNoPairOfATypeThatPrintsAlike(t *testing.T) {
 	alone := scenariotest.Contract(t, "Differs", "EXTENDS GoData\nDiffers == goHeap[goRoot][\"kept\"] # <<\"box.T\", 1>>\n", "INVARIANT Differs")
 	scenariotest.WithContract(check, alone).Verify(t)
 }
+
+// A step that puts a value of one type in the place of an equal one of the other
+// says which is which.
+func TestAStepTellsTypesThatPrintAlikeApart(t *testing.T) {
+	const dir = "go.kenn.io/go2tla/internal/scenarios/samename"
+	for name, tc := range map[string]struct {
+		run      func(*desk)
+		from, to string
+	}{
+		"arrays":      {(*desk).swapUUID, "github.com/google/uuid.UUID(", "uuid.UUID("},
+		"structs":     {(*desk).swapBox, dir + "/x/box.T{N: 1}", dir + "/y/box.T{N: 1}"},
+		"local types": {(*desk).swapHere, dir + ".local in func firstLocal{n: 1}", dir + ".local in func secondLocal{n: 1}"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			failure := scenariotest.One(fresh, tc.run, "Two", is2).ExpectViolation(t, "Two")
+			text := failure.Error()
+			if !strings.Contains(text, "-> "+tc.from) || !strings.Contains(text, "-> "+tc.to) || strings.Contains(text, "~") {
+				t.Errorf("want %q and then %q in:\n%s", tc.from, tc.to, text)
+			}
+			if state := failure.State["goHeap"]; strings.Contains(state, "~") {
+				t.Errorf("the state shows a tag: %s", state)
+			}
+		})
+	}
+}

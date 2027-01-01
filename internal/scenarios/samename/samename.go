@@ -94,6 +94,22 @@ func (d *desk) keepOwn() {
 	d.note(isGoogles(d.kept))
 }
 
+// swapUUID and swapBox put a value of one type in the place of an equal one of
+// the other.
+func (d *desk) swapUUID() { d.swap(uuid.UUID{}, stduuid.UUID{}) }
+func (d *desk) swapBox()  { d.swap(xbox.T{N: 1}, ybox.T{N: 1}) }
+func (d *desk) swapHere() { d.swap(firstLocal(), secondLocal()) }
+
+func (d *desk) swap(from, to any) {
+	d.mu.Lock()
+	d.kept = from
+	d.mu.Unlock()
+	d.mu.Lock()
+	d.kept = to
+	d.got = 1
+	d.mu.Unlock()
+}
+
 func (d *desk) sameKey() {
 	d.note(context.WithValue(context.Background(), uuid.UUID{}, "x").Value(uuid.UUID{}) != nil)
 }

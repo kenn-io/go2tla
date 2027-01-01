@@ -108,7 +108,7 @@ func TestOnlyTypesThatPrintAlikeKeepTheirHash(t *testing.T) {
 	if got, want := both.plainTags(text), quote(one.tag)+`"*errors.errorString"`; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
-	if got := both.PrintedTypes(text); got != `"uuid.UUID"`+quote(errorTag.tag) {
+	if got := both.PrintedTypes(text); got != `"x"`+quote(errorTag.tag) {
 		t.Errorf("a state reads %s", got)
 	}
 	const held = `<<"var io.EOF", "var io.EOF">>`
