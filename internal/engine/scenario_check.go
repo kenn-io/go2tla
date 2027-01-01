@@ -172,8 +172,8 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		for i, step := range report.Trace {
 			states[i] = step.State
 		}
-		steps := steptext.New(p, states, func(text string) string { return readableNumbers(readableTimes(p, text)) })
-		for _, step := range report.Trace {
+		labels := make([]string, len(report.Trace))
+		for i, step := range report.Trace {
 			label := cmp.Or(step.Action, "Initial state")
 			if actor, pc := p.Action(step.Action); actor != "" {
 				if pc == 0 {
@@ -182,15 +182,19 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 				}
 				if stop, ok := p.StopAt(actor, pc); ok {
 					last = actor
-					label = fmt.Sprintf("%s  %s  %s", actor, stop.Pos, stop.Text)
+					label = fmt.Sprintf("%s  %s  %s%s", actor, stop.Pos, stop.Text, []string{"", "  (waits for the readers)", "  (has the lock)"}[stop.Part])
+					if at, ok := p.CalledAt(actor, pc); ok {
+						label += "  (called from " + at.String() + ")"
+					}
 				}
 			} else if step.Action == extract.StartStep {
 				last, label = started(p, step.State["goPC"])
+			} else if step.Action == extract.CloseDone {
+				label = "a Done channel closes"
 			}
-			v.Steps = append(v.Steps, steps.Step(label, final, step.State))
+			labels[i] = label
 			final = step.State
 		}
-		v.State, v.Final = visible(p, final), steps.Final(final)
 		// A step that could not go on stopped part way, so the state it left
 		// is not one the program reaches, whatever rule it happens to break.
 		if reason := unquoted(final["goStop"]); reason != "" {
@@ -198,6 +202,40 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 			u.stopped(p, last)
 			return u
 		}
+		ran, actions := make([]string, len(report.Trace)), make([]string, len(report.Trace))
+		for i, step := range report.Trace {
+			ran[i], _ = p.Action(step.Action)
+			actions[i] = step.Action
+		}
+		reader := func() *steptext.Reader {
+			r := steptext.New(p, states, func(text string) string { return readableNumbers(readableTimes(p, text)) })
+			r.Ran(ran)
+			return r
+		}
+		// The checker is that of the search, whatever the environment names when
+		// somebody prints the text.
+		bin, missing := checker(ctx)
+		follow := func(ctx context.Context) func() (map[int][]extract.Ran, string) {
+			return func() (map[int][]extract.Ran, string) {
+				if missing != nil {
+					return nil, oneLine(missing.Error())
+				}
+				return retrace(ctx, bin, p, actions, states)
+			}
+		}
+		if check.unprinted {
+			// The test may be over by the time somebody prints it.
+			later := context.WithoutCancel(ctx)
+			v.Printed = &Printed{tell: func() ([]string, []string, bool) { return told(labels, reader, follow(later)) }}
+			v.Steps, v.Final, _ = told(labels, func() *steptext.Reader {
+				r := reader()
+				r.Unprinted()
+				return r
+			}, func() (map[int][]extract.Ran, string) { return nil, "" })
+		} else {
+			v.Steps, v.Final, _ = told(labels, reader, follow(ctx))
+		}
+		v.State = visible(p, final)
 		// Go stops the whole program, so no caller takes another step. The
 		// checker reports that as a deadlock, or as a rule the stopped state
 		// happens to break. Either way the program stopped, and the result
@@ -215,10 +253,23 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 			v.State["fatal error"] = message
 		}
 		if v.Status == "deadlock" {
+			var steps *steptext.Reader
+			holder := func(actor string) (text string) {
+				defer func() {
+					// As in told: the violation stays.
+					if why := recover(); why != nil {
+						text = oneLine(fmt.Sprintf(" (go2tla failed to say who has it: %v)", why))
+					}
+				}()
+				if steps == nil {
+					steps = reader()
+				}
+				return steps.Holder(actor)
+			}
 			for _, actor := range p.Runners() {
 				if pc, ok := counter(final["goPC"], actor); ok {
 					if stop, ok := p.StopAt(actor, pc); ok {
-						v.Waiting = append(v.Waiting, fmt.Sprintf("%s waits at %s  %s", actor, stop.Pos, stop.Text))
+						v.Waiting = append(v.Waiting, fmt.Sprintf("%s waits at %s  %s%s", actor, stop.Pos, stop.Text, cmp.Or(holder(actor), []string{"", "", ", for the readers to leave"}[stop.Part])))
 					}
 				}
 			}

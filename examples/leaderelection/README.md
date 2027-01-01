@@ -25,59 +25,59 @@ The control without the re-check fails like this:
     election_test.go:94: go2tla: invariant NoSplitBrain violated after 9 steps
            0  Initial state
            1  a  election_test.go:88:9  starts; b  election_test.go:89:9  starts; c  election_test.go:90:9  starts
-                  new candidate#a.1 {id: "a", election: election, leading: false, term: 0}
-                  new candidate#b.1 {id: "b", election: election, leading: false, term: 0}
-                  new candidate#c.1 {id: "c", election: election, leading: false, term: 0}
+                  new candidate#a.1 {id: "a", election: election}  (election.go:26)
+                  new candidate#b.1 {id: "b", election: election}  (election.go:26)
+                  new candidate#c.1 {id: "c", election: election}  (election.go:26)
                   a enters function literal(e: election)
                   a enters candidate.campaignWithoutRecheck(c: candidate#a.1)
-                  a's e in candidate.campaignWithoutRecheck: nil -> election
-                  a enters election.read(e: election)
+                  a's e in candidate.campaignWithoutRecheck: nil -> election  (election_test.go:71)
+                  a enters election.read(e: election)  (election_test.go:72)
                   b enters function literal(e: election)
                   b enters candidate.campaignWithoutRecheck(c: candidate#b.1)
-                  b's e in candidate.campaignWithoutRecheck: nil -> election
-                  b enters election.read(e: election)
+                  b's e in candidate.campaignWithoutRecheck: nil -> election  (election_test.go:71)
+                  b enters election.read(e: election)  (election_test.go:72)
                   c enters function literal(e: election)
                   c enters candidate.campaignWithoutRecheck(c: candidate#c.1)
-                  c's e in candidate.campaignWithoutRecheck: nil -> election
-                  c enters election.read(e: election)
+                  c's e in candidate.campaignWithoutRecheck: nil -> election  (election_test.go:71)
+                  c enters election.read(e: election)  (election_test.go:72)
            2  a  election.go:31:2  e.mu.Lock
                   election.mu: unlocked -> locked by a
-                  a defers e.mu.Unlock() with e = election
+                  a defers e.mu.Unlock() with e = election  (election.go:32)
            3  a  election.go:32:8  e.mu.Unlock
                   election.mu: locked by a -> unlocked
-                  a's next in candidate.campaignWithoutRecheck: 0 -> 1
-                  a enters election.claimAnyway(e: election, next: 1, id: "a")
+                  a's next in candidate.campaignWithoutRecheck: 0 -> 1  (election_test.go:76)
+                  a enters election.claimAnyway(e: election, next: 1, id: "a")  (election_test.go:77)
            4  b  election.go:31:2  e.mu.Lock
                   election.mu: unlocked -> locked by b
-                  b defers e.mu.Unlock() with e = election
+                  b defers e.mu.Unlock() with e = election  (election.go:32)
            5  b  election.go:32:8  e.mu.Unlock
                   election.mu: locked by b -> unlocked
-                  b's next in candidate.campaignWithoutRecheck: 0 -> 1
-                  b enters election.claimAnyway(e: election, next: 1, id: "b")
+                  b's next in candidate.campaignWithoutRecheck: 0 -> 1  (election_test.go:76)
+                  b enters election.claimAnyway(e: election, next: 1, id: "b")  (election_test.go:77)
            6  a  election_test.go:62:2  e.mu.Lock
+                  election.term: 0 -> 1  (election_test.go:64)
+                  election.leader: "" -> "a"  (election_test.go:65)
                   election.mu: unlocked -> locked by a
-                  election.term: 0 -> 1
-                  election.leader: "" -> "a"
-                  a defers e.mu.Unlock() with e = election
+                  a defers e.mu.Unlock() with e = election  (election_test.go:63)
            7  a  election_test.go:63:8  e.mu.Unlock
-                  candidate#a.1.leading: false -> true
-                  candidate#a.1.term: 0 -> 1
+                  candidate#a.1.leading: false -> true  (election_test.go:78)
+                  candidate#a.1.term: 0 -> 1  (election_test.go:79)
                   election.mu: locked by a -> unlocked
                   a returns
            8  b  election_test.go:62:2  e.mu.Lock
+                  election.leader: "a" -> "b"  (election_test.go:65)
                   election.mu: unlocked -> locked by b
-                  election.leader: "a" -> "b"
-                  b defers e.mu.Unlock() with e = election
+                  b defers e.mu.Unlock() with e = election  (election_test.go:63)
            9  b  election_test.go:63:8  e.mu.Unlock
-                  candidate#b.1.leading: false -> true
-                  candidate#b.1.term: 0 -> 1
+                  candidate#b.1.leading: false -> true  (election_test.go:78)
+                  candidate#b.1.term: 0 -> 1  (election_test.go:79)
                   election.mu: locked by b -> unlocked
                   b returns
         final state:
               candidate#a.1 {id: "a", election: election, leading: true, term: 1}
               candidate#b.1 {id: "b", election: election, leading: true, term: 1}
-              candidate#c.1 {id: "c", election: election, leading: false, term: 0}
-              election {mu: unlocked, term: 1, leader: "b"}
+              candidate#c.1 {id: "c", election: election}
+              election {term: 1, leader: "b"}
 --- PASS: TestSplitBrainWithoutRecheck (0.01s)
 ```
 

@@ -31,7 +31,20 @@ type job struct {
 	next *job
 }
 
+type phase int
+
+const (
+	idle phase = iota
+	ready
+	closed
+	last = closed
+)
+
+type id [16]byte
+
 type desk struct {
+	phase phase
+	key   id
 	mu    sync.Mutex
 	rw    sync.RWMutex
 	once  sync.Once
@@ -64,6 +77,15 @@ type program struct {
 	pkg     *types.Package
 	objects map[string]extract.Object
 	slots   []extract.Slot
+	// waits is set where the caller is at the second step of a Lock.
+	waits bool
+}
+
+func (p *program) StopAt(string, int) (extract.Stop, bool) {
+	if p.waits {
+		return extract.Stop{Part: 2}, true
+	}
+	return extract.Stop{}, true
 }
 
 func (p *program) Slots(_ string, pc int) []extract.Slot {
@@ -71,6 +93,14 @@ func (p *program) Slots(_ string, pc int) []extract.Slot {
 		return nil
 	}
 	return p.slots
+}
+
+func (p *program) RanAt(string, int) token.Position      { return token.Position{} }
+func (p *program) Uses(string, int, string) (bool, bool) { return false, false }
+func (p *program) MayRun(string, int, int) []int         { return nil }
+func (p *program) Variable(name string) string           { return name }
+func (p *program) WaitsFor(string, int) (extract.LockPlace, bool) {
+	return extract.LockPlace{Object: deskID, Fields: []string{"rw", "r"}}, p.waits
 }
 
 func (p *program) Object(id string) (extract.Object, bool) {
@@ -140,11 +170,18 @@ func newProgram(t *testing.T) *program {
 	}
 	shared := slot("shared", whole, `""`)
 	shared.Shared = true
-	kept := slot("arg", whole, "0")
-	kept.Var, kept.Name = "", ""
+	// The model's own: a result the code has not used, one it is about to
+	// return, and a value that serves a loop.
+	model := func(name string, t types.Type, zero string) extract.Slot {
+		s := slot(name, t, zero)
+		s.Var, s.Name = "", ""
+		return s
+	}
+	unused, returned, turn := model("got", whole, "0"), model("result", types.NewPointer(job), `""`), model("turn", nil, "0")
+	unused.From, returned.Returns = "load(...)", true
 	p.slots = []extract.Slot{
 		slot("d", types.NewPointer(p.named("desk")), `""`), slot("n", whole, "0"),
-		slot("ids", types.NewSlice(whole), `[a |-> "", o |-> 0, n |-> 0]`), shared, kept,
+		slot("ids", types.NewSlice(whole), `[a |-> "", o |-> 0, n |-> 0]`), shared, unused, returned, turn,
 	}
 	return p
 }
@@ -188,6 +225,8 @@ func (d draw) callers(sends bool) string {
 
 func (d draw) desk() map[string]string {
 	fields := map[string]string{
+		"phase": d.from("0", "1", "2", "7"),
+		"key":   "<<" + strings.Repeat("0, ", 14) + d.from("0", "3") + ", " + d.from("0", "9") + ">>",
 		"mu":    d.from(`""`, `"A"`, `"B"`),
 		"rw":    "[w |-> " + d.from(`""`, `"A"`) + ", r |-> " + d.from("0", "1", "2") + "]",
 		"once":  d.from("0", "1", "2"),
@@ -209,7 +248,7 @@ func (d draw) desk() map[string]string {
 		"any":   d.from(`<<"", "">>`, `<<"int", 3>>`, `<<"string", "3">>`, `<<"*p.job", "`+firstJob+`">>`, `<<"lib.T", [x |-> 1]>>`, `<<"value of another package", "">>`),
 		"err":   d.from(`<<"", "">>`, `<<"*errors.errorString", "var errClosed">>`, `<<"*errors.errorString", "var errOther">>`),
 		"run":   d.from(`<<"">>`, `<<"stop">>`, `<<"func literal at p.go:4:2", "`+sharedID+`">>`),
-		"at":    "[at |-> <<730736, " + d.from("1", "2") + `, 0>>, by |-> <<"", 0, "wall">>]`,
+		"at":    d.from(`[at |-> <<0, 0, 0>>, by |-> <<"", 0, "wall">>]`, "[at |-> <<730736, "+d.from("1", "2")+`, 0>>, by |-> <<"", 0, "wall">>]`),
 		"wait":  d.from("<<0, 0, 0>>", "<<0, 90, 0>>", "<<-1, 86399, 999999999>>", "<<200000, 0, 0>>", `<<0, 0, 0, <<"A", 1, "mono">>, <<"A", 2, "mono">>>>`),
 	}
 	return fields
@@ -241,7 +280,8 @@ func (d draw) world() world {
 	w.heap[callsID] = "[buf |-> <<" + strings.Join(d.list(2, d.number), ", ") + ">>, cap |-> 2, closed |-> " + d.from("TRUE", "FALSE") + ", rq |-> " + d.callers(false) + ", sq |-> " + d.callers(true) + "]"
 	w.heap[sharedID] = "[v |-> " + d.number() + "]"
 	w.locals["1.d"], w.locals["1.n"], w.locals["1.ids"] = fmt.Sprintf("%q", deskID), d.number(), d.slice(idsID, moreID)
-	w.locals["1.shared"], w.locals["1.arg"] = fmt.Sprintf("%q", sharedID), d.number()
+	w.locals["1.shared"], w.locals["1.got"] = fmt.Sprintf("%q", sharedID), d.number()
+	w.locals["1.result"], w.locals["1.turn"] = d.job(), d.number()
 	return w
 }
 
@@ -287,7 +327,7 @@ func (d draw) text(w world) map[string]string {
 
 // times is the one form of a value the reader takes from outside.
 func times(text string) string {
-	return strings.NewReplacer("[at |-> <<730736, 1, 0>>, by |-> <<\"\", 0, \"wall\">>]", "2001-09-09T00:00:01Z",
+	return strings.NewReplacer(`[at |-> <<0, 0, 0>>, by |-> <<"", 0, "wall">>]`, "0001-01-01T00:00:00Z", "[at |-> <<730736, 1, 0>>, by |-> <<\"\", 0, \"wall\">>]", "2001-09-09T00:00:01Z",
 		"[at |-> <<730736, 2, 0>>, by |-> <<\"\", 0, \"wall\">>]", "2001-09-09T00:00:02Z", "[unknown |-> <<0, 5, 0>>]", "5000000000").Replace(text)
 }
 
@@ -306,10 +346,18 @@ func TestAStepHidesNoChange(t *testing.T) {
 		if hegel.Draw(ht, hegel.Booleans()) {
 			w.unmade()
 		}
-		before, after := d.text(w), d.text(next)
 		p.given(ht)
-		if hegel.Draw(ht, hegel.Booleans()) {
+		p.waits = hegel.Draw(ht, hegel.Booleans())
+		enters := hegel.Draw(ht, hegel.Booleans())
+		if enters {
 			// The step enters the call, whose variables were zero before.
+			w.locals = map[string]string{}
+			for _, slot := range p.slots {
+				w.locals[slot.Key] = slot.Zero
+			}
+		}
+		before, after := d.text(w), d.text(next)
+		if enters {
 			before["goPC"] = "[A |-> 1]"
 		}
 		r := New(p, []map[string]string{before, after}, times)

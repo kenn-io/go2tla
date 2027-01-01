@@ -161,7 +161,8 @@ func TestAnotherPackagesAccentedErrorReadsItsText(t *testing.T) {
 }
 
 // A counterexample shows another package's errors by their text and by what
-// they wrap, as it does the scenario's own.
+// they wrap, as it does the scenario's own, where something it changed holds
+// them.
 func TestACounterexampleShowsAnotherPackagesErrors(t *testing.T) {
 	never := func(b *box) bool { return !go2tla.Done("a") }
 	for name, test := range map[string]struct {
@@ -169,7 +170,7 @@ func TestACounterexampleShowsAnotherPackagesErrors(t *testing.T) {
 		want []string
 	}{
 		"plain":   {(*box).compare, []string{`other.ErrGone "gone"`}},
-		"wrapped": {(*box).declared, []string{`other.ErrWrapped "wrapped: gone" wrapping `, `other.ErrGone "gone"`}},
+		"wrapped": {(*box).keeps, []string{`other.ErrWrapped "wrapped: gone" wrapping `, `other.ErrGone "gone"`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			final := strings.Join(scenariotest.One(fresh, test.run, "Never", never).ExpectViolation(t, "Never").Final, "\n")

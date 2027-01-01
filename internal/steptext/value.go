@@ -18,6 +18,9 @@ type node struct {
 	// value: "a" in quotes for the field a. A tuple has none.
 	keys  []string
 	items []*node
+	// lock is set for a sync.RWMutex and for what holds one. The text tells two
+	// locks apart by their nodes, also where both hold the same.
+	lock bool
 }
 
 type kind byte
@@ -29,33 +32,56 @@ const (
 	tuple
 )
 
+// parsed keeps the values read so far by their texts. Most of a state is as it was
+// in the one before it. A value from there does not change. A lock is read anew.
+type parsed map[string]*node
+
 // parse reads a value. What it does not know is a leaf, which is shown as the
 // checker prints it.
-func parse(text string) *node {
+func parse(text string) *node { return parsed(nil).parse(text) }
+
+func (p parsed) parse(text string) *node {
 	text = strings.TrimSpace(text)
+	if n, ok := p[text]; ok {
+		return n
+	}
+	n := p.read(text)
+	if n.kind == record && len(n.keys) == 2 {
+		_, _, n.lock = n.writerAndReaders()
+	}
+	for _, item := range n.items {
+		n.lock = n.lock || item.lock
+	}
+	if p != nil && n.kind != leaf && !n.lock {
+		p[text] = n
+	}
+	return n
+}
+
+func (p parsed) read(text string) *node {
 	n := &node{text: text}
 	whole := func(open int) bool { return tla.Closing(text, open) == len(text)-1 }
 	switch {
 	case strings.HasPrefix(text, "<<") && whole(0):
 		if body := strings.TrimSpace(text[2 : len(text)-2]); body != "" {
 			for item := range tla.Split(body, ",") {
-				n.items = append(n.items, parse(item))
+				n.items = append(n.items, p.parse(item))
 			}
 		}
 		n.kind = tuple
 	case strings.HasPrefix(text, "[") && whole(0):
-		if n.entries(text[1:len(text)-1], ",", "|->", strconv.Quote) {
+		if n.entries(p, text[1:len(text)-1], ",", "|->", strconv.Quote) {
 			n.kind = record
 		}
 	case strings.HasPrefix(text, "(") && whole(0):
-		if n.entries(text[1:len(text)-1], "@@", ":>", nil) {
+		if n.entries(p, text[1:len(text)-1], "@@", ":>", nil) {
 			n.kind = function
 		}
 	}
 	return n
 }
 
-func (n *node) entries(body, between, arrow string, spell func(string) string) bool {
+func (n *node) entries(p parsed, body, between, arrow string, spell func(string) string) bool {
 	for item := range tla.Split(body, between) {
 		key, value, ok := tla.Cut(item, arrow)
 		if !ok {
@@ -67,7 +93,7 @@ func (n *node) entries(body, between, arrow string, spell func(string) string) b
 			key = spell(key)
 		}
 		n.keys = append(n.keys, key)
-		n.items = append(n.items, parse(value))
+		n.items = append(n.items, p.parse(value))
 	}
 	return true
 }
@@ -83,6 +109,15 @@ func (n *node) entry(key string) (*node, bool) {
 		}
 	}
 	return nil, false
+}
+
+// writerAndReaders reads the two parts of a sync.RWMutex.
+func (n *node) writerAndReaders() (writer, readers *node, ok bool) {
+	f, ok := n.fields("w", "r")
+	if !ok {
+		return nil, nil, false
+	}
+	return f[0], f[1], true
 }
 
 // nth gives an element of a tuple, counted from 1.
@@ -127,6 +162,9 @@ func (n *node) fields(names ...string) ([]*node, bool) {
 // same compares two values. The checker may order the fields of one record
 // in two ways.
 func same(a, b *node) bool {
+	if a == b {
+		return true
+	}
 	if a == nil || b == nil {
 		return a == b
 	}

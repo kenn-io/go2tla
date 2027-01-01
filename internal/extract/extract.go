@@ -91,6 +91,14 @@ type Stop struct {
 	// Text is what a counterexample shows for the step: "starts", or the
 	// call as written, such as "c.mu.Lock".
 	Text string
+	// Part is 1 for the first step of a sync.RWMutex.Lock, in which the caller
+	// shuts out other callers and starts to wait for the readers inside, and 2
+	// for the second, in which it gets the lock. Both have one position.
+	Part int
+	// Cases counts the cases of a select. A send or a receive has one.
+	Cases int
+	// Lock is where the lock is that the caller waits for here, or nil.
+	Lock *LockPlace
 	Pos  token.Position
 	// File, Start and End are the file on disk and the byte offsets of the
 	// Go node: the call, or the function a caller starts in.
@@ -118,6 +126,12 @@ type Program struct {
 	// gaps and wides are as in receiverSet, for the rules, and unknowns is
 	// set for either kind of number the checker does not hold.
 	gaps, unknowns, wides bool
+	// replaying lists, while Replay writes its module, the instructions of
+	// each routine it needs.
+	replaying map[int]map[int]bool
+	// characters has those outside ASCII that the text of the model may hold,
+	// for a replay, which leaves out some of the code they come from.
+	characters string
 	// makers names the calls that made values up, as in receiverSet.
 	makers map[string]bool
 	// madeMaps is receiverSet's, for the rules.
@@ -217,6 +231,11 @@ type routine struct {
 	// frames lists the slots of each walked call, which go back to their
 	// zero values when it returns.
 	frames []*frame
+	// trace is worked out for the first counterexample that needs it.
+	trace *traced
+	// planned is set once the module is written, and nested then says whether
+	// the locals are one sequence for each call.
+	planned, nested bool
 	// result is the slot that holds what Setup returns.
 	result string
 	// Pools in the order this routine first allocates at each site.
@@ -243,6 +262,8 @@ func (r *routine) runners() []string {
 // slot is one local of a routine.
 type slot struct {
 	key, zero string
+	// from is the call whose result the slot holds, as written, or "".
+	from string
 	// typ is the Go type of what the slot holds, or nil where the model keeps
 	// something of its own in it. A trace is written with it.
 	typ   types.Type

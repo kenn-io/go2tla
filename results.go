@@ -33,22 +33,50 @@ type Violation struct {
 	// contract variables the step changed follow on the same line. In a
 	// Scenario check each change follows on an indented line of its own, in
 	// the words of the Go code.
+	//
+	// In a Violation that ExpectViolation of a scenario returns, they only compare
+	// the states around each step. They leave out the Go line of each change, reads
+	// of false, 0 and "", and calls that a step entered again. Error has the checker
+	// look for those the first time it is called, and its text has them. If the
+	// checker could not, that text says so, and the next call of Error tries once
+	// more.
 	Steps []string
 	// State holds the final variable values. For "panic" (and fatal sync
 	// errors in a Model), it holds Go's message under "fatal error".
 	State map[string]string
-	// Final holds, for a Scenario check, one line for each object of the
-	// final state in the words of the Go code. It is nil for a Model check.
+	// Final holds, for a Scenario check, one line for each object that a step
+	// made or changed, as the final state has it, in the words of the Go code.
+	// A field that has an object of its own has none while it is zero.
+	// Its last lines count the other objects, and the values of the check's
+	// own that Steps leaves out. It is nil for a Model check.
 	Final []string
 	// Waiting lists, for Status "deadlock", each unfinished caller and the
-	// steps it is waiting to take.
+	// steps it is waiting to take. In a Scenario check it also says who has
+	// the lock the caller waits for.
 	Waiting []string
 	// Broke holds, for Status "panic", the rule that the stopped state also
 	// breaks when the checker reached that state through that rule.
 	Broke string
+	// printed has the text of Error where Steps and Final are less than that.
+	printed *engine.Printed
 }
 
-func (v *Violation) Error() string { return (*engine.Violation)(v).Error() }
+func (v *Violation) Error() string {
+	return (&engine.Violation{
+		Status: v.Status, Name: v.Name, Steps: v.Steps, State: v.State, Final: v.Final,
+		Waiting: v.Waiting, Broke: v.Broke, Printed: v.printed,
+	}).Error()
+}
+
+func violation(v *engine.Violation) *Violation {
+	if v == nil {
+		return nil
+	}
+	return &Violation{
+		Status: v.Status, Name: v.Name, Steps: v.Steps, State: v.State, Final: v.Final,
+		Waiting: v.Waiting, Broke: v.Broke, printed: v.Printed,
+	}
+}
 
 // Unfinished reports a search that stopped with states left to explore, so
 // the check neither passed nor found a counterexample.
@@ -210,7 +238,7 @@ func public(err error) error {
 // the type of this package.
 func declared(err error) (inner, outer error) {
 	if e, ok := errors.AsType[*engine.Violation](err); ok {
-		return e, (*Violation)(e)
+		return e, violation(e)
 	}
 	if e, ok := errors.AsType[*engine.Unfinished](err); ok {
 		return e, unfinished(e)

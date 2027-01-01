@@ -34,20 +34,258 @@ type Slot struct {
 	Shared bool
 	// Type is the Go type of the value, or nil.
 	Type types.Type
-	// Zero is the value the slot has before the call, as TLA+.
+	// Zero is the value the slot has before the call, as the checker prints it.
 	Zero string
+	// Returns is set for the slot of a result with no name, which the function
+	// fills at its return, before its deferred calls run. From is the call, as
+	// written, whose result the slot holds until the code uses it.
+	Returns bool
+	From    string
 	// Defers is the deferred call a slot belongs to: the slot that is TRUE
 	// once the defer statement has run, or one that keeps a Part of the call.
 	// Armed is the key of the first of the two.
 	Defers, Part, Armed string
 
-	// Live is set where code the caller has not run yet may read the slot. A
-	// slot of the model's own keeps its last value until its call returns.
-	Live bool
+	// Live is set where code the caller has not run yet may read the value the
+	// slot has now, before it writes another. Beside is set for a variable of
+	// code that is not under check: a library's, or a test's own.
+	Live, Beside bool
+	// At is the position of the call, and Start the program counter of the
+	// instruction that enters it. Start is 0 for the function a caller runs.
+	At    token.Position
+	Start int
 
 	// Depth and Index say where the slot is in locals kept as one sequence
 	// for each call, both counted from 1. Index is 0 where they are one map.
 	Depth, Index int
+}
+
+// A trace asks the same of a routine at many program counters, and a large
+// routine has thousands of instructions. What holds for all of them is worked
+// out once, for the first counterexample.
+type traced struct {
+	nested bool
+	steps  []traceStep
+	// live holds, for each instruction, the slots that some way on reads
+	// before it writes them, as bits by the numbers in keys.
+	live []bits
+	keys map[string]int
+	// slots holds the slots of each frame, without what depends on where the
+	// caller is.
+	slots map[*frame][]Slot
+}
+
+// traceStep is what one instruction does, as its text says.
+type traceStep struct {
+	next []int
+	// reads lists the slots it reads. sets lists those it gives a new value
+	// whichever way it goes on.
+	reads, sets []string
+}
+
+type bits []uint64
+
+func (b bits) has(i int) bool { return b[i/64]&(1<<(i%64)) != 0 }
+func (b bits) set(i int)      { b[i/64] |= 1 << (i % 64) }
+
+func (p *Program) traced(r *routine) *traced {
+	if r.trace != nil {
+		return r.trace
+	}
+	if !r.planned {
+		r.nested = buildLocalLayout(r).nested
+	}
+	t := &traced{nested: r.nested, keys: map[string]int{}, slots: map[*frame][]Slot{}}
+	for _, in := range r.instrs {
+		step := readStep(in)
+		// The instruction at the end of a call clears its slots, and gives its
+		// results to the caller's.
+		if at := tla.Index(in.body, "!.l = "); at >= 0 {
+			_, back := r.frameReset(tla.ClauseValue(in.body[at+len("!.l = "):]))
+			step.sets = append(step.sets, back...)
+		}
+		if step.next == nil {
+			// An instruction whose way on is not known may go anywhere.
+			for i := range r.instrs {
+				step.next = append(step.next, i+1)
+			}
+		}
+		t.steps = append(t.steps, step)
+	}
+	labels := r.variableNames()
+	for _, f := range r.frames {
+		t.slots[f] = p.frameSlots(r, f, t.nested, labels)
+		for _, k := range f.keys {
+			t.keys[k.key] = len(t.keys)
+		}
+	}
+	t.flow()
+	r.trace = t
+	return t
+}
+
+// flow finds the live slots, from each instruction back to those that lead to
+// it, until nothing changes.
+func (t *traced) flow() {
+	size := len(t.keys)/64 + 1
+	all := make([]uint64, size*len(t.steps))
+	before := make([][]int, len(t.steps))
+	var work []int
+	queued := make([]bool, len(t.steps))
+	for i, step := range t.steps {
+		t.live = append(t.live, all[i*size:(i+1)*size])
+		for _, to := range step.next {
+			if to > 0 && to <= len(t.steps) {
+				before[to-1] = append(before[to-1], i)
+			}
+		}
+		work, queued[i] = append(work, i), true
+	}
+	sum := make(bits, size)
+	for len(work) > 0 {
+		i := work[len(work)-1]
+		work, queued[i] = work[:len(work)-1], false
+		clear(sum)
+		for _, to := range t.steps[i].next {
+			if to > 0 && to <= len(t.steps) {
+				for w, word := range t.live[to-1] {
+					sum[w] |= word
+				}
+			}
+		}
+		for _, key := range t.steps[i].sets {
+			if k, ok := t.keys[key]; ok {
+				sum[k/64] &^= 1 << (k % 64)
+			}
+		}
+		for _, key := range t.steps[i].reads {
+			if k, ok := t.keys[key]; ok {
+				sum.set(k)
+			}
+		}
+		if slices.Equal(sum, t.live[i]) {
+			continue
+		}
+		copy(t.live[i], sum)
+		for _, from := range before[i] {
+			if !queued[from] {
+				work, queued[from] = append(work, from), true
+			}
+		}
+	}
+}
+
+// readStep reads what an instruction does from its text. next is nil where the
+// text does not say where it goes on.
+func readStep(in *instr) traceStep {
+	var s traceStep
+	if next, ok := tla.AppendSuccessors(nil, in.body); ok {
+		s.next = append([]int{}, next...)
+	}
+	for _, text := range []string{in.guard, in.body} {
+		for i := 0; i < len(text); i++ {
+			if text[i] == '"' {
+				i = tla.SkipString(text, i)
+				continue
+			}
+			if !strings.HasPrefix(text[i:], `s.l["`) {
+				continue
+			}
+			if key, _, ok := flatIndexAt(text, i+len("s.l")); ok && !slices.Contains(s.reads, key) {
+				s.reads = append(s.reads, key)
+			}
+		}
+	}
+	first := true
+	for state, ok := range tla.States(in.body) {
+		var sets []string
+		for update, valid := range tla.Updates(state.Writes) {
+			if key, next, isKey := flatIndexAt(update.Target, len("!.l")); ok && valid && strings.HasPrefix(update.Target, "!.l[") && isKey && next == len(update.Target) {
+				sets = append(sets, key)
+			}
+		}
+		if first {
+			s.sets, first = sets, false
+			continue
+		}
+		s.sets = slices.DeleteFunc(s.sets, func(key string) bool { return !slices.Contains(sets, key) })
+	}
+	return s
+}
+
+// fieldAt reads the field that a write names right after the object, or "".
+func fieldAt(text string) string {
+	if key, _, ok := flatIndexAt(text, 0); ok {
+		return key
+	}
+	if rest, ok := strings.CutPrefix(text, "."); ok {
+		n := 0
+		for n < len(rest) && tla.IdentChar(rest[n]) {
+			n++
+		}
+		return rest[:n]
+	}
+	return ""
+}
+
+// RanAt gives the place in the code under check of an instruction a step ran.
+func (p *Program) RanAt(actor string, pc int) token.Position {
+	in := p.instruction(actor, pc)
+	if in == nil {
+		return token.Position{}
+	}
+	return underCheck(in.pos, in.frame)
+}
+
+// Uses says whether an instruction reads a slot, and whether it gives the slot
+// a value whichever way it goes on.
+func (p *Program) Uses(actor string, pc int, key string) (reads, sets bool) {
+	r := p.routineOf(actor)
+	if r == nil || pc < 1 || pc > len(r.instrs) {
+		return false, false
+	}
+	step := p.traced(r).steps[pc-1]
+	return slices.Contains(step.reads, key), slices.Contains(step.sets, key)
+}
+
+// MayRun lists the instructions that some way from one program counter of a caller
+// to another runs, without a synchronization point in between.
+func (p *Program) MayRun(actor string, from, to int) []int {
+	r := p.routineOf(actor)
+	if r == nil || from < 1 || from > len(r.instrs) {
+		return nil
+	}
+	return p.between(r, from, to)
+}
+
+// underCheck gives the place in the code under check for one in a test: a
+// write in a test's fake belongs to the call the code makes of it. A place that
+// only tests lead to stays.
+func underCheck(pos token.Position, f *frame) token.Position {
+	at := pos
+	for ; f != nil; f = f.parent {
+		if !strings.HasSuffix(at.Filename, "_test.go") {
+			return at
+		}
+		if f.at.IsValid() {
+			at = f.at
+		}
+	}
+	if strings.HasSuffix(at.Filename, "_test.go") {
+		return pos
+	}
+	return at
+}
+
+// CalledAt gives the place in the code under check that leads to a
+// synchronization point in a test file, as a lock in a fake.
+func (p *Program) CalledAt(actor string, pc int) (token.Position, bool) {
+	in := p.instruction(actor, pc)
+	if in == nil {
+		return token.Position{}, false
+	}
+	at := underCheck(in.pos, in.frame)
+	return at, at != in.pos
 }
 
 // Slots lists what the calls hold that a caller is in at a program counter,
@@ -58,18 +296,25 @@ func (p *Program) Slots(actor string, pc int) []Slot {
 		if !slices.Contains(r.runners(), actor) || pc < 1 || pc > len(r.instrs) {
 			continue
 		}
-		lay := buildLocalLayout(r)
-		labels, reads := r.variableNames(), r.readsFrom(pc)
-		var slots []Slot
+		t := p.traced(r)
+		var frames []*frame
 		for f := r.activeFrame(pc); f != nil; f = f.parent {
-			slots = append(p.frameSlots(r, f, lay.nested, labels, reads), slots...)
+			frames = append(frames, f)
+		}
+		live := t.live[pc-1]
+		var slots []Slot
+		for _, f := range slices.Backward(frames) {
+			for _, s := range t.slots[f] {
+				s.Live = live.has(t.keys[s.Key])
+				slots = append(slots, s)
+			}
 		}
 		return slots
 	}
 	return nil
 }
 
-func (p *Program) frameSlots(r *routine, f *frame, nested bool, labels map[*types.Var]string, reads map[string]bool) []Slot {
+func (p *Program) frameSlots(r *routine, f *frame, nested bool, labels map[*types.Var]string) []Slot {
 	vars := map[string]*types.Var{}
 	for v, key := range f.vars {
 		if key != "" && v.Name() != "" && v.Name() != "_" {
@@ -78,11 +323,16 @@ func (p *Program) frameSlots(r *routine, f *frame, nested bool, labels map[*type
 	}
 	var slots []Slot
 	for i, k := range f.keys {
-		s := Slot{Key: k.key, Frame: f.id, Func: f.name, Type: k.typ, Zero: k.zero, Live: reads[k.key], Depth: f.depth}
+		s := Slot{Key: k.key, Frame: f.id, Func: f.name, Type: k.typ, Zero: evaluated(k.zero), From: k.from, Returns: slices.Contains(f.results, k.key), At: f.at, Depth: f.depth}
+		if f.parent != nil {
+			s.Start = f.startPC
+		}
 		if nested {
 			s.Index = i + firstSlot
 		}
+		s.Beside = f.followed || f.inTest
 		if v := vars[k.key]; v != nil {
+			s.Beside = v.Pkg() != p.home || f.followed || f.inTest
 			s.Var, s.Name, s.Given, s.Shared = labels[v], v.Name(), isParameter(f.node, v.Pos()), p.shared[v]
 			_, s.Place = f.aliases[v]
 			s.Passed = s.Given && !s.Shared && !s.Place && !r.assigns(f, k.key)
@@ -90,7 +340,7 @@ func (p *Program) frameSlots(r *routine, f *frame, nested bool, labels map[*type
 		for _, d := range f.deferrals {
 			for e, key := range d.copies {
 				if key == k.key {
-					s.Part = types.ExprString(e)
+					s.Part, s.Place = types.ExprString(e), d.places[e]
 				}
 			}
 			if d.armed == k.key || s.Part != "" && s.Armed == "" {
@@ -102,42 +352,28 @@ func (p *Program) frameSlots(r *routine, f *frame, nested bool, labels map[*type
 	return slots
 }
 
-// readsFrom finds the slots that an instruction a routine can still reach from
-// a program counter reads. It takes in some that are written first.
-func (r *routine) readsFrom(pc int) map[string]bool {
-	reads := map[string]bool{}
-	seen := make([]bool, len(r.instrs)+1)
-	next := []int{pc}
-	for len(next) > 0 {
-		at := next[len(next)-1]
-		next = next[:len(next)-1]
-		if at < 1 || at > len(r.instrs) || seen[at] {
-			continue
+// setResults records the slots of a call's results, and the call for a trace.
+func (l *lowerer) setResults(call *ast.CallExpr, slots ...string) {
+	l.statementValues.setResults(call, slots...)
+	for i := range l.f.keys {
+		if slices.Contains(slots, l.f.keys[i].key) {
+			l.f.keys[i].from = callText(call)
 		}
-		seen[at] = true
-		in := r.instrs[at-1]
-		for _, text := range []string{in.guard, in.body} {
-			for i := 0; i < len(text); {
-				j := strings.Index(text[i:], `s.l["`)
-				if j < 0 {
-					break
-				}
-				i += j + len("s.l")
-				if key, _, ok := flatIndexAt(text, i); ok {
-					reads[key] = true
-				}
-			}
-		}
-		to, ok := tla.AppendSuccessors(nil, in.body)
-		if !ok {
-			// An instruction whose way on is not known may go anywhere.
-			for i := range r.instrs {
-				to = append(to, i+1)
-			}
-		}
-		next = append(next, to...)
 	}
-	return reads
+}
+
+// callText writes a call without its arguments, which have lines of their own.
+func callText(call *ast.CallExpr) string {
+	if len(call.Args) == 0 {
+		return types.ExprString(call.Fun) + "()"
+	}
+	return types.ExprString(call.Fun) + "(...)"
+}
+
+// evaluated writes a zero value as the checker prints it. The lowering has a
+// name for one value in them, that of a time.Time.
+func evaluated(zero string) string {
+	return strings.ReplaceAll(zero, timeZero, `[at |-> <<0, 0, 0>>, by |-> <<"", 0, "wall">>]`)
 }
 
 // variableNames gives each variable of a routine the shortest name no other
@@ -237,6 +473,8 @@ type Object struct {
 	Name string
 	// Number tells apart what one place made, and names the caller that did.
 	Number string
+	// Pos is the place that makes it.
+	Pos token.Position
 	// Type is the type of what the object holds. For an array it is the type
 	// of an element, and for a map or a channel its own.
 	Type types.Type
@@ -260,7 +498,7 @@ func (p *Program) Object(id string) (Object, bool) {
 	if pool == nil {
 		return p.globalObject(id)
 	}
-	o := Object{Name: strings.ReplaceAll(pool.typ, p.homePrefix(), ""), Type: pool.of}
+	o := Object{Name: strings.ReplaceAll(pool.typ, p.homePrefix(), ""), Type: pool.of, Pos: pool.pos}
 	_, o.Number, _ = strings.Cut(id, "#")
 	short := func(t types.Type) string {
 		return types.TypeString(t, func(pkg *types.Package) string {
@@ -340,7 +578,10 @@ func (p *Program) table(name string) (Object, bool) {
 	if !ok {
 		return Object{}, false
 	}
-	o := Object{Name: name, Type: v.Type()}
+	o := Object{Name: pkg.Name() + "." + short, Type: v.Type()}
+	if pkg == p.home {
+		o.Name = name
+	}
 	switch v.Type().Underlying().(type) {
 	case *types.Map:
 		o.Kind = MapObject
@@ -348,6 +589,38 @@ func (p *Program) table(name string) (Object, bool) {
 		o.Kind = ErrorObject
 	}
 	return o, true
+}
+
+// Variable names a package's variable as code outside the package does.
+func (p *Program) Variable(name string) string {
+	if dot := strings.LastIndex(name, "."); dot >= 0 && p.home != nil {
+		if pkg := imported(p.home, name[:dot], map[*types.Package]bool{}); pkg != nil {
+			return pkg.Name() + name[dot:]
+		}
+	}
+	return name
+}
+
+// LockPlace says where a lock is: in the object that Slot names, in Object, or,
+// with Local, in the slot itself. Fields lead from there to the one that names who
+// has the lock, or that counts the readers a writer waits for.
+type LockPlace struct {
+	Slot, Object string
+	Local        bool
+	Fields       []string
+}
+
+// SetupOwner is who has a lock that Setup took.
+const SetupOwner = "Setup"
+
+// WaitsFor says where the lock is that a caller waits for at a synchronization
+// point.
+func (p *Program) WaitsFor(actor string, pc int) (at LockPlace, ok bool) {
+	in := p.instruction(actor, pc)
+	if in == nil || in.stop == nil || in.stop.Lock == nil {
+		return at, false
+	}
+	return *in.stop.Lock, true
 }
 
 // imported finds a package that another one imports, itself or through others.
@@ -405,9 +678,7 @@ func (p *Program) BoxedType(name string) types.Type {
 }
 
 // Caller reports a caller of the scenario, which a goroutine is not.
-func (p *Program) Caller(actor string) bool {
-	return slices.ContainsFunc(p.Starts(), func(s Stop) bool { return s.Actor == actor })
-}
+func (p *Program) Caller(actor string) bool { return slices.Contains(p.actors, actor) }
 
 // GlobalName gives the package variable an object made before Setup holds.
 func GlobalName(id string) (string, bool) { return strings.CutPrefix(id, globalSite+" &") }

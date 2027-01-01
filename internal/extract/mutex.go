@@ -23,6 +23,12 @@ func (l *lowerer) mutex(call *ast.CallExpr, method string, receiver ast.Expr, em
 		unlocked = "sync: Unlock of unlocked RWMutex"
 	}
 	stop := l.methodStop(call, kind+method)
+	if stop != nil && (method == "Lock" || method == "RLock") {
+		stop.Lock = p.lockPlace()
+		if rw {
+			stop.Lock = p.lockPlace("w")
+		}
+	}
 	next := l.next()
 	free := held + ` = ""`
 	setup := stop == nil
@@ -32,12 +38,17 @@ func (l *lowerer) mutex(call *ast.CallExpr, method string, receiver ast.Expr, em
 		if setup {
 			// Setup takes the lock in one step or halts.
 			free += ` /\ ` + readers + " = 0"
-			owner = `"Setup"`
+			owner = quote(SetupOwner)
+		}
+		if rw && !setup {
+			first, second := *stop, *stop
+			first.Part, second.Part = 1, 2
+			second.Lock = p.lockPlace("r")
+			l.syncStep(call.Pos(), &first, free, tla.Transition(next, "!"+writer+" = "+owner))
+			l.syncStep(call.Pos(), &second, readers+" = 0", tla.Transition(l.next()))
+			return
 		}
 		l.syncStep(call.Pos(), stop, free, tla.Transition(next, "!"+writer+" = "+owner))
-		if rw && !setup {
-			l.syncStep(call.Pos(), stop, readers+" = 0", tla.Transition(l.next()))
-		}
 	case method == "Unlock":
 		// Any caller may unlock a held mutex.
 		l.unlock(call, stop, free, unlocked, "!"+writer+` = ""`)
