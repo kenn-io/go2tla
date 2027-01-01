@@ -55,8 +55,9 @@ func TestAContractReadsTypesThatPrintAlike(t *testing.T) {
 func TestAContractWritesNoPairOfATypeThatPrintsAlike(t *testing.T) {
 	check := go2tla.Scenario[*desk]{Setup: fresh, Actors: map[string]func(*desk){"a": (*desk).keepOwn}}
 	for name, body := range map[string]string{
-		"a pair": "Differs == goHeap[goRoot][\"kept\"] # <<\"uuid.UUID\", <<1>>>>\n",
-		"a name": "UUID == \"uuid.UUID\"\nDiffers == goHeap[goRoot][\"kept\"] # <<UUID, <<1>>>>\n",
+		"a pair":                 "Differs == goHeap[goRoot][\"kept\"] # <<\"uuid.UUID\", <<1>>>>\n",
+		"a pair beside GoTypeOf": "Differs == LET e == goHeap[goRoot][\"kept\"] IN GoTypeOf(e) = \"uuid.UUID\" => e # <<\"uuid.UUID\", GoValueOf(e)>>\n",
+		"a name":                 "UUID == \"uuid.UUID\"\nDiffers == goHeap[goRoot][\"kept\"] # <<UUID, <<1>>>>\n",
 	} {
 		err := scenariotest.WithContract(check, scenariotest.Contract(t, "Differs", "EXTENDS GoData\n"+body, "INVARIANT Differs")).Check(t.Context())
 		if want := `Ask for the type with GoTypeOf(x) = "uuid.UUID"`; err == nil || !strings.Contains(err.Error(), want) {

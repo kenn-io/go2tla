@@ -76,17 +76,21 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 			return err
 		}
 		// The contract may use any module beside it.
-		files, err := filepath.Glob(filepath.Join(filepath.Dir(contract), "*.tla"))
+		files, err := os.ReadDir(filepath.Dir(contract))
 		if err != nil {
 			return err
 		}
-		for _, file := range files {
+		for _, f := range files {
+			if f.IsDir() || filepath.Ext(f.Name()) != ".tla" {
+				continue
+			}
+			file := filepath.Join(filepath.Dir(contract), f.Name())
 			text, err := os.ReadFile(file)
 			if err != nil {
 				return err
 			}
 			if of := p.WritesAlike(string(text)); of != "" {
-				return fmt.Errorf("%s has %q in a string, and two types of the program print so: the state holds a tag of its own for each, which that text never equals. Ask for the type with GoTypeOf(x) = %[2]q, on one line, and for the value with GoValueOf(x)", file, of)
+				return fmt.Errorf("%s has %q in a string, and two types of the program print so: the state holds a tag of its own for each, which that text never equals. Ask for the type with GoTypeOf(x) = %[2]q, and for the value with GoValueOf(x)", file, of)
 			}
 		}
 	}

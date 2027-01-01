@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -283,19 +284,23 @@ func (p *Program) typeOf() string {
 }
 
 // WritesAlike gives the name of a type that prints as another type of the program
-// does, where a line of a contract has it in a string and no GoTypeOf, or "".
-// The state holds a tag for such a type, so <<"uuid.UUID", v>> equals nothing,
-// and a rule may hold for that reason.
+// does, where a contract has it in a string that is not what GoTypeOf is
+// compared with, or "". The state holds a tag for such a type, so
+// <<"uuid.UUID", v>> equals nothing, and a rule may hold for that reason.
 func (p *Program) WritesAlike(contract string) string {
 	for _, t := range p.sharedTags() {
-		for line := range strings.Lines(contract) {
-			if strings.Contains(line, quote(t.printed)) && !strings.Contains(line, "GoTypeOf(") {
+		before := strings.Split(contract, quote(t.printed))
+		for _, text := range before[:len(before)-1] {
+			if !comparesType.MatchString(text) {
 				return t.printed
 			}
 		}
 	}
 	return ""
 }
+
+// comparesType matches text that ends in a comparison of GoTypeOf.
+var comparesType = regexp.MustCompile(`\bGoTypeOf\((?:[^()]|\([^()]*\))*\)\s*[=#]\s*$`)
 
 // TypeName gives the type a state names in an interface as Go prints it.
 func (p *Program) TypeName(tag string) string {
@@ -307,9 +312,10 @@ func (p *Program) TypeName(tag string) string {
 	return tag
 }
 
-// PrintedTypes writes the types in the text of a state as Go prints them.
+// PrintedTypes writes the types in the text of a state as Go prints them. A
+// sentinel stays as it is: its tag is its value too.
 func (p *Program) PrintedTypes(text string) string {
-	for _, t := range p.renamedTags() {
+	for _, t := range p.sharedTags() {
 		text = strings.ReplaceAll(text, quote(t.tag), quote(t.printed))
 	}
 	return text
