@@ -727,7 +727,7 @@ func (l *lowerer) libraryRuns(call *ast.CallExpr, fn *types.Func, pt, held types
 // interface the library is given may hold.
 func (l *lowerer) judgeRuns() {
 	// A context keeps values of any type.
-	shared := []string{quote(wrapSite), quote(joinSite)}
+	shared := []string{quote(wrapSite), quote(joinSite), quote(wrapsSite)}
 	for _, box := range l.p.boxes {
 		if !box.library && l.reaches(box.typ, nil) != "" {
 			shared = append(shared, quote(box.name))
@@ -737,11 +737,11 @@ func (l *lowerer) judgeRuns() {
 		iface := run.param.Underlying().(*types.Interface)
 		var says []string
 		if run.reaches {
-			says = append(says, "GoTypeOf(x) = "+quote(contextType)+" /\\ \\E i \\in DOMAIN GoValueOf(x) : GoTypeOf(GoValueOf(x)[i].value) \\in {"+strings.Join(shared, ", ")+"} -> "+
+			says = append(says, "GoTypeOf(x) \\in "+contextTypes+" /\\ \\E i \\in DOMAIN GoValueOf(x) : GoTypeOf(GoValueOf(x)[i].value) \\in {"+strings.Join(shared, ", ")+"} -> "+
 				quote("a context with a value that reaches what the scenario shares. The check does not know what "+run.callee+" changes. "+strings.ToUpper(run.remedy[:1])+run.remedy[1:]))
 		}
 		for _, box := range l.p.boxes {
-			if run.reaches && (box.name == wrapSite || box.name == joinSite) {
+			if run.reaches && (box.name == wrapSite || box.name == joinSite || box.name == wrapsSite) {
 				says = append(says, "GoTypeOf(x) = "+quote(box.name)+" -> "+quote("an error that wraps others, which may reach values the scenario shares. The check does not know what "+run.callee+" changes. "+strings.ToUpper(run.remedy[:1])+run.remedy[1:]))
 				continue
 			}

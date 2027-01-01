@@ -415,16 +415,15 @@ RECURSIVE GoBoxCompare(_, _)
 		cases = append(cases, "GoTypeOf(a) = "+quote(t.name)+" -> "+name+"(GoValueOf(a), GoValueOf(b))")
 	}
 	// A value the outside policy made up has no known identity, and neither has
-	// a context: the model holds one from context.TODO, from WithCancel or from
-	// a library as the one of context.Background. Each can still be compared
+	// a context: the model holds what it carries, and not which one it is. Each can still be compared
 	// with nil.
 	fmt.Fprintf(&b, `GoDifferent == [eq |-> FALSE, bad |-> "", blind |-> FALSE]
 GoBoxCompare(a, b) ==
   IF GoTypeOf(a) = "" \/ GoTypeOf(b) = "" THEN [eq |-> GoTypeOf(a) = GoTypeOf(b), bad |-> "", blind |-> FALSE]
-  ELSE IF GoTypeOf(a) \in {%[1]s, %[2]s, %[3]s} \/ GoTypeOf(b) \in {%[1]s, %[2]s, %[3]s} THEN [eq |-> FALSE, bad |-> "", blind |-> TRUE]
+  ELSE IF GoTypeOf(a) \in {%[1]s, %[2]s} \cup %[3]s \/ GoTypeOf(b) \in {%[1]s, %[2]s} \cup %[3]s THEN [eq |-> FALSE, bad |-> "", blind |-> TRUE]
   ELSE IF GoTypeOf(a) # GoTypeOf(b) THEN GoDifferent
   ELSE IF GoTypeOf(a) \in GoUncomparable THEN [eq |-> FALSE, bad |-> "panic: runtime error: comparing uncomparable type " \o GoTypeOf(a), blind |-> FALSE]
-`, quote(outsideError), quote(outsideValue), quote(contextType))
+`, quote(outsideError), quote(outsideValue), contextTypes)
 	if len(cases) == 0 {
 		b.WriteString("  ELSE GoDifferent\n")
 	} else {

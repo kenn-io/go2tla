@@ -421,8 +421,8 @@ func (w *writer) boxed(n *node) (string, bool) {
 // library shows an interface value of a type the model makes: an error of the
 // errors or the fmt package, or a value of another package.
 func (w *writer) library(name string, n *node) (string, bool) {
-	if name == "context.backgroundCtx" {
-		return w.context(n)
+	if extract.MadeContext(name) {
+		return w.context(name, n)
 	}
 	id, ok := tla.Unquote(n.text)
 	if !ok {
@@ -438,14 +438,14 @@ func (w *writer) library(name string, n *node) (string, bool) {
 		return "<" + name + id + ">", true
 	}
 	if sentinel, ok := extract.Sentinel(id); ok {
-		return cmp.Or(w.names[id], w.p.Variable(sentinel)), name == "*errors.errorString"
+		return cmp.Or(w.names[id], w.p.Variable(sentinel)), name == cmp.Or(extract.SentinelType(sentinel), "*errors.errorString")
 	}
 	return w.names[id], w.names[id] != "" && strings.HasPrefix(id, name+"@")
 }
 
-// context shows a context by the values it carries. The checker has those in
+// context shows a context by its type and the values it carries. The checker has those in
 // the order a lookup meets them.
-func (w *writer) context(n *node) (string, bool) {
+func (w *writer) context(name string, n *node) (string, bool) {
 	if n.kind != tuple {
 		return "", false
 	}
@@ -466,10 +466,19 @@ func (w *writer) context(n *node) (string, bool) {
 		}
 		values = append(values, key+" = "+value)
 	}
-	if len(values) == 0 {
-		return "context.Background()", true
+	switch name {
+	case "context.backgroundCtx":
+		name = "context.Background()"
+	case "context.todoCtx":
+		name = "context.TODO()"
+	case "*context.valueCtx":
+		// What it carries says so.
+		name = "context"
 	}
-	return "context with " + strings.Join(values, ", "), true
+	if len(values) == 0 {
+		return name, true
+	}
+	return name + " with " + strings.Join(values, ", "), true
 }
 
 // failure shows an error the model made: its text, whether the model knows all
@@ -480,11 +489,8 @@ func (w *writer) failure(n *node) (string, bool) {
 		return "", false
 	}
 	text := w.value(message, types.Typ[types.String])
-	if len(n.keys) == 1 {
-		return text, true
-	}
 	known, ok := n.at("k")
-	if !ok || len(n.keys) != 3 {
+	if !ok || len(n.keys) > 3 {
 		return "", false
 	}
 	switch known.text {
@@ -493,6 +499,9 @@ func (w *writer) failure(n *node) (string, bool) {
 		text += " (not all of the text is known)"
 	default:
 		return "", false
+	}
+	if len(n.keys) == 2 {
+		return text, true
 	}
 	if one, ok := n.at("w"); ok {
 		wrapped, ok := w.boxed(one)

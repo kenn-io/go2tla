@@ -466,7 +466,7 @@ func (l *lowerer) anyValues(t types.Type) []string {
 		}
 		if isContext(t) {
 			// A context another package gives is one that is never done.
-			l.boxKind(contextType)
+			l.boxKind(outsideContext)
 			l.boxKind(outsideValue)
 			return []string{madeContext}
 		}

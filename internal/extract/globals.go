@@ -43,6 +43,36 @@ var sentinels = map[string]string{
 	"errors.ErrUnsupported":    "errors.ErrUnsupported",
 }
 
+// sentinelTexts are the texts of those that errors.New made. The others have a
+// type of their own, which the model does not look into.
+var sentinelTexts = map[string]string{
+	"io.EOF":                   "EOF",
+	"io.ErrUnexpectedEOF":      "unexpected EOF",
+	"context.Canceled":         "context canceled",
+	"database/sql.ErrNoRows":   "sql: no rows in result set",
+	"io/fs.ErrNotExist":        "file does not exist",
+	"io/fs.ErrExist":           "file already exists",
+	"io/fs.ErrPermission":      "permission denied",
+	"net/http.ErrServerClosed": "http: Server closed",
+	"errors.ErrUnsupported":    "unsupported operation",
+}
+
+var sentinelTypes = map[string]string{
+	"context.DeadlineExceeded": "context.deadlineExceededError",
+	"net.ErrClosed":            "poll.errNetClosing",
+}
+
+// sentinel gives the error of the library that has the name.
+func sentinel(name string) errorObject {
+	if text, ok := sentinelTexts[name]; ok {
+		return plainError(quote(text), "TRUE")
+	}
+	return errorObject{kind: sentinelTypes[name]}
+}
+
+// SentinelType gives the type of an error the library declares, or "".
+func SentinelType(name string) string { return sentinelTypes[name] }
+
 // packageValue reads a package variable, or refuses it with its reason.
 func (l *lowerer) packageValue(e ast.Expr, v *types.Var) string {
 	name := types.ExprString(e)
@@ -86,7 +116,7 @@ func (l *lowerer) packageValue(e ast.Expr, v *types.Var) string {
 			return l.zero(v.Type())
 		}
 		id := globalSite + " " + known
-		return l.globalError(id, errorObject{kind: id})
+		return l.globalError(id, sentinel(known))
 	}
 	if l.sharedVar(v) {
 		p, ok := l.sharedPlace(e, v)
@@ -132,7 +162,7 @@ func (l *lowerer) packageValue(e ast.Expr, v *types.Var) string {
 		return l.numericAs(value, v.Type())
 	}
 	if arg, text := l.newErrorText(value); arg != nil && l.printable(arg, text) {
-		return l.globalError(globalSite+" "+v.Name(), plainError(quote(text)))
+		return l.globalError(globalSite+" "+v.Name(), plainError(quote(text), "TRUE"))
 	}
 	if text, ok := l.itoaText(value); ok {
 		return quote(text)
@@ -855,7 +885,8 @@ func declaredError(d errorDecl, depth int, store func(string, errorObject) strin
 			for path, name := range d.imports {
 				if known, ok := sentinels[path+"."+sel.Sel.Name]; ok && name == x.Name {
 					id := globalSite + " " + known
-					return readError{box: store(id, errorObject{kind: id})}
+					text, made := sentinelTexts[known]
+					return readError{box: store(id, sentinel(known)), text: text, known: made}
 				}
 			}
 		}
@@ -890,7 +921,7 @@ func declaredError(d errorDecl, depth int, store func(string, errorObject) strin
 		if why := unkept(format); why != "" {
 			return readError{why: "whose text " + why}
 		}
-		box := store(d.id, plainError(quote(format)))
+		box := store(d.id, plainError(quote(format), "TRUE"))
 		return readError{box: box, text: format, known: true}
 	case pkgName == d.imports["fmt"] && fun.Sel.Name == "Errorf" && len(call.Args) == 2:
 		before, after, found := strings.Cut(format, "%w")

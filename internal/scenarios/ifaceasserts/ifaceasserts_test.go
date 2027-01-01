@@ -68,15 +68,14 @@ func TestAnOutsideValueEndsTheCheckUnlessEveryValueAnswers(t *testing.T) {
 	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).outsideError), scenariotest.Stored(t, 0)).ExpectViolation(t, "Stored")
 }
 
-// fmt.Errorf's error with no %w has no Unwrap method in Go, and one with a
-// nil %w has one. The model does not tell the two apart, so asking ends
-// the check where they would answer differently.
-func TestAnErrorfWithNothingWrappedEndsTheCheck(t *testing.T) {
+// fmt.Errorf's error with no %w has no Unwrap method, and the model gives it the
+// type it has in Go.
+func TestAnErrorfWithNothingWrappedHasNoUnwrap(t *testing.T) {
 	if got := scenariotest.Run(t, fresh, (*box).printed).out; got != 5 {
 		t.Fatalf("Go stores %d", got)
 	}
-	scenariotest.UnfinishedBecause(t, scenariotest.WithContract(scenariotest.Actor(fresh, (*box).printed), scenariotest.Stored(t, 5)),
-		"whether an error fmt.Errorf made with no %w, or with a nil one, has the methods of interface{Unwrap() error}")
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).printed), scenariotest.Stored(t, 5)).Verify(t)
+	scenariotest.WithContract(scenariotest.Actor(fresh, (*box).printed), scenariotest.Stored(t, 0)).ExpectViolation(t, "Stored")
 }
 
 // Unwrap on errors.Join's error gives a slice the model does not make, so

@@ -399,7 +399,7 @@ func (l *lowerer) judgeRecovered() {
 		switch {
 		case box.name == wrapSite:
 			says = append(says, is+"(LET w == "+recoveredTest+`(h, h[GoValueOf(x)].w) IN IF w = "" THEN "" ELSE `+quote("an error that wraps ")+" \\o w)")
-		case box.name == joinSite:
+		case box.name == joinSite || box.name == wrapsSite:
 			says = append(says, is+"(LET bad == {i \\in DOMAIN h[GoValueOf(x)].es : "+recoveredTest+`(h, h[GoValueOf(x)].es[i]) # ""} IN IF bad = {} THEN "" ELSE `+quote("an error that wraps ")+" \\o "+recoveredTest+"(h, h[GoValueOf(x)].es[CHOOSE i \\in bad : \\A j \\in bad : i <= j]))")
 		case box.library:
 		case writes[box] != "":

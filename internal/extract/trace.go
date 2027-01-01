@@ -515,7 +515,7 @@ func (p *Program) Object(id string) (Object, bool) {
 		o.Kind, o.Name = ArrayObject, "[]"+short(o.Type)
 	case pool.typ == chanSite && o.Type != nil:
 		o.Kind, o.Name = ChanObject, short(o.Type)
-	case pool.typ == errorSite || pool.typ == wrapSite || pool.typ == joinSite:
+	case pool.typ == errorSite || pool.typ == wrapSite || pool.typ == joinSite || pool.typ == wrapsSite:
 		o.Kind, o.Name = ErrorObject, "error"
 	case o.Type == nil:
 	case strings.HasPrefix(pool.typ, varSite):

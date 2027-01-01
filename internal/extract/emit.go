@@ -41,7 +41,7 @@ const NoType = "GoObjects: no struct type of the package is named"
 // Only named struct allocations contribute their own objects to GoObjects.
 func (s *site) namedStruct() bool {
 	switch s.typ {
-	case mapSite, arraySite, condSite, semaphoreSite, errorSite, wrapSite, joinSite,
+	case mapSite, arraySite, condSite, semaphoreSite, errorSite, wrapSite, wrapsSite, joinSite,
 		chanSite, doneSite, timerSite, varSite, structSite:
 		return false
 	}
@@ -603,16 +603,14 @@ func (p *Program) Flow(contract, rules string) string {
 			// ends the check.
 			text = "(IF GoUnknown(h[GoValueOf(e)].s) THEN \"<unknown>\" ELSE h[GoValueOf(e)].s)"
 		}
-		fmt.Fprintf(&b, "GoErrText(h, e) == IF GoTypeOf(e) = \"\" THEN \"<nil>\" ELSE IF GoTypeOf(e) \\in {%s, %s, %s} THEN %s ELSE \"<error>\"\n",
-			quote(errorSite), quote(wrapSite), quote(joinSite), text)
+		fmt.Fprintf(&b, "GoErrText(h, e) == IF GoTypeOf(e) = \"\" THEN \"<nil>\" ELSE IF GoTypeOf(e) \\in %s THEN %s ELSE \"<error>\"\n", madeErrors, text)
 	}
 	if strings.Contains(body, "GoKnown(") {
-		made := "GoTypeOf(e) = " + quote(errorSite)
+		known := "h[GoValueOf(e)].k"
 		if p.unknowns {
-			made = "(" + made + " /\\ ~GoUnknown(h[GoValueOf(e)].s))"
+			known = "(" + known + " /\\ ~GoUnknown(h[GoValueOf(e)].s))"
 		}
-		fmt.Fprintf(&b, "GoKnown(h, e) == GoTypeOf(e) = \"\" \\/ %s \\/ (GoTypeOf(e) \\in {%s, %s} /\\ h[GoValueOf(e)].k)\n",
-			made, quote(wrapSite), quote(joinSite))
+		fmt.Fprintf(&b, "GoKnown(h, e) == GoTypeOf(e) = \"\" \\/ (GoTypeOf(e) \\in %s /\\ %s)\n", madeErrors, known)
 	}
 	if needJoinText {
 		b.WriteString("RECURSIVE GoJoinText(_, _)\nGoJoinText(h, es) == IF es = <<>> THEN \"\" ELSE IF Len(es) = 1 THEN GoErrText(h, Head(es)) ELSE GoErrText(h, Head(es)) \\o \"\\n\" \\o GoJoinText(h, Tail(es))\n")
@@ -669,7 +667,7 @@ GoIsWalk(h, e, t) == IF GoTypeOf(e) = "" THEN "no"
     ELSE IF c.eq THEN "yes"
     ELSE IF GoTypeOf(e) \in GoOwnIs /\ ~(GoTypeOf(e) = "syscall.Errno" /\ GoTypeOf(t) = "syscall.Errno") THEN "own"%[5]s
     ELSE IF GoTypeOf(e) = %[1]s THEN GoIsWalk(h, h[GoValueOf(e)].w, t)
-    ELSE IF GoTypeOf(e) = %[2]s THEN GoIsAll(h, h[GoValueOf(e)].es, t, "no")
+    ELSE IF GoTypeOf(e) \in %[2]s THEN GoIsAll(h, h[GoValueOf(e)].es, t, "no")
     ELSE "no"
 GoIsAll(h, es, t, r) == IF es = <<>> THEN r
   ELSE LET x == GoIsWalk(h, Head(es), t) IN
@@ -680,7 +678,7 @@ GoIsAll(h, es, t, r) == IF es = <<>> THEN r
 GoIs(h, e, t) ==
   LET r == IF GoTypeOf(t) = "" THEN (IF GoTypeOf(e) = "" THEN "yes" ELSE "no") ELSE GoIsWalk(h, e, t) IN
     [r |-> r, blind |-> r = "blind", bad |-> IF r \in {"yes", "no", "outside", "own", "blind"} THEN "" ELSE r]
-`, quote(wrapSite), quote(joinSite), quote(outsideError), strings.Join(ownIs, ", "), strings.Join(direct, ""))
+`, quote(wrapSite), wrappingErrors, quote(outsideError), strings.Join(ownIs, ", "), strings.Join(direct, ""))
 		}
 		if needAs {
 			fmt.Fprintf(&b, `GoOwnAs == {%[4]s}
@@ -691,11 +689,11 @@ GoAsWalk(h, e, name) == IF GoTypeOf(e) = "" THEN [r |-> "no", e |-> %[5]s]
   ELSE IF GoTypeOf(e) \in GoOwnAs THEN [r |-> "own", e |-> %[5]s]
   ELSE IF GoTypeOf(e) = %[3]s THEN [r |-> "outside", e |-> %[5]s]
   ELSE IF GoTypeOf(e) = %[1]s THEN GoAsWalk(h, h[GoValueOf(e)].w, name)
-  ELSE IF GoTypeOf(e) = %[2]s THEN GoAsAll(h, h[GoValueOf(e)].es, name)
+  ELSE IF GoTypeOf(e) \in %[2]s THEN GoAsAll(h, h[GoValueOf(e)].es, name)
   ELSE [r |-> "no", e |-> %[5]s]
 GoAsAll(h, es, name) == IF es = <<>> THEN [r |-> "no", e |-> %[5]s]
   ELSE LET x == GoAsWalk(h, Head(es), name) IN IF x.r # "no" THEN x ELSE GoAsAll(h, Tail(es), name)
-`, quote(wrapSite), quote(joinSite), quote(outsideError), strings.Join(ownAs, ", "), nilBox)
+`, quote(wrapSite), wrappingErrors, quote(outsideError), strings.Join(ownAs, ", "), nilBox)
 		}
 		if needOwnUnwrap {
 			fmt.Fprintf(&b, "GoOwnUnwrap == {%s}\n", strings.Join(ownUnwrap, ", "))

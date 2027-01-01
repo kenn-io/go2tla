@@ -12,6 +12,7 @@ import (
 const (
 	errorSite = "*errors.errorString"
 	wrapSite  = "*fmt.wrapError"
+	wrapsSite = "*fmt.wrapErrors"
 	joinSite  = "*errors.joinError"
 )
 
@@ -21,16 +22,24 @@ type errorObject struct {
 	kind, fields string
 }
 
-func plainError(text string) errorObject {
-	return errorObject{errorSite, "[s |-> " + text + "]"}
+// Each has its text s, and in k whether the check knows that text.
+func plainError(text, known string) errorObject {
+	return errorObject{errorSite, "[s |-> " + text + ", k |-> " + known + "]"}
 }
 
 func wrappedError(text, inner, known string) errorObject {
 	return errorObject{wrapSite, "[s |-> " + text + ", w |-> " + inner + ", k |-> " + known + "]"}
 }
 
-func joinedError(text, errs, known string) errorObject {
-	return errorObject{joinSite, "[s |-> " + text + ", es |-> " + errs + ", k |-> " + known + "]"}
+// wrappingErrors are the types of an error that wraps several, as errors.Join
+// makes one and fmt.Errorf with several %w.
+var wrappingErrors = "{" + quote(joinSite) + ", " + quote(wrapsSite) + "}"
+
+// madeErrors are the types of the errors the model looks into.
+var madeErrors = "{" + quote(errorSite) + ", " + quote(wrapSite) + ", " + quote(joinSite) + ", " + quote(wrapsSite) + "}"
+
+func severalErrors(kind, text, errs, known string) errorObject {
+	return errorObject{kind, "[s |-> " + text + ", es |-> " + errs + ", k |-> " + known + "]"}
 }
 
 // makeError gives the call a fresh error. Where none holds, errors.Join
@@ -54,7 +63,7 @@ func (l *lowerer) errorsFunction(call *ast.CallExpr, name string) bool {
 			return true
 		}
 		text := l.carried(call.Args[0], types.Typ[types.String])
-		l.makeError(call, plainError(text), "")
+		l.makeError(call, plainError(text, "TRUE"), "")
 	case "Is":
 		if len(call.Args) != 2 {
 			return false
@@ -243,7 +252,7 @@ func (l *lowerer) join(call *ast.CallExpr) bool {
 	text := "GoJoinText(s.h, " + read(kept) + ")"
 	known := "\\A i \\in DOMAIN " + read(kept) + " : GoKnown(s.h, " + read(kept) + "[i])"
 	// Every error nil: Go gives nil and makes nothing.
-	l.makeError(call, joinedError(text, read(kept), known), read(kept)+" = <<>>")
+	l.makeError(call, severalErrors(joinSite, text, read(kept), known), read(kept)+" = <<>>")
 	l.update(call.Pos(), write(kept)+" = <<>>")
 	return true
 }
@@ -261,11 +270,9 @@ func (l *lowerer) errorf(call *ast.CallExpr) bool {
 	known = append(known, printed...)
 	knownText := strings.Join(known, " /\\ ")
 	switch {
-	case len(printed) == 0:
-		l.makeError(call, plainError(text), "")
 	case len(wrapped) == 0:
-		// The text depends on a printed error even when none is wrapped.
-		l.makeError(call, wrappedError(text, nilBox, knownText), "")
+		// The text may depend on a printed error.
+		l.makeError(call, plainError(text, knownText), "")
 	case len(wrapped) == 1:
 		l.makeError(call, wrappedError(text, wrapped[0], knownText), "")
 	default:
@@ -273,7 +280,7 @@ func (l *lowerer) errorf(call *ast.CallExpr) bool {
 		// does, and has the format's text. It is never nil.
 		kept := l.temporary("joined", "<<>>")
 		l.update(call.Pos(), write(kept)+" = SelectSeq(<<"+strings.Join(wrapped, ", ")+`>>, LAMBDA x : GoTypeOf(x) # "")`)
-		l.makeError(call, joinedError(text, read(kept), knownText), "")
+		l.makeError(call, severalErrors(wrapsSite, text, read(kept), knownText), "")
 		l.update(call.Pos(), write(kept)+" = <<>>")
 	}
 	return true

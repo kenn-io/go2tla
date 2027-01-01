@@ -196,12 +196,12 @@ func (l *lowerer) changeOperator(name string, run changeRun, s *effects.Summary,
 	}
 	for _, box := range l.p.boxes {
 		switch box.name {
-		case contextType:
-			says = append(says, "GoTypeOf(x) = "+quote(contextType)+" -> ("+inner("GoValueOf(x)", "GoValueOf(x)[i].value", "a context that carries ")+")")
+		case backgroundContext, todoContext, valueContext, cancelContext, timerContext, outsideContext:
+			says = append(says, "GoTypeOf(x) = "+quote(box.name)+" -> ("+inner("GoValueOf(x)", "GoValueOf(x)[i].value", "a context that carries ")+")")
 		case wrapSite:
 			says = append(says, "GoTypeOf(x) = "+quote(wrapSite)+" -> (LET w == "+name+`(h, h[GoValueOf(x)].w) IN IF w = "" THEN "" ELSE `+quote("an error that wraps ")+" \\o w)")
-		case joinSite:
-			says = append(says, "GoTypeOf(x) = "+quote(joinSite)+" -> ("+inner("h[GoValueOf(x)].es", "h[GoValueOf(x)].es[i]", "an error that wraps ")+")")
+		case joinSite, wrapsSite:
+			says = append(says, "GoTypeOf(x) = "+quote(box.name)+" -> ("+inner("h[GoValueOf(x)].es", "h[GoValueOf(x)].es[i]", "an error that wraps ")+")")
 		}
 	}
 	return "RECURSIVE " + name + "(_, _)\n" + name + "(h, x) == CASE " + strings.Join(append(says, `OTHER -> ""`), " [] ")
