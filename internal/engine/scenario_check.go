@@ -63,7 +63,7 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		if ctx.Err() != nil {
 			return err // the second run says nothing
 		}
-		if _, same := errors.AsType[*checkerFailure](again); same {
+		if f, ok := errors.AsType[*checkerFailure](again); ok && f.status == failure.status {
 			// The rule or the code did it, and the first model tells no more.
 			os.RemoveAll(failure.dir)
 			return again

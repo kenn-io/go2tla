@@ -42,6 +42,11 @@ func verified[T any](t *testing.T, check go2tla.Scenario[T], opts ...go2tla.Opti
 		check.Verify(l, opts...)
 	}()
 	<-done
+	// The result is the same after a second run, so only this shows a defect of
+	// the log.
+	if strings.Contains(l.text.String(), "ran again without it") {
+		t.Errorf("the log stopped the check: %s", l.text.String())
+	}
 	return l
 }
 

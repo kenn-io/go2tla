@@ -47,8 +47,8 @@ func TestWhatARuleGuardsIsNotReadWithoutTheGuard(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, setup := range []func() *gauge{bare, fitted} {
-				// A read that stopped the check would show as a second run.
-				if got := text(t, gauged(setup, (*gauge).read, rule)); strings.Contains(got, "ran again") || strings.Contains(got, "cannot be read") {
+				// A read that stops the check fails in text.
+				if got := text(t, gauged(setup, (*gauge).read, rule)); strings.Contains(got, "cannot be read") {
 					t.Errorf("got %s", got)
 				}
 			}

@@ -297,6 +297,19 @@ exec '`+found.Path+`' "$@"
 `, 0o700)
 	t.Setenv("EVERYSTATE_BIN", broken)
 	defect(counts(inLimit), true, "noSuchName")
+
+	// Where the rule stops the checker too, the result is its error, and the
+	// other one is not lost.
+	stops := Scenario[*kept]{
+		Setup:  func() *kept { return &kept{last: &guardedNode{}} },
+		Actors: map[string]func(*kept){"Ann": (*kept).drop},
+		Rules:  map[string]func(*kept) bool{"Reads": func(k *kept) bool { return k.last.n == 0 }},
+	}
+	var seen oneway.Report
+	err = checkScenario(t.Context(), stops, "", []Option{OneWay(&seen)})
+	if f, ok := errors.AsType[*checkerFailure](err); !ok || f.status != "error" || !strings.Contains(seen.Defect, "noSuchName") {
+		t.Errorf("want the error of the rule and the defect of the log, got %v and %+v", err, seen)
+	}
 }
 
 type countsReads struct {

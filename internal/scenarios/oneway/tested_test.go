@@ -191,12 +191,13 @@ func TestWhatTheCodeWouldSetIsNotNobodys(t *testing.T) {
 
 // The log follows no duration, so it cannot say that a condition that reads
 // one had only fixed values.
+// Nothing else may keep it silent, as a pointer to the flag would.
 func TestAConditionWithAValueNotFollowedIsLeftOut(t *testing.T) {
 	rule := func(s *shop) bool { return s.strict == (s.wait > time.Second) }
-	if got := text(t, shops(oneLeft, func(s *shop) { s.waits(time.Millisecond) }, rule)); got != "" {
+	if got := text(t, shops(twoLeft, func(s *shop) { s.waits(time.Millisecond) }, rule)); got != "" {
 		t.Errorf("got %s", got)
 	}
-	shops(oneLeft, func(s *shop) { s.waits(time.Second) }, rule).ExpectViolation(t, "R")
+	shops(twoLeft, func(s *shop) { s.waits(time.Second) }, rule).ExpectViolation(t, "R")
 }
 
 // Of two pools the busy one has no room and the idle one has. The log cannot

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"go/ast"
@@ -595,16 +596,19 @@ func TestANamedPartWasNotPutToTheTest(t *testing.T) {
 			err := checkScenario(t.Context(), s, "", []Option{OneWay(&seen)})
 			text := programs[i].source(i) + rules[i].source(i)
 			ran, holds := rules[i].run(programs[i].states())
-			if holds != (err == nil) {
+			v, violated := errors.AsType[*Violation](err)
+			broken := violated && v.Name == "R" && (v.Status == "invariant" || v.Status == "invariant-init")
+			if holds && err != nil || !holds && !broken {
 				t.Errorf("the rule holds: %v, and the check says %v\n%s", holds, err, text)
+				return
+			}
+			if seen.Defect != "" || seen.Unread {
+				t.Errorf("the log failed: %+v\n%s", seen, text)
 				return
 			}
 			if !holds {
 				note("broken")
 				return
-			}
-			if seen.Defect != "" {
-				t.Errorf("the log stopped the check: %s\n%s", seen.Defect, text)
 			}
 			if len(seen.Rules) == 0 {
 				note("silent")
