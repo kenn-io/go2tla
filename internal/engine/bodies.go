@@ -53,6 +53,11 @@ type scenarioBuild struct {
 	// syntax holds the files whose bodies a check may read.
 	syntaxLock sync.Mutex
 	syntax     map[*packages.Package]parsed
+
+	// typesLock lets one type check run at a time. Two packages that import a
+	// third share its types, and go/types reads some of those without a lock
+	// while another check completes them (go.dev/issue/81122).
+	typesLock sync.Mutex
 }
 
 type parsed struct {
@@ -332,8 +337,8 @@ func (b *scenarioBuild) check(ctx context.Context) {
 	done := make(map[*packages.Package]*packages.Package)
 	exported := make(map[string]*types.Package)
 	// pending holds a channel for each package from source, closed once it
-	// has its types. The checks run at the same time, and each waits for the
-	// packages it imports.
+	// has its types. The files are read at the same time. Each check waits
+	// for the packages it imports, and for typesLock.
 	pending := make(map[*packages.Package]chan struct{})
 	var starts []func()
 	packages.Visit([]*packages.Package{b.root}, nil, func(listed *packages.Package) {
@@ -468,6 +473,8 @@ func (b *scenarioBuild) checkSource(listed, p *packages.Package, bodies bool) {
 			Selections: make(map[*ast.SelectorExpr]*types.Selection),
 		}
 	}
+	b.typesLock.Lock()
+	defer b.typesLock.Unlock()
 	// report has every error Files gives.
 	_ = types.NewChecker(&conf, b.fset, p.Types, p.TypesInfo).Files(read.files)
 }

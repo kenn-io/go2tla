@@ -117,6 +117,13 @@ jobs:
             exit 1
           fi
 
+      # Users run their checks with -race, and a race inside go2tla fails their
+      # test. The count fails the step when one of the tests no longer runs.
+      - name: Load packages under the race detector
+        run: |
+          go test -race -count=1 -v -run '^(TestPackagesThatShareTypesLoadWithoutARace|TestFilesOfOneDirectoryLoadWithoutARace|TestBuildCacheAtTheSameTime)$' ./internal/engine | tee "$RUNNER_TEMP/race.log"
+          test "$(grep -c '^--- PASS' "$RUNNER_TEMP/race.log")" -eq 3
+
   # A user has Go and no checker. The first check fetches one.
   own-checker:
     name: Fetch the checker (${{ matrix.os }})
