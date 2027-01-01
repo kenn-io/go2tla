@@ -385,7 +385,9 @@ func (l *lowerer) showsTime(t types.Type, seen []types.Type) bool {
 func (l *lowerer) sample(arg ast.Expr, when string) (string, bool) {
 	pos := arg.Pos()
 	l.approximate(arg)
-	l.madeBy("the text fmt prints for " + types.ExprString(arg))
+	what := "the text fmt prints for " + types.ExprString(arg)
+	l.madeBy(what)
+	l.makesUpText(arg, what, when != "TRUE")
 	if len(l.guards) > 0 {
 		l.refuse(pos, "fmt prints a text the check makes up on the right of && or ||, which a scenario check does not read yet: print it on a line of its own")
 		return "", false

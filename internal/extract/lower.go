@@ -719,6 +719,7 @@ func (l *lowerer) body(body *ast.BlockStmt) {
 				other := l.comparand(cond, tagged)
 				match := "FALSE"
 				if k, ok := l.comparisonKind(cond.Pos(), tagged); ok {
+					l.decided(cond, tagged, tag, other)
 					match = l.equal(cond.Pos(), tagged, k, tag, other)
 				}
 				l.branch(cond.Pos(), l.markedCase(sw, cond, match), yes, no)

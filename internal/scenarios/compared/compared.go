@@ -6,9 +6,12 @@ package compared
 import (
 	"cmp"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"os"
 	"slices"
@@ -25,6 +28,8 @@ import (
 type box struct {
 	mu      sync.Mutex
 	in      string
+	other   string
+	none    uint64
 	limit   int
 	n       int
 	known   map[string]bool
@@ -472,4 +477,380 @@ func (b *box) kept() {
 		n = 10
 	}
 	b.setHit(n < 10)
+}
+
+// scaled compares a product, which no value the check tries brings past 25.
+func (b *box) scaled() { b.setHit(number(b.in)*10 > 25) }
+
+// clamped multiplies what max chose, which is the 2 for each number the check tries.
+func (b *box) clamped() { b.setHit(max(number(b.in), 2)*10 > 25) }
+
+// capped has a value on each side of 50.
+func (b *box) capped() { b.setHit(min(number(b.in), 100) > 50) }
+
+// clampedLater has the bound in a variable.
+func (b *box) clampedLater() {
+	floor := 2
+	b.setHit(max(number(b.in), floor)*10 > 25)
+}
+
+// clampedByLimit has it in a field, and clampedByLength where a call gives it.
+func (b *box) clampedByLimit() {
+	b.limit = 2
+	b.setHit(max(number(b.in), b.limit)*10 > 25)
+}
+
+func (b *box) clampedByLength() {
+	waiting := []int{1, 2}
+	b.setHit(max(number(b.in), len(waiting))*10 > 25)
+}
+
+// clampedRest has a remainder of 1 for no number the check tries.
+func (b *box) clampedRest() {
+	floor := 2
+	b.setHit(max(number(b.in), floor)%3 == 1)
+}
+
+// narrowed wraps a number past the bound below zero.
+func (b *box) narrowed() { b.setHit(int8(max(number(b.in), 0)) < 0) }
+
+// widest compares with the largest uint32, which only a large number reaches.
+func (b *box) widest() {
+	var c struct{ N int64 }
+	_ = json.Unmarshal([]byte(b.in), &c)
+	v := int64(uint32(max(c.N, one(1))))
+	b.setHit(v == 4294967295)
+}
+
+func one(n int64) int64 { return n }
+
+// widened wraps in the same way before it is an int again.
+func (b *box) widened() { b.setHit(int(int8(max(number(b.in), 0))) < 0) }
+
+// signed wraps a large unsigned number below zero, and signedBound one with a bound.
+func (b *box) signed() {
+	n, _ := strconv.ParseUint(b.in, 10, 64)
+	b.setHit(int64(n) < 0)
+}
+
+func (b *box) signedBound() {
+	n, _ := strconv.ParseUint(b.in, 10, 64)
+	b.setHit(int64(max(n, 1)) < 0)
+}
+
+// narrowedLater wraps what is no constant's bound.
+func (b *box) narrowedLater() {
+	floor := 10
+	b.setHit(int8(max(number(b.in), floor)) < 0)
+}
+
+// keptKey ranges over a map whose key no element changes.
+func (b *box) keptKey() {
+	k, s := "a", []int{0}
+	for _, v := range map[string][]int{k: s} {
+		v[0] = number(b.in)
+	}
+	b.setHit(k != "a")
+}
+
+// hidden keeps the bound for each number the check tries.
+func (b *box) hidden() {
+	floor := 20
+	b.setHit(max(number(b.in)*10, floor) > 25)
+}
+
+// overBound compares the larger of two with one of them.
+func (b *box) overBound() {
+	floor := number(b.other) + 100
+	b.setHit(max(number(b.in), floor) > floor)
+}
+
+// peaked keeps the largest of two, which has a value on each side of 5.
+func (b *box) peaked() {
+	peak := number(b.other)
+	peak = max(peak, number(b.in))
+	b.setHit(peak > 5)
+}
+
+// ranged can be neither below nor above its bounds.
+func (b *box) ranged() {
+	b.n = min(max(number(b.in), 0), 100)
+	b.setHit(b.n < 0 || b.n > 100)
+}
+
+// sized is never below zero.
+func (b *box) sized() {
+	b.n = len(strings.TrimSpace(b.in))
+	b.setHit(b.n < 0)
+}
+
+// named has a String of the package, which fmt calls.
+type named struct{ name string }
+
+func (n named) String() string { return n.name }
+
+func (b *box) labelled() {
+	n := named{strings.TrimSpace(b.in)}
+	b.setHit(fmt.Sprintf("<%v>", n) == "<on>")
+}
+
+func (b *box) long() { b.setHit(len(strings.TrimSpace(b.in)) > 40) }
+
+func (b *box) joined() { b.setHit("on-"+strings.TrimSpace(b.in) == "on-line") }
+
+func (b *box) formatted() { b.setHit(fmt.Sprintf("%s!", strings.TrimSpace(b.in)) == "on!") }
+
+// printed compares a text that holds what fmt prints for an array.
+func (b *box) printed() {
+	b.setHit(fmt.Sprintf("<%v>", [1]string{b.in}) == "<[on]>")
+}
+
+func (b *box) digits() { b.setHit(fmt.Sprintf("%d", number(b.in)) == "3") }
+
+func (b *box) first() {
+	s := strings.TrimSpace(b.in)
+	b.setHit(len(s) > 0 && s[0] == 'X')
+}
+
+// lettered takes a text apart by its bytes, and measured writes its length.
+func (b *box) lettered() {
+	raw := []byte(strings.TrimSpace(b.in))
+	b.setHit(len(raw) > 0 && string(raw[:1]) == "X")
+}
+
+func (b *box) measured() { b.setHit(strconv.Itoa(len(strings.TrimSpace(b.in))) == "3") }
+
+// measuredLater keeps the length before it writes it.
+func (b *box) measuredLater() {
+	n := len(strings.TrimSpace(b.in))
+	b.setHit(strconv.Itoa(n) == "3")
+}
+
+// weighed compares the product of two library results with a third.
+func (b *box) weighed() { b.setHit(number(b.in)*number(b.other) > number(b.in)) }
+
+// bytes takes the length of a text by its bytes.
+func (b *box) bytes() { b.setHit(len([]byte(strings.TrimSpace(b.in))) > 40) }
+
+func (b *box) searched() {
+	for _, r := range strings.TrimSpace(b.in) {
+		if r == 'X' {
+			b.setHit(true)
+		}
+	}
+}
+
+// valued compares the values of a map a decoder fills, whose keys are texts.
+func (b *box) valued() {
+	var all map[string]int64
+	_ = json.Unmarshal([]byte(b.in), &all)
+	for k, n := range all {
+		b.setHit(k != "" && n > 1<<40)
+	}
+}
+
+// encoded takes the length of a text a library makes as bytes.
+func (b *box) encoded() {
+	raw, _ := json.Marshal(b.in)
+	b.setHit(len(string(raw)) == 4)
+}
+
+// circled puts a byte a library gives in a map and takes it out again.
+func (b *box) circled() {
+	raw, _ := hex.DecodeString(b.in)
+	held := map[string]int{}
+	for range 2 {
+		if len(raw) > 0 {
+			held["a"] = int(raw[0])
+		}
+		raw = []byte{byte(held["a"])}
+	}
+	b.setHit(raw[0] == 7)
+}
+
+// weighty keeps the bytes before it takes their length.
+func (b *box) weighty() {
+	raw := []byte(strings.TrimSpace(b.in))
+	b.setHit(len(raw) > 40)
+}
+
+// lengthy writes a number, and takes the length of its bytes.
+func (b *box) lengthy() {
+	raw := []byte(strconv.Itoa(number(b.in)))
+	b.setHit(len(raw) > 3)
+}
+
+// spread puts a text into bytes with append.
+func (b *box) spread() {
+	raw := append([]byte(nil), strings.TrimSpace(b.in)...)
+	b.setHit(len(raw) > 40)
+}
+
+// headed puts a text after bytes that are there.
+func (b *box) headed() {
+	raw := append([]byte("name: "), strings.TrimSpace(b.in)...)
+	b.setHit(len(raw) > 40)
+}
+
+// complained reads a text back from an error that wraps it.
+func (b *box) complained() {
+	err := fmt.Errorf("%w", errors.New(strings.TrimSpace(b.in)+"!"))
+	b.setHit(err.Error() == "no!")
+}
+
+// objected does so through an interface of its own.
+func (b *box) objected() {
+	var err interface{ Error() string } = fmt.Errorf("%w", errors.New(strings.TrimSpace(b.in)+"!"))
+	b.setHit(err.Error() == "no!")
+}
+
+type textError string
+
+func (e textError) Error() string { return string(e) }
+
+// owned reads it from an error of the package, whose text the check follows.
+func (b *box) owned() {
+	var err error = textError(strings.TrimSpace(b.in))
+	b.setHit(err.Error() == "ready")
+}
+
+// loaded takes the length of bytes a library gives, which is no text's.
+func (b *box) loaded() {
+	raw, _ := hex.DecodeString(b.in)
+	b.setHit(len(raw) > 0)
+}
+
+// appended, overwritten and shared change the bytes of a text.
+func (b *box) appended() {
+	b.setHit(string(append([]byte(strings.TrimSpace(b.in)), 'x')) == "hellox")
+}
+
+func (b *box) overwritten() {
+	raw := []byte(strings.TrimSpace(b.in))
+	if len(raw) > 0 {
+		raw[0]++
+	}
+	b.setHit(string(raw) == "xello")
+}
+
+func (b *box) shared() {
+	raw := []byte(strings.TrimSpace(b.in))
+	if len(raw) > 0 {
+		first := raw[:1]
+		first[0]++
+	}
+	b.setHit(string(raw) == "B")
+}
+
+func (b *box) prefixed() {
+	b.setHit(fmt.Sprintf("a%s", strings.TrimSpace(b.in)) == fmt.Sprintf("ab%s", strings.TrimSpace(b.other)))
+}
+
+func (b *box) indexed() {
+	for i := range strings.TrimSpace(b.in) {
+		if i > 10 {
+			b.setHit(true)
+		}
+	}
+}
+
+func (b *box) split() {
+	for p := range strings.SplitSeq(strings.TrimSpace(b.in), "") {
+		if p == "X" {
+			b.setHit(true)
+		}
+	}
+}
+
+// untouched changes a copy of the bytes, which leaves the text as it was.
+func (b *box) untouched() {
+	s := strings.TrimSpace(b.in)
+	raw := []byte(s)
+	raw = append(raw, 'x')
+	raw[0]++
+	b.setHit(len(s) > 0)
+}
+
+// elements compares two of one made-up array.
+func (b *box) elements() {
+	sum := sha256.Sum256([]byte(b.in))
+	b.setHit(sum[1] != sum[2])
+}
+
+func (b *box) multiplied() {
+	n := number(b.in)
+	n *= 10
+	b.setHit(n == 30)
+}
+
+func (b *box) apart() { b.setHit(number(b.in)*10 > number(b.other)+25) }
+
+func (b *box) shiftedLeft() { b.setHit(number(b.in)<<1 > 25) }
+
+func (b *box) largest() {
+	n, _ := strconv.ParseUint(b.in, 10, 64)
+	b.setHit(n > math.MaxInt64)
+}
+
+func (b *box) wide() { n, _ := strconv.ParseInt(b.in, 10, 64); b.setHit(n > 1<<40) }
+
+// counted compares with a number the code computes.
+func (b *box) counted() {
+	for range 3 {
+		b.limit += 2
+	}
+	b.setHit(number(b.in) > b.limit)
+}
+
+// summed compares a sum of two numbers of which one is computed.
+func (b *box) summed() {
+	for range 3 {
+		b.limit += 2
+	}
+	b.setHit(b.limit+number(b.in) > 20)
+}
+
+func (b *box) chosen() {
+	switch number(b.in) * 100 {
+	case 700:
+		b.setHit(true)
+	}
+}
+
+// even and blank compute with the value, and those the check tries settle the
+// comparison all the same.
+func (b *box) even() { b.setHit(number(b.in)%2 == 0) }
+
+func (b *box) blank() { b.setHit(len(strings.TrimSpace(b.in)) == 0) }
+
+// signless compares an unsigned number with one it is never below.
+func (b *box) signless() {
+	n, _ := strconv.ParseUint(b.in, 10, 64)
+	b.setHit(n < b.none)
+}
+
+// paired compares two made-up values, which go every way.
+func (b *box) paired() { b.setHit(number(b.in) > number(b.other)) }
+
+// copied compares a number behind a pointer with a copy of it, or with another.
+func (b *box) copied() {
+	n := number(b.in)
+	p, q := &n, number(b.other)
+	before := *p
+	b.setHit(*p == before && n == q)
+}
+
+// turned loops as often as the number says, which the check does once.
+func (b *box) turned() {
+	n := number(b.in)
+	for i := 0; i < n; i++ {
+		b.setHit(true)
+	}
+}
+
+// unmade compares a field that a library result goes to in another object only.
+func (b *box) unmade() {
+	other := &box{n: number(b.in)}
+	b.limit++
+	b.setHit(other.n < 0 || b.n+100 > b.limit)
 }

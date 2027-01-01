@@ -29,9 +29,10 @@ import (
 // policy's own.
 func (l *lowerer) moreValues(made madeUp, t types.Type, own []string) []string {
 	k, _ := l.kindOf(t)
-	if l.receivers == nil || k != integer && k != text {
+	if l.receivers == nil || l.receivers.facts.own == nil || k != integer && k != text {
 		return nil
 	}
+	l.receivers.facts.own[made] = ownValues{t: t, values: own}
 	var more []string
 	for _, v := range l.receivers.demands[made].values(t, own) {
 		more = append(more, v.literal())
@@ -48,7 +49,8 @@ func (v flowConst) literal() string {
 }
 
 // values gives the number or the text of type t for each way the comparisons d
-// can go that none of own takes.
+// can go that none of own takes. A value the code compares takes two at least, so
+// that one made up elsewhere can differ from it.
 func (d demand) values(t types.Type, own []string) []flowConst {
 	var more []flowConst
 	if isString(t) {
@@ -57,13 +59,26 @@ func (d demand) values(t types.Type, own []string) []flowConst {
 				more = append(more, flowConst{text: text, isText: true})
 			}
 		}
+		if d.compared() && len(own)+len(more) == 1 {
+			more = append(more, flowConst{isText: true})
+		}
 		return more
 	}
 	for _, n := range numbersFor(d, t, own) {
 		more = append(more, flowConst{number: n})
 	}
+	if d.compared() && len(own)+len(more) == 1 {
+		other := flowConst{}
+		if slices.Contains(own, "0") {
+			other.number = 1
+		}
+		more = append(more, other)
+	}
 	return more
 }
+
+// compared reports the demand of a value a comparison reaches.
+func (d demand) compared() bool { return d.points != nil }
 
 // numbersFor is values for the integer type t.
 func numbersFor(d demand, t types.Type, own []string) []int64 {
@@ -174,14 +189,14 @@ func combined(choices [][]string) [][]string {
 // moreFilled gives further values of a struct type t the policy fills, beside own.
 // Each field the code compares takes every value it needs, and any other field the
 // one filled gives it.
-func (l *lowerer) moreFilled(call *ast.CallExpr, at int, t types.Type, own []string) []string {
+func (l *lowerer) moreFilled(place madeUp, t types.Type, own []string) []string {
 	if l.receivers == nil {
 		return nil
 	}
 	var paths []string
 	var choices [][]string
 	for _, field := range l.madeFields(t) {
-		made := madeUp{l.id(call), at, field.v.Origin()}
+		made := madeUp{call: place.call, at: place.at, field: field.v.Origin()}
 		zero := l.zero(field.v.Type())
 		other, _ := nonzero(l.anyValues(field.v.Type()), zero)
 		each := []string{other, zero}
@@ -224,21 +239,25 @@ func (l *lowerer) filledWith(t types.Type, path string, values map[string]string
 // moreOf gives further values of the type t for what a call makes up at a place:
 // a struct, an array, a number or a text. own are the values the policy gives it
 // there.
-func (l *lowerer) moreOf(call *ast.CallExpr, at int, t types.Type, own ...string) []string {
+func (l *lowerer) moreOf(call *ast.CallExpr, made madeUp, t types.Type, own ...string) []string {
 	var more []string
 	if array := l.heldArray(t); array != nil {
 		// The policy's other array has its other value at the first index only, so
 		// that counts for none. Every element takes one from here.
-		for _, v := range l.moreValues(madeUp{call: l.id(call), at: at}, array.Elem(), []string{l.zero(array.Elem())}) {
+		for _, v := range l.moreValues(made, array.Elem(), []string{l.zero(array.Elem())}) {
 			more = append(more, "<<"+strings.TrimSuffix(strings.Repeat(v+", ", int(array.Len())), ", ")+">>")
 		}
+		if own, ok := l.receivers.facts.own[made]; ok {
+			own.array = true
+			l.receivers.facts.own[made] = own
+		}
 	} else if k, _ := l.kindOf(t); k == record {
-		more = l.moreFilled(call, at, t, own)
+		more = l.moreFilled(made, t, own)
 		for i, v := range more {
 			more[i] = l.ownLengths(v)
 		}
 	} else {
-		more = l.moreValues(madeUp{call: l.id(call), at: at}, t, own)
+		more = l.moreValues(made, t, own)
 	}
 	if len(more) > 0 {
 		l.receivers.tried[l.supplierName(call)] = true
@@ -248,8 +267,8 @@ func (l *lowerer) moreOf(call *ast.CallExpr, at int, t types.Type, own ...string
 
 // oneOf gives own, or in a step of its own any of it and the values moreOf
 // gives, for what a new object, cell or element holds.
-func (l *lowerer) oneOf(call *ast.CallExpr, at int, t types.Type, own string) string {
-	more := l.moreOf(call, at, t, own)
+func (l *lowerer) oneOf(call *ast.CallExpr, made madeUp, t types.Type, own string) string {
+	more := l.moreOf(call, made, t, own)
 	if len(more) == 0 {
 		return own
 	}

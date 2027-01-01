@@ -193,6 +193,7 @@ func TestSkillQuotesRealMessages(t *testing.T) {
 		"every interleaving satisfies",
 		"add a stub for it",
 		"call it from a function of the package with fixed parameters",
+		"goes one way for every value the check tries there",
 	}
 	for _, row := range regexp.MustCompile(`(?m)^\| (`+"`"+`.*?) \|`).FindAllStringSubmatch(text, -1) {
 		for _, span := range regexp.MustCompile("`([^`]+)`").FindAllStringSubmatch(row[1], -1) {
@@ -229,6 +230,7 @@ package results
 
 import (
 	"slices"
+	"strconv"
 	"sync"
 )
 
@@ -257,6 +259,13 @@ func (b *box) forever() {
 func (b *box) long() {
 	for i := 0; i < 5000; i++ {
 		b.n = i
+	}
+}
+
+func (b *box) parsed() {
+	n, _ := strconv.Atoi("3")
+	if n*10 > 25 {
+		b.n = n
 	}
 }
 
@@ -321,6 +330,10 @@ func TestStates(t *testing.T) {
 	check := scenario(map[string]func(*box){"A": (*box).forever})
 	check.Rules = map[string]func(*box) bool{"Any": func(b *box) bool { return b.n >= 0 }}
 	check.Verify(t)
+}
+
+func TestUnsettled(t *testing.T) {
+	scenario(map[string]func(*box){"A": (*box).parsed}).Verify(t)
 }
 
 func TestInstructions(t *testing.T) {

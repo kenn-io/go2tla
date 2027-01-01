@@ -1225,7 +1225,9 @@ func (l *lowerer) binary(x *ast.BinaryExpr) string {
 		if !ok {
 			return "FALSE"
 		}
-		equal := l.equal(x.Pos(), t, k, l.comparand(x.X, t), l.comparand(x.Y, t))
+		a, b := l.comparand(x.X, t), l.comparand(x.Y, t)
+		l.decided(x, t, a, b)
+		equal := l.equal(x.Pos(), t, k, a, b)
 		if x.Op == token.NEQ {
 			return "(~" + equal + ")"
 		}
@@ -1236,6 +1238,7 @@ func (l *lowerer) binary(x *ast.BinaryExpr) string {
 			// Where a duration may be unknown, the comparison is a step of
 			// its own (see asksGap), and this one is not reached.
 			a, b := l.value(x.X, t), l.value(x.Y, t)
+			l.decided(x, t, a, b)
 			return l.inOrder(t, x.Op, a, b)
 		}
 		if k, _ := l.kindOf(t); k != integer {
@@ -1247,6 +1250,7 @@ func (l *lowerer) binary(x *ast.BinaryExpr) string {
 			return "FALSE"
 		}
 		a, b := l.comparand(x.X, t), l.comparand(x.Y, l.info.TypeOf(x.Y))
+		l.decided(x, t, a, b)
 		if l.wides() {
 			return l.inOrder(t, x.Op, a, b)
 		}

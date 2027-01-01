@@ -840,7 +840,7 @@ func (l *lowerer) freshHeld(call *ast.CallExpr, at int, t types.Type, able strin
 	if p, ok := t.Underlying().(*types.Pointer); ok {
 		v, _ := l.other(p.Elem())
 		return l.mayGive(call, able, func() string {
-			v := l.oneOf(call, at, p.Elem(), v)
+			v := l.oneOf(call, l.placeAt(call, at), p.Elem(), v)
 			l.ownObject(call.Pos(), key, l.cellObject(p.Elem(), l.ownLengths(v)), p.Elem())
 			return read(key)
 		})
@@ -861,9 +861,9 @@ func (l *lowerer) freshHeld(call *ast.CallExpr, at int, t types.Type, able strin
 			element, _ := l.sliceElement(m.Elem())
 			value = l.freshSlice(call, at, m.Elem(), element)
 		} else {
-			value = l.oneOf(call, at, m.Elem(), value)
+			value = l.oneOf(call, l.placeAt(call, at), m.Elem(), value)
 		}
-		k := l.oneOf(call, at, m.Key(), k)
+		k := l.oneOf(call, l.keyAt(call, at), m.Key(), k)
 		l.objectAt(call.Pos(), key, "("+k+" :> "+l.ownLengths(value)+")", mapSite, m)
 		return read(key)
 	})
@@ -872,7 +872,7 @@ func (l *lowerer) freshHeld(call *ast.CallExpr, at int, t types.Type, able strin
 // freshSlice makes an array of one element and gives the slice of it.
 func (l *lowerer) freshSlice(call *ast.CallExpr, at int, t types.Type, element string) string {
 	return l.mayGive(call, "", func() string {
-		element := l.oneOf(call, at, t.Underlying().(*types.Slice).Elem(), element)
+		element := l.oneOf(call, l.placeAt(call, at), t.Underlying().(*types.Slice).Elem(), element)
 		return l.arrayAt(call.Pos(), t, "<<"+l.ownLengths(element)+">>", "1", "1")
 	})
 }
@@ -885,7 +885,7 @@ func (l *lowerer) freshObject(call *ast.CallExpr, at int, t types.Type) string {
 	full, _ := l.filled(elem)
 	key := l.local("new", t)
 	return l.mayGive(call, "", func() string {
-		full := l.oneOf(call, at, elem, full)
+		full := l.oneOf(call, l.placeAt(call, at), elem, full)
 		l.recordAt(call.Pos(), key, l.ownLengths(full), l.objectName(named), elem)
 		return read(key)
 	})
@@ -1282,8 +1282,8 @@ func (l *lowerer) fillFields(call *ast.CallExpr, argument int, fields [][]string
 		zero := l.zero(t)
 		other, _ := nonzero(values, zero)
 		zeroes, others = append(zeroes, zero), append(others, other)
-		made := madeUp{l.id(call), writtenAt(argument), last}
-		l.makesUp(made, t)
+		made := madeUp{call: l.id(call), at: writtenAt(argument), field: last}
+		l.makesUp(made, l.supplierName(call), t)
 		each := []string{other, zero}
 		more := l.moreValues(made, t, each)
 		if l.receivers != nil {
@@ -1442,7 +1442,7 @@ func (l *lowerer) fillOne(call *ast.CallExpr, argument int) {
 			}
 			full, _ := l.filled(elem)
 			b.WriteString(" ELSE IF GoTypeOf(filled) = " + quoted[i] + " THEN {" + kept + ", " + after("!.h[GoValueOf(filled)] = "+l.zero(elem)) + ", " + after("!.h[GoValueOf(filled)] = "+l.ownLengths(full)))
-			for _, more := range l.moreOf(call, writtenAt(argument), elem, l.zero(elem), full) {
+			for _, more := range l.moreOf(call, l.placeAt(call, writtenAt(argument)), elem, l.zero(elem), full) {
 				b.WriteString(", " + after("!.h[GoValueOf(filled)] = "+more))
 			}
 			b.WriteString("}")
@@ -1459,7 +1459,7 @@ func (l *lowerer) fillOne(call *ast.CallExpr, argument int) {
 		kept := "[s EXCEPT " + strings.Join(append(slices.Clone(settled), "!.pc = "+l.next()), ", ") + "]"
 		outcomes := []string{kept}
 		values := l.anyValues(u.Elem())
-		for _, v := range append(values, l.moreOf(call, writtenAt(argument), u.Elem(), values...)...) {
+		for _, v := range append(values, l.moreOf(call, l.placeAt(call, writtenAt(argument)), u.Elem(), values...)...) {
 			outcomes = append(outcomes, "[s EXCEPT "+strings.Join(append(slices.Clone(settled), fillElements("filled", v), "!.pc = "+l.next()), ", ")+"]")
 		}
 		l.emit(pos, "LET filled == "+slice+` IN IF filled.a = "" THEN {`+kept+"} ELSE {"+strings.Join(outcomes, ", ")+"}")

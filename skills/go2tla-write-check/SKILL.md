@@ -134,7 +134,7 @@ Use `go2tla.Model`, with a hand-written TLA+ contract, only when a `Scenario` st
 
 ## 5. Look at every library call
 
-List the calls out of the package that the actors reach. go2tla does not run them. It refuses some and names the stub to add. For the rest it **samples** the result: a signed integer is -1, 0 or 1 (row counts too), a string is empty or one made-up text (what `fmt.Sprint` returns too), a context never ends. It also tries the constants your code compares the result with, so `n >= 10` is taken. It does not solve arithmetic: with `n*12 >= 100` no value it tries reaches the branch, and the check passes without it:
+List the calls out of the package that the actors reach. go2tla does not run them. It refuses some and names the stub to add. For the rest it **samples** the result: a signed integer is -1, 0 or 1 (row counts too), a string is empty or one made-up text (what `fmt.Sprint` returns too), a context never ends. It also tries the constants your code compares the result with, so `n >= 10` is taken. It does not solve arithmetic: with `n*12 >= 100` no value it tries reaches the branch, and the check stops there and names the call:
 
 ```go
 // shop/bulk.go
@@ -168,8 +168,7 @@ func TestGo2tlaBulk(t *testing.T) {
 		Actors: map[string]func(*bulk){"Ann": func(b *bulk) { b.order("12") }},
 		Rules:  map[string]func(*bulk) bool{"NeverAsked": func(b *bulk) bool { return b.asked == 0 }},
 	}
-	check.Verify(t) // Passes, and is wrong: Go sets asked to 144.
-
+	// Without this stub, check.Verify(t) stops: "goes one way for every value the check tries there".
 	check.Stubs = map[string]any{
 		"strconv.Atoi": func(string) (int, error) { return 12, nil },
 	}
@@ -177,7 +176,7 @@ func TestGo2tlaBulk(t *testing.T) {
 }
 ```
 
-Done when each result that a branch or the rule depends on is compared with a constant as it is, or has a stub that returns the value that matters, or you can say why the sample is enough. A stub keeps the writes and errors the rule depends on, and never replaces the code whose order you are checking.
+Done when each result that a branch or the rule depends on is compared with a constant as it is, or has a stub that returns the value that matters. Rules in a TLA+ contract add no values, and a loop over a made-up count turns once or a few times: stub those too. A stub keeps the writes and errors the rule depends on, and never replaces the code whose order you are checking.
 
 ## 6. Show that it is reached
 

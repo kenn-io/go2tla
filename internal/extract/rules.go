@@ -562,23 +562,26 @@ func (t *translator) expr(e ast.Expr) string {
 				return "FALSE"
 			}
 			if t.wide(x.X) {
-				return t.wideOrder(x)
+				return t.decided(x, t.expr(x.X), t.expr(x.Y), t.wideOrder(x))
 			}
 			op := map[token.Token]string{token.EQL: "=", token.NEQ: "#"}[x.Op]
-			return "(" + t.compared(x.X) + " " + op + " " + t.compared(x.Y) + ")"
+			a, b := t.compared(x.X), t.compared(x.Y)
+			return t.decided(x, a, b, "("+a+" "+op+" "+b+")")
 		case token.LSS, token.LEQ, token.GTR, token.GEQ:
 			typ := t.info.TypeOf(x.X)
 			if isString(typ) || isDuration(typ) {
-				return t.model.inOrder(typ, x.Op, t.compared(x.X), t.compared(x.Y))
+				a, b := t.compared(x.X), t.compared(x.Y)
+				return t.decided(x, a, b, t.model.inOrder(typ, x.Op, a, b))
 			}
 			if !isInteger(typ) {
 				t.refuse(x.Pos(), "a rule orders integers, strings and durations only, and %s is of type %s", types.ExprString(x.X), typ)
 				return "FALSE"
 			}
 			if t.wide(x.X) {
-				return t.wideOrder(x)
+				return t.decided(x, t.expr(x.X), t.expr(x.Y), t.wideOrder(x))
 			}
-			return "(" + t.compared(x.X) + " " + x.Op.String() + " " + t.compared(x.Y) + ")"
+			a, b := t.compared(x.X), t.compared(x.Y)
+			return t.decided(x, a, b, "("+a+" "+x.Op.String()+" "+b+")")
 		}
 	case *ast.SelectorExpr:
 		return t.read(x, false)

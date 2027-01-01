@@ -75,31 +75,30 @@ func TestABranchReadsTheStringMethod(t *testing.T) {
 func isOK(b *box) bool { return !go2tla.Done("a") || b.ok }
 
 // The text of a value whose String is of another package, or of an array
-// of bytes, is made up as the outside call policy makes up a string, so a
-// branch on it goes either way. Go's own answer is one of them.
-func TestAMadeUpTextGoesEitherWay(t *testing.T) {
+// of bytes, is made up as the outside call policy makes up a string, so the
+// check ends at a branch on it.
+func TestAMadeUpTextEndsTheCheck(t *testing.T) {
 	b := fresh()
 	b.madeUp()
 	if b.ok {
 		t.Fatal("Go prints the UUID and the hash as one text")
 	}
 	notOK := func(b *box) bool { return !go2tla.Done("a") || !b.ok }
-	scenariotest.Breaks(t, fresh, (*box).madeUp, "OK", isOK)
-	scenariotest.Breaks(t, fresh, (*box).madeUp, "NotOK", notOK)
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).madeUp, "NotOK", notOK), "the text fmt prints for id, the text fmt prints for sum")
 	b = fresh()
 	b.pointers()
 	if !b.ok {
 		t.Fatal("Go gives false, and the fixture is written for true")
 	}
-	// The type of an error Errorf made is made up too, and a made-up
-	// text never equals a text the code writes: Go's answer here is lost.
+	// The type of an error Errorf made is made up too, and no made-up text
+	// equals the one the code writes, so the check ends there.
 	b = fresh()
 	b.wrappedType()
 	if !b.ok {
 		t.Fatal("Go names the error's type otherwise")
 	}
-	scenariotest.Breaks(t, fresh, (*box).wrappedType, "OK", isOK)
-	scenariotest.Verify(t, fresh, (*box).wrappedType, "NotOK", notOK)
+	scenariotest.UnfinishedBecause(t, scenariotest.One(fresh, (*box).wrappedType, "NotOK", notOK),
+		`fmt.Sprintf("%T", err) == "*fmt.wrapError" at printing.go`, "the text fmt prints for err")
 	scenariotest.Verify(t, fresh, (*box).pointers, "OK", isOK)
 	scenariotest.Breaks(t, fresh, (*box).pointers, "NotOK", notOK)
 }

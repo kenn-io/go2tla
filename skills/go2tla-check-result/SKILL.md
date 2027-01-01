@@ -77,6 +77,7 @@ go list -m -f '{{.Dir}}' go.kenn.io/go2tla
 - **Stopped after 100,001 states**: a loop makes a new state on every turn, or there are too many callers. Let the actor run one turn of a worker's loop, make the numbers in `Setup` smaller, or drop a caller that does not take part. Raise `go2tla.MaxStates` only for a search that you know ends.
 - **1,000 instructions in one step**: a loop with no lock or channel operation in it. Give it less to do in `Setup`, or stub the helper that holds it.
 - **A value the check does not know**: stub the call that made it.
+- **`goes one way for every value the check tries there`**: a branch or the rule needs a library result the check does not try, as in `n*10 > 25`. Stub the call the message names, or the function it is in, and return the value that matters. To cover both sides, run the scenario once with each value.
 
 ## Checker
 
