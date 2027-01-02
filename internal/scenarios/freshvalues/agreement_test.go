@@ -31,6 +31,6 @@ func TestFreshLiteralsAgreeWithGo(t *testing.T) {
 			}, b.mark(4))
 		},
 	}, func(b *box) string {
-		return fmt.Sprintf(`goHeap[Box["counts"]].v = %d`, *b.counts)
+		return fmt.Sprintf(`goHeap[Box["counts"]].var = %d`, *b.counts)
 	})
 }

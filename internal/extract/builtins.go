@@ -38,7 +38,7 @@ func (l *lowerer) copied(call *ast.CallExpr) bool {
 	next := l.next()
 	l.emit(call.Pos(), "LET dst == "+dst+" add == "+add+" m == IF dst.n < Len(add) THEN dst.n ELSE Len(add)\n"+
 		"    IN IF m = 0 THEN "+tla.Transition(next, write(key)+" = 0")+"\n"+
-		"       ELSE "+tla.Transition(next, "!.h[dst.a].e = [k \\in DOMAIN @ |-> IF dst.o < k /\\ k <= dst.o + m THEN add[k - dst.o] ELSE @[k]]", write(key)+" = m"))
+		"       ELSE "+tla.Transition(next, "!.h[dst.a]."+ArrayElements+" = [k \\in DOMAIN @ |-> IF dst.o < k /\\ k <= dst.o + m THEN add[k - dst.o] ELSE @[k]]", write(key)+" = m"))
 	l.setResults(call, key)
 	return true
 }

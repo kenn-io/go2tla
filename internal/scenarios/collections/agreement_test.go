@@ -48,7 +48,7 @@ func TestDeletesAgreeWithGo(t *testing.T) {
 		},
 	}, func(s *store) string {
 		x := s.names
-		return fmt.Sprintf(`Box["n"] = %d /\ goHeap[Box["names"].a].e = <<%q, %q, %q, %q, %q>>`,
+		return fmt.Sprintf(`Box["n"] = %d /\ goHeap[Box["names"].a].range = <<%q, %q, %q, %q, %q>>`,
 			s.n, x[0], x[1], x[2], x[3], x[4])
 	})
 }

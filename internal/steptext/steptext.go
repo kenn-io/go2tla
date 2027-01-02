@@ -65,6 +65,9 @@ type leftOut struct {
 	unprinted bool
 }
 
+// The parts of the model's own objects, as the checker writes their names.
+var valueKey, elementsKey = strconv.Quote(extract.CellValue), strconv.Quote(extract.ArrayElements)
+
 // at is a caller at a program counter.
 type at struct {
 	actor string
@@ -777,7 +780,7 @@ func (s *step) owned(array, size string) bool {
 	if _, old := s.was.object(array); old || !ok || len(s.places(s.is)[array]) != 1 {
 		return false
 	}
-	parts, ok := n.fields("e", "c")
+	parts, ok := n.fields(extract.ArrayElements, extract.ArrayLength)
 	return ok && size == strconv.Itoa(len(parts[0].items)) && capacity(parts) == ""
 }
 
@@ -859,14 +862,14 @@ func (s *step) change(id string, o extract.Object, was, is *node) {
 	case extract.CellObject:
 		a, b := cell(was), cell(is)
 		if a != nil && b != nil {
-			s.into(`"v"`, func() { s.add(name, o.Type, a, b) })
+			s.into(valueKey, func() { s.add(name, o.Type, a, b) })
 			return
 		}
 		if arrayType(o.Type) != nil {
-			a, ok1 := was.fields("e", "c")
-			b, ok2 := is.fields("e", "c")
+			a, ok1 := was.fields(extract.ArrayElements, extract.ArrayLength)
+			b, ok2 := is.fields(extract.ArrayElements, extract.ArrayLength)
 			if ok1 && ok2 && same(a[1], b[1]) {
-				s.into(`"e"`, func() { s.add(name, o.Type, a[0], b[0]) })
+				s.into(elementsKey, func() { s.add(name, o.Type, a[0], b[0]) })
 				return
 			}
 		}
@@ -879,8 +882,8 @@ func (s *step) change(id string, o extract.Object, was, is *node) {
 			return
 		}
 	case extract.ArrayObject:
-		a, ok1 := was.fields("e", "c")
-		b, ok2 := is.fields("e", "c")
+		a, ok1 := was.fields(extract.ArrayElements, extract.ArrayLength)
+		b, ok2 := is.fields(extract.ArrayElements, extract.ArrayLength)
 		if ok1 && ok2 && a[0].kind == tuple && b[0].kind == tuple && len(a[0].items) <= len(b[0].items) {
 			if !same(a[1], b[1]) {
 				s.say("%s capacity: %s -> %s", name, a[1].text, b[1].text)
@@ -900,7 +903,7 @@ func (s *step) change(id string, o extract.Object, was, is *node) {
 		// An object of the model's own keeps its fields apart, and a package
 		// variable's cell holds one value.
 		if a, b := cell(was), cell(is); a != nil && b != nil {
-			s.into(`"v"`, func() { s.add(name, nil, a, b) })
+			s.into(valueKey, func() { s.add(name, nil, a, b) })
 			return
 		}
 		if len(was.keys) > 0 && was.kind == is.kind && slices.Equal(slices.Sorted(slices.Values(was.keys)), slices.Sorted(slices.Values(is.keys))) {
@@ -920,7 +923,7 @@ func (s *step) change(id string, o extract.Object, was, is *node) {
 
 // cell gives the one value of an object that holds one.
 func cell(n *node) *node {
-	if v, ok := n.fields("v"); ok {
+	if v, ok := n.fields(extract.CellValue); ok {
 		return v[0]
 	}
 	return nil
@@ -1398,7 +1401,7 @@ func (s *step) arrays() {
 	s.part = made
 	for _, id := range s.fresh {
 		is, _ := s.is.object(id)
-		parts, ok := is.fields("e", "c")
+		parts, ok := is.fields(extract.ArrayElements, extract.ArrayLength)
 		all := ok && parts[0].kind == tuple
 		if all {
 			for i := range parts[0].items {
@@ -1422,7 +1425,7 @@ func (s *step) arrays() {
 			path = fmt.Sprintf("%s[%d]", s.names[e.array], e.index)
 		}
 		s.follow(s.ofObject(e.array), func() {
-			s.into(`"e"`, func() {
+			s.into(elementsKey, func() {
 				s.into(strconv.Itoa(e.index+1), func() {
 					if e.was == nil {
 						s.sayOf(e.typ, "%s = %s", path, s.after().value(e.is, e.typ))
@@ -1457,7 +1460,7 @@ func (s *step) whole(id string, n *node) string {
 		if v := cell(n); v != nil {
 			return name + " = " + w.value(v, o.Type)
 		}
-		if parts, ok := n.fields("e", "c"); ok && arrayType(o.Type) != nil {
+		if parts, ok := n.fields(extract.ArrayElements, extract.ArrayLength); ok && arrayType(o.Type) != nil {
 			return name + " = " + w.value(parts[0], o.Type) + capacity(parts)
 		}
 	case extract.MapObject:
@@ -1471,7 +1474,7 @@ func (s *step) whole(id string, n *node) string {
 			}
 		}
 	case extract.ArrayObject:
-		if parts, ok := n.fields("e", "c"); ok && parts[0].kind == tuple {
+		if parts, ok := n.fields(extract.ArrayElements, extract.ArrayLength); ok && parts[0].kind == tuple {
 			return name + " " + w.list(parts[0].items, o.Type) + capacity(parts)
 		}
 	case extract.ChanObject:

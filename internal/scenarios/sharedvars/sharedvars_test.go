@@ -48,7 +48,7 @@ func TestWhatIsRefused(t *testing.T) {
 // callers that each add one to an atomic leave two.
 func TestAContractReadsIt(t *testing.T) {
 	hit := func(n string) string {
-		return scenariotest.Contract(t, "Hits", "EXTENDS GoData, Integers\nHits == GoDone(\"a\") /\\ GoDone(\"b\") => goHeap[\"var &hits\"][\"v\"] = "+n+"\n", "INVARIANT Hits")
+		return scenariotest.Contract(t, "Hits", "EXTENDS GoData, Integers\nHits == GoDone(\"a\") /\\ GoDone(\"b\") => goHeap[\"var &hits\"][\"var\"] = "+n+"\n", "INVARIANT Hits")
 	}
 	check := go2tla.Scenario[*box]{Setup: fresh, Actors: map[string]func(*box){"a": (*box).hit, "b": (*box).hit}}
 	scenariotest.WithContract(check, hit("2")).Verify(t)

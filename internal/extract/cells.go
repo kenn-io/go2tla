@@ -9,11 +9,23 @@ import (
 
 // A pointer to a boolean, an integer, a string or a value held whole, as
 // *bool or *uuid.UUID, or to a typed atomic of one, as *atomic.Bool, is a
-// cell: nil, or an object [v |-> value], or [e |-> value, c |-> length]
+// cell: nil, or an object [var |-> value], or [range |-> value, const |-> length]
 // for an array, which a slice of it shares (see opaque.go). It is
 // made by new(T), new(value), or &x of a local, which then lives in that
 // object as a variable a goroutine captures does. *p reads and writes the
 // object's value, and stops the program where p is nil.
+
+// The fields of the objects the model makes for itself are Go keywords, which no
+// field of a Go struct can be called. So a struct with fields v, e and c is never
+// taken for one of them.
+const (
+	// CellValue is the field of a cell that holds its value.
+	CellValue = "var"
+	// ArrayElements and ArrayLength are the fields of an array: its elements, and
+	// its capacity, or -1 where Go does not fix one.
+	ArrayElements = "range"
+	ArrayLength   = "const"
+)
 
 // A cell stores a single value, including the value inside a typed atomic.
 func (k kind) cell() bool {
@@ -34,13 +46,13 @@ func (l *lowerer) cellPointer(t types.Type) bool {
 	return k.cell()
 }
 
-// cellField is the field of a cell's object that holds its value: e for
-// an array, whose object is an array a slice can share, and v otherwise.
+// cellField is the field of a cell's object that holds its value: that
+// of the elements for an array, whose object is an array a slice can share.
 func (l *lowerer) cellField(t types.Type) string {
 	if l.heldArray(t) != nil {
-		return `["e"]`
+		return `["` + ArrayElements + `"]`
 	}
-	return `["v"]`
+	return `["` + CellValue + `"]`
 }
 
 // cellObject is the object of a new cell of type t that holds value.
@@ -48,7 +60,7 @@ func (l *lowerer) cellObject(t types.Type, value string) string {
 	if a := l.heldArray(t); a != nil {
 		return arrayObject(value, strconv.FormatInt(a.Len(), 10))
 	}
-	return "[v |-> " + value + "]"
+	return "[" + CellValue + " |-> " + value + "]"
 }
 
 // cellPlace gives the place of the value a cell holds.

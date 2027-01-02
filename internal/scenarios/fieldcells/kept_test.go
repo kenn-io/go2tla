@@ -96,9 +96,9 @@ func TestAContractReadsAKeptFieldFromItsCell(t *testing.T) {
 		}
 	}
 	for name, read := range map[string]string{
-		"Brackets": `goHeap[goRoot \o "/Box.N"]["v"]`,
-		"Dot":      `goHeap[goRoot \o "/Box.N"].v`,
-		"Pointer":  `goHeap[goHeap[goRoot]["P"]]["v"]`,
+		"Brackets": `goHeap[goRoot \o "/Box.N"]["var"]`,
+		"Dot":      `goHeap[goRoot \o "/Box.N"].var`,
+		"Pointer":  `goHeap[goHeap[goRoot]["P"]]["var"]`,
 	} {
 		scenariotest.WithContract(field, scenariotest.Contract(t, name, "EXTENDS GoData, Integers, Sequences\n"+name+" == GoDone(\"a\") => "+read+" = 5\n", "INVARIANT "+name)).Verify(t)
 		scenariotest.WithContract(field, scenariotest.Contract(t, name+"Zero", "EXTENDS GoData, Integers, Sequences\n"+name+"Zero == GoDone(\"a\") => "+read+" = 0\n", "INVARIANT "+name+"Zero")).ExpectViolation(t, name+"Zero")

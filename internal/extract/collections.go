@@ -426,7 +426,7 @@ func (l *lowerer) slicePredicate(call *ast.CallExpr, fn *types.Func) bool {
 	l.mark(exhausted)
 	// The elements past the kept ones take their zero value. A nil slice
 	// gives nil.
-	elems := ".h[" + read(over) + ".a].e"
+	elems := ".h[" + read(over) + ".a]." + ArrayElements
 	tail := "!" + elems + " = [k \\in DOMAIN s" + elems + " |-> IF " + read(over) + ".o + " + read(kept) + " < k /\\ k <= " + read(over) + ".o + " + read(over) + ".n THEN " + zero + " ELSE s" + elems + "[k]]"
 	clear := write(over) + " = " + nilSlice + ", " + write(turn) + " = 0, " + write(kept) + " = 0, " + write(element) + " = " + zero + ", " + write(callee) + " = " + nilFunc
 	done := l.label()
@@ -463,7 +463,7 @@ func (l *lowerer) deleteRange(call *ast.CallExpr) bool {
 	next := l.next()
 	l.emit(pos, "LET src == "+s+" first == "+i+" removed == ("+j+") - first kept == src.n - removed\n"+
 		" IN IF removed = 0 THEN "+tla.Transition(next, write(result)+" = src")+"\n"+
-		" ELSE "+tla.Transition(next, "!.h[src.a].e = [k \\in DOMAIN @ |-> IF k <= src.o + first \\/ k > src.o + src.n THEN @[k] ELSE IF k <= src.o + kept THEN @[k + removed] ELSE "+l.zero(st.Elem())+"]",
+		" ELSE "+tla.Transition(next, "!.h[src.a]."+ArrayElements+" = [k \\in DOMAIN @ |-> IF k <= src.o + first \\/ k > src.o + src.n THEN @[k] ELSE IF k <= src.o + kept THEN @[k + removed] ELSE "+l.zero(st.Elem())+"]",
 		write(result)+" = "+sliceAt("src.a", "src.o", "kept")))
 	l.setResults(call, result)
 	return true

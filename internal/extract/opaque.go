@@ -17,7 +17,7 @@ import (
 // sequence of its elements, so the model compares it, keys a map with it
 // and copies it as Go does, and reads and stores one element, as id[0].
 // A local variable whose array is sliced, as digest[:], lives in an array
-// object of its own, [e |-> elements, c |-> length], the shape of the
+// object of its own, [range |-> elements, const |-> length], the shape of the
 // array a slice has, so the slice shares it: a call that fills value[:]
 // writes into value. A slice of an array in a field or an element of a
 // slice, as entry.ID[:], given to a call outside the package that does not

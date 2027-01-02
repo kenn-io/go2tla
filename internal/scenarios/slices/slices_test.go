@@ -97,7 +97,7 @@ func TestAStepWithTooManyOutcomesEndsTheCheckUnfinished(t *testing.T) {
 		return scenariotest.Actor(setups[n], actor)
 	}
 	first := func(name, body string) string {
-		return scenariotest.Contract(t, name, "EXTENDS GoData, Integers\nList == goHeap[goHeap[goRoot][\"list\"].a].e\n"+name+" == GoDone(\"A\") => "+body+"\n", "INVARIANT "+name)
+		return scenariotest.Contract(t, name, "EXTENDS GoData, Integers\nList == goHeap[goHeap[goRoot][\"list\"].a].range\n"+name+" == GoDone(\"A\") => "+body+"\n", "INVARIANT "+name)
 	}
 	scenariotest.WithContract(keyed(3), first("OneOfThem", `List[1] \in {1, 2, 3}`)).Verify(t)
 	for _, value := range []string{"1", "2", "3"} {
