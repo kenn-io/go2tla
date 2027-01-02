@@ -133,12 +133,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Go alone
+      # This job tests a machine without the checker, so it turns Everystate off.
+      - name: Set up Go alone
         uses: jdx/mise-action@v5.2.7
-        with:
-          cache: true
-          install: true
-          install_args: go
+        env:
+          MISE_ENABLE_TOOLS: go
 
       - name: Fetch the checker and run it
         run: |
