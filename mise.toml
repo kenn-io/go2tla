@@ -1,4 +1,4 @@
-# `mise install` puts the model checker on PATH. Check and Verify run it while
+# `mise install` installs the model checker, and a shell with mise activated has it on PATH. Check and Verify run it while
 # it is the release go2tla.Version names, and fetch their own if it is not.
 # `go run ./internal/everystate/pin` writes and checks this pin.
 

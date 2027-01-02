@@ -52,7 +52,7 @@ For example, [`traces/ci-empty.jsonl`](../examples/forge/review-draft/traces/ci-
 
 ## Replay the recorded traces (no Forge or Chromium required)
 
-From the repository root, run Everystate's `conform` subcommand on all four checked-in traces (captured on Forge `6562622b`):
+From the repository root, in a shell with [mise activated](https://mise.jdx.dev/getting-started.html#activate-mise), run Everystate's `conform` subcommand on all four checked-in traces (captured on Forge `6562622b`):
 
 ```sh
 mise install
@@ -75,7 +75,7 @@ FORGE_DIR=/absolute/path/to/forge ./check.sh
 **Prerequisites for `check.sh`:**
 
 - A local `kenn-io/forge` checkout with frontend dependencies installed (`$FORGE_DIR/node_modules/vite-plus/bin/vp`) and Playwright Chromium available.
-- Everystate on `PATH`, which `mise install` puts there, or named by `EVERYSTATE_BIN`.
+- Everystate on `PATH`, or named by `EVERYSTATE_BIN`. After `mise install`, a shell with mise activated has it on `PATH` inside this repository.
 
 On Forge `d3671044b`, all four freshly recorded traces conformed. The table below describes the pre-fix recordings shipped with this example.
 
