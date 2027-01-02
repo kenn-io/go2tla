@@ -138,6 +138,9 @@ jobs:
         uses: jdx/mise-action@v5.2.7
         env:
           MISE_ENABLE_TOOLS: go
+        with:
+          # A restored cache can hold Everystate's shim.
+          add_shims_to_path: false
 
       - name: Fetch the checker and run it
         run: |
