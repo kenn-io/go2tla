@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"strings"
 
+	"go.kenn.io/go2tla/internal/oneway"
 	"go.kenn.io/go2tla/internal/tla"
 )
 
@@ -30,11 +31,16 @@ type place struct {
 	// them (see fieldcells.go).
 	cells  cellLayout
 	prefix string // inline fields from the owning object, e.g. "A.B."
+	// marks is set where the log wants to know which fields callers write, and
+	// last is then the field the place ends in, or nil for a whole object.
+	marks *oneway.Marks
+	last  *types.Var
 }
 
 // path leads from the state to a local or heap value, as EXCEPT spells
 // it. Saving the object or index in a slot leaves the fields untouched.
 func (p place) path() string {
+	p.written()
 	return p.at("", ".h")
 }
 
@@ -68,6 +74,7 @@ func (p place) read() string {
 
 // store gives the clauses that put a value in the place.
 func (p place) store(value string) []string {
+	p.written()
 	if p.mapOf != "" {
 		return mapStore(p.mapOf, p.key, value)
 	}

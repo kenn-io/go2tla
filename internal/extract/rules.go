@@ -31,6 +31,9 @@ import (
 type GoRule struct {
 	Name string
 	Func ast.Node
+	// State is set for a state the scenario has to reach. It is read as a rule
+	// is, and is not one that holds.
+	State bool
 }
 
 // TranslatedRule is a Go rule translated into a TLA+ expression.
@@ -78,6 +81,8 @@ type translator struct {
 	// model holds, or a constant the rule names. A variable of the rule may
 	// have such a constant, so all its comparisons then allow for one.
 	large bool
+	// marks notes which conditions of the rule the search reads, or is nil.
+	marks *ruleMarks
 }
 
 func (t *translator) refuse(pos token.Pos, format string, args ...any) {
@@ -104,6 +109,10 @@ func (t *translator) rule(r GoRule) string {
 		if param := t.info.Defs[name]; param != nil {
 			t.names[param] = "goRoot"
 		}
+	}
+	t.marks = nil
+	if !r.State {
+		t.markRule(r.Name, body)
 	}
 	return t.block(body.List, "FALSE", false)
 }
@@ -219,7 +228,7 @@ func (t *translator) block(stmts []ast.Stmt, next string, search bool) string {
 				return "FALSE"
 			}
 		}
-		pred := t.rangeExists(rng, s.Body.List)
+		pred := t.rangeExists(rng, s)
 		cont := t.block(rest, next, search)
 		if rng.empty {
 			return cont
@@ -293,19 +302,30 @@ func nestedSearch(body []ast.Stmt) (*ast.RangeStmt, ast.Expr) {
 // nonempty. A leading test independent of the inner object can therefore
 // run once, before that range. Later tests must also be safe to evaluate
 // without the guards that precede them.
-func (t *translator) rangeExists(outer rangeInfo, body []ast.Stmt) string {
+func (t *translator) rangeExists(outer rangeInfo, s *ast.RangeStmt) string {
+	body := s.Body.List
 	loop, condition := nestedSearch(body)
 	if loop == nil {
-		return outer.exists(t.block(body, "FALSE", true))
+		return outer.exists(t.object(s, t.block(body, "FALSE", true)))
 	}
 	inner, ok := t.ranged(loop)
 	if !ok {
 		return "FALSE"
 	}
+	object := t.objects()
 	if outer.typeKey != inner.typeKey {
-		return outer.exists(inner.exists(t.block(loop.Body.List, "FALSE", true)))
+		return outer.exists(t.object(s, inner.exists(t.object(loop, t.block(loop.Body.List, "FALSE", true)))))
 	}
 	var before, inside []string
+	// The log must not change how a rule is evaluated. Where an operand is
+	// moved, the operands are read in other states than in Go, so nothing is
+	// recorded of them.
+	if t.marks != nil && t.moves(condition, outer.obj, inner.obj) {
+		m := t.marks
+		m.rule.Moved(m.partsOf(condition))
+		t.marks = nil
+		defer func() { t.marks = m }()
+	}
 	// Descend only through parentheses and conjunctions, in Go's order.
 	ast.Inspect(condition, func(n ast.Node) bool {
 		switch x := n.(type) {
@@ -318,7 +338,7 @@ func (t *translator) rangeExists(outer rangeInfo, body []ast.Stmt) string {
 		}
 		part := n.(ast.Expr)
 		expr := t.expr(part)
-		if !t.model.info.references(part, inner.obj) && (len(inside) == 0 || safeToHoist(t.info, part, outer.obj)) {
+		if !t.model.info.references(part, inner.obj) && (len(inside) == 0 || t.hoists(part, outer.obj)) {
 			before = append(before, expr)
 		} else {
 			inside = append(inside, expr)
@@ -332,7 +352,47 @@ func (t *translator) rangeExists(outer rangeInfo, body []ast.Stmt) string {
 	if len(before) != 0 {
 		pred = strings.Join(before, " /\\ ") + " /\\ " + pred
 	}
-	return outer.exists(pred)
+	// The inner range has an object wherever the outer one does.
+	return outer.exists(object(s, object(loop, pred)))
+}
+
+// moves reports that rangeExists reads an operand of the condition before one
+// that Go reads first.
+func (t *translator) moves(condition ast.Expr, outer, inner types.Object) bool {
+	stays := false
+	for _, x := range operandsOf(condition, token.LAND) {
+		x = ast.Unparen(x)
+		switch {
+		case t.model.info.references(x, inner):
+			stays = true
+		case stays && t.hoists(x, outer):
+			return true
+		}
+	}
+	return false
+}
+
+// hoists reports an operand that rangeExists may read before the ones in front
+// of it. One that compares a value the check may not know ends the check there,
+// so it stays behind them.
+func (t *translator) hoists(expr ast.Expr, outer types.Object) bool {
+	known := true
+	ast.Inspect(expr, func(n ast.Node) bool {
+		if x, ok := n.(*ast.BinaryExpr); ok {
+			known = known && !t.mayStop(x.X) && !t.mayStop(x.Y)
+		}
+		return known
+	})
+	return known && safeToHoist(t.info, expr, outer)
+}
+
+// mayStop reports a side of a comparison at which compared may end the check.
+func (t *translator) mayStop(e ast.Expr) bool {
+	if t.info.Types[e].Value != nil {
+		return false
+	}
+	k, _ := t.model.kindOf(t.info.TypeOf(e))
+	return k == duration && t.model.elapses() || (k == integer || k == text) && t.model.unknowns()
 }
 
 // safeToHoist reports whether expr can be evaluated ahead of earlier conjuncts
@@ -501,8 +561,26 @@ func (t *translator) helper(call *ast.CallExpr, name string) bool {
 	return fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "go.kenn.io/go2tla" && fn.Name() == name
 }
 
-// expr writes an expression of a rule.
+// expr writes an expression of a rule, and marks one that is a condition.
 func (t *translator) expr(e ast.Expr) string {
+	if t.marks == nil {
+		return t.plain(e)
+	}
+	w := t.marks.watcher
+	from := len(w.log)
+	text := w.read(e, t.plain(e), from)
+	w.reads[e] = slices.Clone(w.log[from:])
+	if n, ok := t.marks.parts[e]; ok {
+		t.marks.rule.Reads(n, w.log[from:])
+		if room, ok := w.room(e); ok {
+			t.marks.rule.Compares(n, room)
+		}
+		return t.marks.of(n, text)
+	}
+	return text
+}
+
+func (t *translator) plain(e ast.Expr) string {
 	tv := t.info.Types[e]
 	if tv.Value != nil {
 		switch tv.Value.Kind() {

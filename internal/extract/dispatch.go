@@ -184,7 +184,8 @@ func (l *lowerer) dispatch(call *ast.CallExpr, fn *types.Func, receiver ast.Expr
 			}
 			continue
 		}
-		next := l.when(call.Pos(), boxedType(box)+" = "+quote(t.name))
+		body := declBody(t.decl)
+		next := l.when(call.Pos(), l.markedCallee(body, t.name+"."+fn.Name(), boxedType(box)+" = "+quote(t.name)))
 		why := ""
 		switch {
 		case t.decl == nil || t.decl.Body == nil:
@@ -219,7 +220,7 @@ func (l *lowerer) dispatch(call *ast.CallExpr, fn *types.Func, receiver ast.Expr
 		l.update(call.Pos(), write(key)+" = "+value)
 		l.saveTemp(fun, key)
 		delete(l.results, call)
-		if why := l.tryCall(call, func() { l.walk(call, t.method, t.decl, nil, nil) }); why != "" {
+		if why := l.tryCallee(call, body, func() { l.walk(call, t.method, t.decl, nil, nil) }); why != "" {
 			l.emit(call.Pos(), "GoHalt(s, "+quote("the interface holds a "+t.name+", whose "+fn.Name()+" the check cannot read ("+why+"), at "+l.position(call.Pos()).String())+")")
 			l.mark(next)
 			continue

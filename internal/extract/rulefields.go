@@ -54,6 +54,26 @@ func (t *translator) read(x *ast.SelectorExpr, atomic bool) string {
 		return "FALSE"
 	}
 
+	p, root, entry, ok := t.placeOf(x, chain, base, atomic)
+	if t.marks != nil {
+		t.marks.watcher.found = nil
+		if ok && entry == nil {
+			t.marks.watcher.found = &p
+		}
+	}
+	switch {
+	case !ok:
+		return "FALSE"
+	case entry != nil:
+		return t.mapEntry(entry, p.field, p.typ)
+	}
+	return p.value(root, "goHeap")
+}
+
+// placeOf finds the place a chain of selectors reads, from base on. root is
+// where the place starts if it is in no object, and entry the map entry it is
+// in, or nil.
+func (t *translator) placeOf(x *ast.SelectorExpr, chain []*ast.SelectorExpr, base ast.Expr, atomic bool) (place, string, *ast.IndexExpr, bool) {
 	// Keep m[k].A.B inside the lookup so a missing key needs only B's
 	// zero value. A pointer on the way must be followed outside the lookup.
 	var root string
@@ -79,15 +99,12 @@ func (t *translator) read(x *ast.SelectorExpr, atomic bool) string {
 			}
 			f := t.field(part, p.typ, i, atomic && part == x)
 			if f == nil {
-				return "FALSE"
+				return p, "", nil, false
 			}
 			p.selectField(f)
 		}
 	}
-	if entry != nil {
-		return t.mapEntry(entry, p.field, p.typ)
-	}
-	return p.value(root, "goHeap")
+	return p, root, entry, true
 }
 
 // field checks one field on the path of a selector, including any

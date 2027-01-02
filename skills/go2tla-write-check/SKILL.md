@@ -187,14 +187,25 @@ A state the scenario starts in is reached too, so name what a caller did: `go2tl
 
 Done when the check passes with a name for each such state.
 
-Where the rules hold, `Verify` logs the conditions of the checked code that only ever went one way in its search. `go test -v` shows the log. With `&shelf{}` in the `Setup` of step 4, which forgets the item, nobody is ever served, and `SoldOnce` still passes:
+Then read what the check did not test. Where the rules hold, `Verify` logs it, and `go test` shows the log only with `-v`. So run a new or changed check once with `-v` and read it, also in a repository whose make target or CI runs without `-v`. With `&shelf{}` in the `Setup` of step 4, which forgets the item, nobody is ever served, and `SoldOnce` still passes. The code shows why:
 
 ```text
 go2tla: the rules hold, but these conditions only ever went one way:
   shelf.go:15:5  s.left == 0  is never false
 ```
 
-Read each line as code the check says nothing about. If the rule depends on the other way, change `Setup`, the callers or a stub until both ways are taken. The list has no conditions of test files or library source, and only counts the comparisons with `nil` of errors that never came. It says which way a condition went, not that the callers met there, so it does not replace `Reached`. Where a state is missed, look here first for the reason.
+Without the line of Ann in `Actors`, the rule is about a sale that no caller makes:
+
+```text
+go2tla: the rules hold, but these parts of them read the same values in every state, or were never reached:
+  s.ann  is false wherever the rule reads it here, and no caller sets it
+    SoldOnce  shelf_go2tla_test.go:16:42  never came to  s.bob (16:51)
+```
+
+- **Parts of the rules**: a cause, and below it each place in a rule where it holds. "Never came to" means that no state got as far as the conditions behind it. Any other line has a condition that read the same values each time. The pass says little about these conditions; the rest of the rule may be at work. If a line is about a state you mean to check, change `Setup` or the callers until the rule gets there. If the code writes a count and restores it in one step, no state shows it: record the moment in a field of your own, as in step 4, or let the rule read a value that is there between two steps. A state that this scenario leaves out on purpose needs no change. The log stays silent where it is in doubt, so no line does not mean that a rule was tested.
+- **Only one way**: the check says nothing about the code on the other side. If a rule depends on that code, change `Setup`, the callers or a stub until both ways are taken.
+
+Each list is cut after ten lines, and some conditions are only counted. `GO2TLA_ONE_WAY=all` shows them all. The list says which way a condition went, not that the callers met there, so it does not replace `Reached`. Where a state is missed, look here first for the reason.
 
 ## 7. Add the control
 

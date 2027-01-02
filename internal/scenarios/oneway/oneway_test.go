@@ -18,14 +18,21 @@ type logged struct {
 	testing.TB
 	text   strings.Builder
 	failed bool
+	why    string
 }
 
-func (l *logged) Helper()         {}
-func (l *logged) Log(args ...any) { fmt.Fprintln(&l.text, args...) }
-func (l *logged) Fatal(...any)    { l.failed = true; runtime.Goexit() }
+func (l *logged) Helper()           {}
+func (l *logged) Log(args ...any)   { fmt.Fprintln(&l.text, args...) }
+func (l *logged) Fatal(args ...any) { l.failed, l.why = true, fmt.Sprint(args...); runtime.Goexit() }
 
 // verify runs Verify and returns what it logged, and whether it failed.
-func verify(t *testing.T, check go2tla.Scenario[*sale], opts ...go2tla.Option) (string, bool) {
+func verify[T any](t *testing.T, check go2tla.Scenario[T], opts ...go2tla.Option) (string, bool) {
+	t.Helper()
+	l := verified(t, check, opts...)
+	return l.text.String(), l.failed
+}
+
+func verified[T any](t *testing.T, check go2tla.Scenario[T], opts ...go2tla.Option) *logged {
 	t.Helper()
 	scenariotest.Checker(t)
 	l := &logged{TB: t}
@@ -35,7 +42,12 @@ func verify(t *testing.T, check go2tla.Scenario[*sale], opts ...go2tla.Option) (
 		check.Verify(l, opts...)
 	}()
 	<-done
-	return l.text.String(), l.failed
+	// The result is the same after a second run, so only this shows a defect of
+	// the log.
+	if strings.Contains(l.text.String(), "ran again without it") {
+		t.Errorf("the log stopped the check: %s", l.text.String())
+	}
+	return l
 }
 
 func one() *sale  { return &sale{shelf: newShelf(1)} }
@@ -56,6 +68,7 @@ func reserving(setup func() *sale) go2tla.Scenario[*sale] {
 
 func calling(callers ...func(*sale)) go2tla.Scenario[*sale] {
 	check := reserving(one)
+	check.Rules = map[string]func(*sale) bool{"Any": func(*sale) bool { return true }}
 	check.Actors = map[string]func(*sale){}
 	for i, call := range callers {
 		check.Actors[string(rune('A'+i))] = call
@@ -99,19 +112,19 @@ func TestWhatIsListed(t *testing.T) {
 		},
 		"an error that never comes": {
 			calling(func(s *sale) { s.checkout(5) }),
-			"  shelf.go:50:5  price > 100  is never true\n  shelf.go:64:19  price > 50  is never true\n  never evaluated: shelf.go:59:6\n  not listed: 2 comparisons of an error with nil that never saw an error\n",
+			"  shelf.go:50:5  price > 100  is never true\n  shelf.go:64:19  price > 50  is never true\n  not listed (GO2TLA_ONE_WAY=all lists every line): 2 comparisons of an error with nil that never saw an error, 1 condition in the code behind these\n",
 		},
 		"an error with a type of its own": {
 			calling(func(s *sale) { s.refund(5) }),
-			"  not listed: 1 comparison of an error with nil that never saw an error\n",
+			"  not listed (GO2TLA_ONE_WAY=all lists every line): 1 comparison of an error with nil that never saw an error\n",
 		},
 		"an error that always comes": {
 			calling(func(s *sale) { s.checkout(500) }),
-			"  shelf.go:50:5  price > 100  is never false\n  shelf.go:58:5  err != nil  is never false\n  shelf.go:59:6  errors.Is(err, errSoldOut)  is never false\n  never evaluated: shelf.go:64:19\n  not listed: 1 comparison of an error with nil that never saw an error\n",
+			"  shelf.go:50:5  price > 100  is never false\n  shelf.go:58:5  err != nil  is never false\n  shelf.go:59:6  errors.Is(err, errSoldOut)  is never false\n",
 		},
 		"cases of a switch": {
 			calling(func(s *sale) { s.sort(large, small) }),
-			"  shelf.go:84:7  k == own  is never true\n  not listed: 2 constant cases of a switch\n",
+			"  shelf.go:84:7  k == own  is never true\n  not listed (GO2TLA_ONE_WAY=all lists every line): 2 constant cases of a switch\n",
 		},
 		"a constant condition": {
 			calling(func(s *sale) { s.unlimited() }), "",
@@ -177,6 +190,41 @@ func TestAMissingAnswerIsSaid(t *testing.T) {
 	real := scenariotest.Checker(t)
 	fake := t.TempDir() + "/everystate"
 	script := "#!/bin/sh\nout=$('" + real + "' \"$@\")\ncode=$?\nprintf '%s\\n' \"$out\" | tail -n 1\nexit $code\n"
+	if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EVERYSTATE_BIN", fake)
+	got, failed := verify(t, reserving(one))
+	if failed || !strings.Contains(got, "missing or cannot be read") {
+		t.Errorf("failed: %v, got %s", failed, got)
+	}
+}
+
+// The short list counts the comparisons with an error that never came, and
+// what lies behind them. The full one has a line for each.
+func TestTheFullListLeavesNothingOut(t *testing.T) {
+	t.Setenv("GO2TLA_ONE_WAY", "all")
+	got, failed := verify(t, calling(func(s *sale) { s.checkout(5) }))
+	want := head + `  shelf.go:50:5  price > 100  is never true
+  shelf.go:64:19  price > 50  is never true
+go2tla: the rules hold, but these went one way too, and the short list leaves them out:
+  shelf.go:58:5  err != nil  is never true
+  shelf.go:59:6  errors.Is(err, errSoldOut)  is never evaluated
+  shelf.go:64:5  err == nil  is never false
+`
+	if failed || got != want {
+		t.Errorf("failed: %v, got\n%swant\n%s", failed, got, want)
+	}
+}
+
+// So must one that leaves out what a rule read.
+func TestAMissingValueIsSaid(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for the checker is a shell script")
+	}
+	real := scenariotest.Checker(t)
+	fake := t.TempDir() + "/everystate"
+	script := "#!/bin/sh\nout=$('" + real + "' \"$@\")\ncode=$?\nprintf '%s\\n' \"$out\" | grep -v GoOneWayValue\nexit $code\n"
 	if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}

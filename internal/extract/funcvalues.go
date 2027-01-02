@@ -246,7 +246,8 @@ func (l *lowerer) callValue(call *ast.CallExpr) {
 	outs := l.resultSlots(sig.Results())
 	end := l.label()
 	for _, c := range cands {
-		next := l.when(call.Pos(), boundFunc(value)+" = "+quote(c.name))
+		body := l.candidateBody(c)
+		next := l.when(call.Pos(), l.markedCallee(body, c.name, boundFunc(value)+" = "+quote(c.name)))
 		delete(l.results, call)
 		// A function that is already running, or a method of another
 		// package, ends the check where the value holds it, and only there.
@@ -261,7 +262,7 @@ func (l *lowerer) callValue(call *ast.CallExpr) {
 			l.mark(next)
 			continue
 		}
-		if why := l.tryCall(call, func() { l.runCandidate(call, c, value, sig) }); why != "" {
+		if why := l.tryCallee(call, body, func() { l.runCandidate(call, c, value, sig) }); why != "" {
 			l.emit(call.Pos(), "GoHalt(s, "+quote("the value holds "+c.name+", which the check cannot read ("+why+"), at "+l.position(call.Pos()).String())+")")
 			l.mark(next)
 			continue

@@ -89,8 +89,9 @@ func (s Scenario[T]) Check(ctx context.Context, opts ...Option) error {
 }
 
 // Verify runs [Scenario.Check] and fails t on any error. When the rules hold
-// it logs the conditions of the checked code that only ever went one way, also
-// where it then fails for a state in Reached. On a developer
+// it logs which of them no state put to the test, and the conditions of the
+// checked code that only ever went one way, also where it then fails for a
+// state in Reached. go test shows the log of a pass with -v. On a developer
 // machine it skips t when no checker is found and none can be fetched; in CI
 // (or with GO2TLA_REQUIRE_EVERYSTATE set) it fails t. See [ErrNoChecker].
 func (s Scenario[T]) Verify(t testing.TB, opts ...Option) {

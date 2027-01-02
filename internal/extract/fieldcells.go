@@ -108,13 +108,13 @@ func (l *lowerer) cellsOf(t types.Type) cellLayout {
 }
 
 func (l *lowerer) recordPlace(object string, t types.Type) place {
-	return place{object: object, typ: t, cells: l.cellsOf(t)}
+	return place{object: object, typ: t, cells: l.cellsOf(t), marks: l.callerMarks()}
 }
 
 // selectField follows a field into its cell or along the record. Keep
 // the original object for Go's nil check even across several cells.
 func (p *place) selectField(f *types.Var) {
-	p.typ = f.Type()
+	p.typ, p.last = f.Type(), f
 	cells := p.cells
 	p.cells = nil
 	for _, c := range cells {

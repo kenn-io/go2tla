@@ -80,7 +80,7 @@ func (s Scenario[T]) read(ctx context.Context) (*scenario, error) {
 		if _, ok := s.Rules[name]; ok {
 			return nil, fmt.Errorf("%q is in both Rules and Reached: give one of them another name", name)
 		}
-		found.reached[i].Name = name
+		found.reached[i].Name, found.reached[i].State = name, true
 		all = append(all, input{fmt.Sprintf("reached %q", name), s.Reached[name], &found.reached[i].Func})
 	}
 	for i, name := range slices.Sorted(maps.Keys(s.Stubs)) {

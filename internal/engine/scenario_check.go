@@ -6,13 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
 
 	"go.kenn.io/go2tla/internal/extract"
+	"go.kenn.io/go2tla/internal/oneway"
 	"go.kenn.io/go2tla/internal/reach"
 	"go.kenn.io/go2tla/internal/steptext"
 	"go.kenn.io/go2tla/internal/tla"
@@ -29,9 +32,51 @@ func contractName(module string) error {
 	return nil
 }
 
-// checkScenario reads a scenario, writes its modules beside a copy of the
+// checkScenario checks a scenario. A defect in the log must cost the log and not
+// the check, so where one may have stopped it, it runs again without the log.
+func checkScenario(ctx context.Context, r reader, contract string, opts []Option) error {
+	var o Options
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if o.OneWay == nil {
+		return searchScenario(ctx, r, contract, opts)
+	}
+	panicked, defect := true, ""
+	err := func() error {
+		defer func() {
+			if v := recover(); panicked {
+				defect = fmt.Sprint("panic: ", v)
+			}
+		}()
+		err := searchScenario(ctx, r, contract, opts)
+		panicked = false
+		return err
+	}()
+	failure, stopped := errors.AsType[*checkerFailure](err)
+	stopped = stopped && failure.marked
+	if !panicked && (!stopped || ctx.Err() != nil) {
+		return err
+	}
+	again := searchScenario(ctx, r, contract, append(slices.Clip(opts), OneWay(nil)))
+	if stopped {
+		if ctx.Err() != nil {
+			return err // the second run says nothing
+		}
+		if f, ok := errors.AsType[*checkerFailure](again); ok && f.status == failure.status {
+			// The rule or the code did it, and the first model tells no more.
+			os.RemoveAll(failure.dir)
+			return again
+		}
+		defect = failure.Error()
+	}
+	*o.OneWay = oneway.Report{Defect: defect}
+	return again
+}
+
+// searchScenario reads a scenario, writes its modules beside a copy of the
 // contract, runs the checker and says what it found.
-func checkScenario(ctx context.Context, r reader, contract string, opts []Option) (err error) {
+func searchScenario(ctx context.Context, r reader, contract string, opts []Option) (err error) {
 	ctx, check := startCheck(ctx, contract)
 	defer func() { check.close(err) }()
 	if err := check.configure(opts); err != nil {
@@ -91,6 +136,9 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		return err
 	}
 	report, err := check.run(ctx, p.Flow(contractModule, defs+reached.Definitions()+marks))
+	if failure, ok := errors.AsType[*checkerFailure](err); ok {
+		failure.marked = p.Marks().Len() > 0
+	}
 	if err == nil && check.oneWay != nil {
 		*check.oneWay = p.Marks().Read(report.printed)
 	}

@@ -839,18 +839,39 @@ A `Scenario` can pass even when the same rule fails in Go. Check these assumptio
 
 ### Conditions that only went one way
 
-When `Verify` on `Scenario` or `SourceScenario` finishes the search and the rules hold, it logs conditions of the checked code that only went one way. A pass says nothing about the code behind the other way. When it fails on a state in `Reached`, the list can show why that state was missed. For a five-item shelf with two callers taking one each:
+When the rules hold, `Verify` on `Scenario` or `SourceScenario` logs this, also when a `Reached` state was missed, where it can show why. It only informs: it never fails a test, changes a result or alters how a rule is evaluated. `Check` and `ExpectViolation` log nothing. Nor does `Verify` after a broken rule, a deadlock, a panic or a stopped search, which did not see every order. `go test` shows the log of a passing test only with `-v`. Run a new check once with `-v` and read it, even if a make target or CI omits `-v`.
+
+First come conditions in `Rules` at which a rule can return false:
+
+```text
+go2tla: the rules hold, but these parts of them read the same values in every state, or were never reached:
+  p.running  is 0 wherever the rule reads it here, though the code writes it at  pool.go:14:2, pool.go:15:2
+    AtMostOne  pool_test.go:10:41  p.running <= 1
+    WithinLimit  pool_test.go:9:41  p.running <= p.limit
+  p.closed  is false wherever the rule reads it here, and no caller sets it
+    ClosedIsIdle  pool_test.go:12:43  never came to  p.running == 0 (12:55)
+```
+
+Each cause stands above its places: the rule, the position, and the condition, or `never came to` with the conditions not reached from there and their line and column. A line covers that place only. The rest of the rule may be tested, and another place may read the value differently.
+
+- **A count.** A whole-number field of an object, changed by `++`, `--`, `+=`, `-=`, `n = n + x` or `n = n - x`, had its first value each time the rule read it there. `running` rises and falls in one step. Left out are comparisons with `<`, `<=`, `>` or `>=` that one step more would turn, or of two counts that both move, and counts first read after the start, as in an object a caller made or after `go2tla.Done`.
+- **A value nobody sets.** No caller has code that sets it. These causes come last. A condition that can break the rule is named only while the value is 0, false, nil or empty, since anything else is a choice of `Setup`, such as a limit of 2. As the reason why another condition was not reached, any such value counts.
+- **An empty loop.** A `go2tla.All` loop had no object.
+
+It is silent in doubt: where code could set a value and did not, as a flag that marks a fault; for a count, an empty loop or a value of a loop's object behind a condition that went both ways, which hides states and objects; where a caller puts another object on the way to the value; for `sold > limit && open` when the first never held, since the lock may prevent it; for map entries, which a copy of the map may write, and values it does not follow (durations, `go2tla.Done`, fields of a struct type without a name, and numbers and texts where the check may not know one); and for conditions of nested `go2tla.All` loops read in another order than Go. Silence does not mean a rule was tested; `Reached` shows that a state was reached. Rules of a TLA+ contract and `Reached` functions are not covered.
+
+Then come conditions of the callers' code:
 
 ```text
 go2tla: the rules hold, but these conditions only ever went one way:
   shelf.go:27:5  s.left == 0  is never true
 ```
 
-`go test` shows a passing test's log only with `-v`. It is information and never fails a test or changes the result. `Check` and `ExpectViolation` do not produce it. A broken rule, deadlock, panic or stopped check logs no list, because the search did not see every order.
+No order took the other way, so the pass says nothing about the code behind it. `is never evaluated` means no caller reached it, and is omitted where another listed condition explains it. Conditions count across all callers. They appear in source order within three groups: never true, then never false, then never evaluated.
 
-`is never true` and `is never false` mean an evaluated condition always gave the other value. `never evaluated` means no caller reached it (one line, position only). Conditions count across callers: one taken both ways is not listed.
+Covered are `if` and `for` conditions, cases of a `switch` with or without a value, and each `&&` or `||` operand in them. Not covered are `select`, type switches, `range`, other boolean expressions, code in `_test.go` files (stubs too), followed library source, constant conditions and those only `Setup` runs. The last line, `not listed:`, counts comparisons of an error with `nil` that never saw an error (an error that always comes is listed); other comparisons with `nil`; constant `switch` cases; conditions behind these; and conditions in functions no caller came to, as one that fits a callback but is never passed.
 
-It looks at `if` and `for` conditions, the cases of a `switch` with or without a value, and each operand of `&&` and `||` in them. It does not look at `select`, a type switch, `range` or a boolean expression anywhere else, such as in an assignment. Error comparisons with `nil` that never saw an error and constant `switch` cases are counted on a last `not listed:` line; an error that always comes is listed. Omitted: conditions in `_test.go` files (stubs and callers too) or followed library source, constant conditions and those only `Setup` runs. If the checker's answer is missing or unreadable, the log says so instead of showing nothing.
+Each part shows at most ten places or conditions and counts any missing. `GO2TLA_ONE_WAY=all` shows every line, also those otherwise only counted or left out. If the checker's answer is missing or unreadable, the log says so. When the checker stops with an error or go2tla panics while the log is on, the check may run once more without the log. If that run finishes without the same stop, the log says that the check ran again without it, and how the first run stopped. A rule that loops over pairs of objects takes longer with the log. In our runs with 30 objects it took two to three times as long.
 
 ### Calls outside the package
 
