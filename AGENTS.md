@@ -10,7 +10,8 @@ Never make a release on your own. A release, which includes a version tag, requi
 
 ## Tools and tests
 
-- `mise install` puts the pinned Go and `everystate` on `PATH`. `go run ./cmd/go2tla doctor` says which checker a check runs. Without the pinned release on `PATH`, go2tla fetches its own copy into your cache directory, as it does for a user.
+- `mise install` installs the pinned Go and `everystate`, and a shell with [mise activated](https://mise.jdx.dev/getting-started.html#activate-mise) has them on `PATH`. `go run ./cmd/go2tla doctor` says which checker a check runs. Without the pinned release on `PATH`, go2tla fetches its own copy into your cache directory, as it does for a user.
+- A tool in your global mise config that no lockfile covers makes `mise install` fail here, even if it is installed. Run `mise settings set locked_scopes project` once to exempt your own tools.
 - Use the inherited `PATH` for Go and Everystate, including in scratch copies. If a tool is missing, tell the user which command needs it. Do not locate another executable, change `PATH`, or override `EVERYSTATE_BIN` to run the check.
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml) defines the checks a pull request must pass. Run the same commands before you push.
 - A test that needs the checker skips when there is none and it cannot be fetched. With `CI` set it fails instead. To confirm that your change ran the checker, run `CI=true go test -count=1 -v ./...` and read the output for `--- SKIP`.
@@ -46,14 +47,15 @@ Never make a release on your own. A release, which includes a version tag, requi
 
 ## A new Everystate release
 
-Renovate opens one pull request that changes `release.go`, `mise.toml` and the docs that name the release. It leaves text that reports a run, such as the excerpts in `examples/*/README.md`, so run those examples again on its branch. To move the release by hand, run this from the root of the repository:
+Renovate opens one pull request that changes `release.go`, `mise.toml`, `mise.lock` and the docs that name the release. It leaves text that reports a run, such as the excerpts in `examples/*/README.md`, so run those examples again on its branch. To move the release by hand, run this from the root of the repository:
 
 ```sh
 go run ./internal/everystate/pin 0.4.14
+mise lock
 mise install
 ```
 
-The first command fetches every file of that release and writes the version and the checksums into `release.go` and `mise.toml`. Without a version the command changes nothing and fails where a file on GitHub, `release.go` and `mise.toml` disagree. CI runs it so. It does not write the docs: find the old number with `git grep` and change it there.
+The first command fetches every file of that release and writes the version and the checksums into `release.go` and `mise.toml`. Without a version the command changes nothing and fails where a file on GitHub, `release.go` and `mise.toml` disagree. CI runs it so. `mise lock` writes the new checksums into `mise.lock`, and mise refuses to install a version that is not in that file. Neither command writes the docs: find the old number with `git grep` and change it there.
 
 Read what changed between the two releases before you merge. Look for a missed violation that was fixed, since a user of the older go2tla may have a wrong pass: say so in the pull request. Look for input that is refused now, and run the whole suite.
 

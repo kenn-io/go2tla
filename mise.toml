@@ -1,6 +1,19 @@
-# `mise install` puts the model checker on PATH. Check and Verify run it while
+# `mise install` installs the model checker, and a shell with mise activated has it on PATH. Check and Verify run it while
 # it is the release go2tla.Version names, and fetch their own if it is not.
 # `go run ./internal/everystate/pin` writes and checks this pin.
+
+# The oldest release tested that reads this lockfile format.
+min_version = "2026.11.16"
+
+[settings]
+locked = true
+lockfile = true
+lockfile_platforms = ["linux-x64", "linux-arm64", "macos-x64", "macos-arm64", "windows-x64", "windows-arm64"]
+
 [tools]
 go = "1.27.5"
-"github:mattzcarey/everystate" = "0.4.14"
+
+# Everystate has no ARM64 build for Windows, which can run the x64 one.
+[tools."github:mattzcarey/everystate"]
+version = "0.4.14"
+platforms.windows-arm64 = { asset_pattern = "everystate-win32-x64.tar.gz" }

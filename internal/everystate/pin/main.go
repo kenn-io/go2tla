@@ -26,7 +26,7 @@ const (
 var (
 	constant = regexp.MustCompile(`(const Version = ")([^"]+)(")`)
 	line     = regexp.MustCompile(`(\{"(everystate-[^"]+\.tar\.gz)", ")(v[^"]+)(", ")([0-9a-f]*)("\})`)
-	pin      = regexp.MustCompile(`("github:mattzcarey/everystate" = ")([^"]+)(")`)
+	pin      = regexp.MustCompile(`(\[tools\."github:mattzcarey/everystate"\]\r?\nversion = ")([^"]+)(")`)
 	number   = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 )
 

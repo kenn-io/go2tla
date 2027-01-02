@@ -25,20 +25,17 @@ This TLA+ contract and `everystate conform` check cover **only the Request chang
 
 ## Run the check
 
-From this directory, replay the shortest recorded counterexample with Everystate 0.4.14. It matches the first two observations and rejects the refresh at line 3 with exit status `20`:
+From this directory, in a shell with [mise activated](https://mise.jdx.dev/getting-started.html#activate-mise), replay the shortest recorded counterexample with Everystate 0.4.14. It matches the first two observations and rejects the refresh at line 3 with exit status `20`:
 
 ```sh
-mise x 'github:mattzcarey/everystate@0.4.14' -- \
-  everystate conform -json -trace traces/ci-empty.jsonl ReviewDraft.tla
+mise install
+everystate conform -json -trace traces/ci-empty.jsonl ReviewDraft.tla
 ```
-
-(If `everystate` is already on `PATH`, omit the `mise x ... --` prefix.)
 
 To capture and check fresh traces, use a Forge checkout with its frontend dependencies and Playwright Chromium installed. Set `EVERYSTATE_BIN` if the executable is outside your `PATH`:
 
 ```sh
-FORGE_DIR=/path/to/forge \
-  mise x 'github:mattzcarey/everystate@0.4.14' -- ./check.sh
+FORGE_DIR=/path/to/forge ./check.sh
 ```
 
 The script runs all four scenarios in a temporary directory inside Forge's frontend source tree so Vitest uses Forge's normal Svelte compiler and browser dependencies, then checks each fresh trace against `ReviewDraft.tla` and exits `20` if any trace violates the rule. On pre-fix Forge `6562622b`, the two CI cases with inferred repository ID exit `20`; on Forge `d3671044b`, all four freshly recorded traces conformed.

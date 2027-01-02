@@ -44,9 +44,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # mise.toml pins Go and Everystate, the model checker. With CI set, a
-      # test that needs the checker fails when it is missing instead of
-      # skipping, so the tests cannot pass without this step.
+      # mise.toml and mise.lock pin Go and Everystate, the model checker. With
+      # CI set, a test that needs the checker fails when it is missing instead
+      # of skipping, so the tests cannot pass without this step.
       - name: Install mise tools
         uses: jdx/mise-action@v5.2.7
         with:
@@ -140,12 +140,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Go alone
+      # This job tests a machine without the checker, so it turns Everystate off.
+      - name: Set up Go alone
         uses: jdx/mise-action@v5.2.7
+        env:
+          MISE_ENABLE_TOOLS: go
         with:
-          cache: true
-          install: true
-          install_args: go
+          # A restored cache can hold Everystate's shim.
+          add_shims_to_path: false
 
       - name: Fetch the checker and run it
         run: |
