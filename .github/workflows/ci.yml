@@ -53,7 +53,7 @@ jobs:
           cache: true
           install: true
 
-      - uses: kenn-io/kit/.github/actions/kit-retry@v0.86.0
+      - uses: kenn-io/kit/.github/actions/kit-retry@v0.88.0
 
       - name: Download modules
         run: kit-retry 3 5 go mod download
