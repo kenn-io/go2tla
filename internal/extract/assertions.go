@@ -66,14 +66,6 @@ func (l *lowerer) implementer(pos token.Pos, box string, t types.Type, asks stri
 	n := strconv.Itoa(k + 1)
 	name := types.TypeString(t, l.qualify)
 	l.halts(pos, "GoAsk"+n+"("+boxedType(box)+")", asks+" whether a value of another package has the methods of "+name+", and the check does not know its type: give the call that made it a stub,")
-	// The model makes fmt.Errorf's error of one kind, where Go gives an
-	// error with no Unwrap method for a format with no %w. The kind keeps
-	// what it wraps, nil there, and also for a %w given nil, which Go's
-	// Unwrap gives back. Where the two answer differently, a nil there
-	// ends the check.
-	if errors := errorsImplementing(iface); errors.wrapped && !errors.plain {
-		l.halts(pos, boxedType(box)+" = "+quote(wrapSite)+" /\\ s.h["+boxedValue(box)+"].w = "+nilBox, asks+" whether an error fmt.Errorf made with no %w, or with a nil one, has the methods of "+name+", and the check does not tell the two apart,")
-	}
 	return "GoImpl" + n + "(" + boxedType(box) + ")"
 }
 
@@ -115,6 +107,7 @@ func (p *Program) implementations() string {
 		add(errorSite, errors.plain)
 		add(wrapSite, errors.wrapped)
 		add(joinSite, errors.joined)
+		add(wrapsSite, errors.joined)
 		// Every error is an error.
 		if types.Implements(errorType, iface) {
 			add(outsideError, true)
@@ -134,10 +127,10 @@ func (l *lowerer) libraryErrorMethod(call *ast.CallExpr, fn *types.Func, iface *
 	}
 	pos := call.Pos()
 	l.approximate(call)
-	next := l.when(pos, boxedType(box)+" \\in {"+quote(errorSite)+", "+quote(wrapSite)+", "+quote(joinSite)+"}")
+	next := l.when(pos, boxedType(box)+" \\in "+madeErrors)
 	switch {
 	case fn.Name() == "Error":
-		l.halts(pos, boxedType(box)+" # "+quote(errorSite)+" /\\ ~s.h["+boxedValue(box)+"].k", "the text of this error comes from an error whose Error the check does not run,")
+		l.halts(pos, "~s.h["+boxedValue(box)+"].k", "the text of this error comes from an error whose Error the check does not run,")
 		l.update(pos, write(outs[0])+" = s.h["+boxedValue(box)+"][\"s\"]")
 		l.jump(pos, end)
 	case fn.Name() == "Unwrap" && errors.wrapped:

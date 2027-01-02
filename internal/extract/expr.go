@@ -1328,8 +1328,8 @@ func (l *lowerer) equal(pos token.Pos, t types.Type, k kind, a, b string) string
 		l.halts(pos, "(("+boxedType(a)+" = "+v+" /\\ "+boxedType(b)+` # "") \/ (`+boxedType(b)+" = "+v+" /\\ "+boxedType(a)+` # ""))`, "this == or != compares a value a call outside the package returned in an interface, whose identity the check does not know: give the call a stub,")
 		if empty := t.Underlying().(*types.Interface).Empty(); empty || isContext(t) {
 			// The model holds every context of a library as one value.
-			ctx := quote(contextType)
-			l.halts(pos, "(("+boxedType(a)+" = "+ctx+" /\\ "+boxedType(b)+` # "") \/ (`+boxedType(b)+" = "+ctx+" /\\ "+boxedType(a)+` # ""))`, "this == or != compares a context with another value, and the check does not know which call made it: compare it with nil, or keep what tells the two apart in a variable,")
+			ctx := contextTypes
+			l.halts(pos, "(("+boxedType(a)+" \\in "+ctx+" /\\ "+boxedType(b)+` # "") \/ (`+boxedType(b)+" \\in "+ctx+" /\\ "+boxedType(a)+` # ""))`, "this == or != compares a context with another value, and the check does not know which call made it: compare it with nil, or keep what tells the two apart in a variable,")
 		}
 		// Two structs in interfaces compare their interface fields too.
 		l.checkComparison(pos, c, "this == or != compares structs in interfaces whose fields hold an error or a value of unknown identity, or compares a time.Time: compare the fields separately and use Equal for times,")

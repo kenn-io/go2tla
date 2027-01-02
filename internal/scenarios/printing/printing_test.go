@@ -91,15 +91,14 @@ func TestAMadeUpTextGoesEitherWay(t *testing.T) {
 	if !b.ok {
 		t.Fatal("Go gives false, and the fixture is written for true")
 	}
-	// The type of an error Errorf made is made up too, and a made-up
-	// text never equals a text the code writes: Go's answer here is lost.
+	// The type of an error Errorf made is known.
 	b = fresh()
 	b.wrappedType()
 	if !b.ok {
 		t.Fatal("Go names the error's type otherwise")
 	}
-	scenariotest.Breaks(t, fresh, (*box).wrappedType, "OK", isOK)
-	scenariotest.Verify(t, fresh, (*box).wrappedType, "NotOK", notOK)
+	scenariotest.Verify(t, fresh, (*box).wrappedType, "OK", isOK)
+	scenariotest.Breaks(t, fresh, (*box).wrappedType, "NotOK", notOK)
 	scenariotest.Verify(t, fresh, (*box).pointers, "OK", isOK)
 	scenariotest.Breaks(t, fresh, (*box).pointers, "NotOK", notOK)
 }

@@ -22,15 +22,39 @@ import (
 //     and elements (see collections.go).
 //   - time: times and durations are computed (see times.go and spans.go).
 
-// contextType is the type of a context the library makes, whichever call makes
-// it. The model does not know which one it is, so a comparison ends the check
-// (see comparisons).
-const contextType = "context.backgroundCtx"
+// The types of the contexts the library makes. Two contexts have no identity in
+// the model, so a comparison ends the check (see comparisons).
+const (
+	backgroundContext = "context.backgroundCtx"
+	todoContext       = "context.todoCtx"
+	valueContext      = "*context.valueCtx"
+	cancelContext     = "*context.cancelCtx"
+	timerContext      = "*context.timerCtx"
+	// outsideContext stands for the type of a context that another package
+	// gives. It also stands for that of one made with a timeout whose parent may
+	// have a deadline: Go makes a *context.cancelCtx where that is sooner.
+	outsideContext = "context of another package"
+)
+
+// contextTypes are all of them, and emptyContexts those with no deadline.
+var (
+	emptyContexts = "{" + quote(backgroundContext) + ", " + quote(todoContext) + "}"
+	contextTypes  = "{" + quote(backgroundContext) + ", " + quote(todoContext) + ", " + quote(valueContext) + ", " + quote(cancelContext) + ", " + quote(timerContext) + ", " + quote(outsideContext) + "}"
+)
+
+// MadeContext reports a type the model gives to a context.
+func MadeContext(name string) bool { return strings.Contains(contextTypes, quote(name)) }
+
+// boxContext gives a context of a type the library makes.
+func (l *lowerer) boxContext(kind, carried string) string {
+	l.boxKind(kind)
+	return boxValue(kind, carried)
+}
 
 // madeContext is a context another package gives. It may hold values the
 // check does not know, which one last entry stands for: its key is nil, which
 // context.WithValue does not take.
-var madeContext = boxValue(contextType, "<<[key |-> "+nilBox+", value |-> "+unknownCarried+"]>>")
+var madeContext = boxValue(outsideContext, "<<[key |-> "+nilBox+", value |-> "+unknownCarried+"]>>")
 
 // unknownCarried is what a lookup finds in it.
 var unknownCarried = boxValue(outsideValue, quote("{unknown value of a context}"))
@@ -135,8 +159,11 @@ func (l *lowerer) resultType(call *ast.CallExpr, n int) types.Type {
 func (l *lowerer) contextFunction(call *ast.CallExpr, name string) bool {
 	switch name {
 	case "Background", "TODO":
-		l.boxKind(contextType)
-		l.give(call, l.resultType(call, 0), boxValue(contextType, "<<>>"))
+		kind := backgroundContext
+		if name == "TODO" {
+			kind = todoContext
+		}
+		l.give(call, l.resultType(call, 0), l.boxContext(kind, "<<>>"))
 	case "WithValue":
 		if len(call.Args) != 3 {
 			return false
@@ -147,7 +174,7 @@ func (l *lowerer) contextFunction(call *ast.CallExpr, name string) bool {
 		// Go checks the key's type here. It compares the key only on lookup.
 		l.panics(call.Pos(), boxedType(k)+` = ""`, "panic: nil key")
 		l.panics(call.Pos(), boxedType(k)+" \\in GoUncomparable", "panic: key is not comparable")
-		l.give(call, l.resultType(call, 0), boxValue(contextType, "<<[key |-> "+k+", value |-> "+v+"]>> \\o "+boxedValue(parent)))
+		l.give(call, l.resultType(call, 0), l.boxContext(valueContext, "<<[key |-> "+k+", value |-> "+v+"]>> \\o "+boxedValue(parent)))
 	case "WithCancel", "WithTimeout", "WithDeadline", "WithCancelCause", "WithTimeoutCause", "WithDeadlineCause":
 		if name != "WithCancel" && name != "WithCancelCause" {
 			l.timeouts(func(u *timeoutUse) { u.made = true })
@@ -156,8 +183,8 @@ func (l *lowerer) contextFunction(call *ast.CallExpr, name string) bool {
 		if withCause && len(call.Args) != 3 {
 			return false
 		}
-		// The context is never done, so it is its parent, and its cancel
-		// does nothing.
+		// The context is never done, so it holds what its parent does, and its
+		// cancel does nothing.
 		parent := l.parent(call)
 		if withCause {
 			cause := call.Args[2]
@@ -166,8 +193,16 @@ func (l *lowerer) contextFunction(call *ast.CallExpr, name string) bool {
 				l.carry(cause) // for the checks Go makes there
 			}
 		}
+		made := l.boxContext(cancelContext, boxedValue(parent))
+		switch {
+		case name == "WithCancel" || name == "WithCancelCause":
+		case l.noDeadline(call.Args[0]):
+			made = l.boxContext(timerContext, boxedValue(parent))
+		default:
+			made = "(IF " + boxedType(parent) + " \\in " + emptyContexts + " THEN " + l.boxContext(timerContext, boxedValue(parent)) + " ELSE " + l.boxContext(outsideContext, boxedValue(parent)) + ")"
+		}
 		ctx, cancel := l.local("context", l.resultType(call, 0)), l.local("cancel", l.resultType(call, 1))
-		l.update(call.Pos(), write(ctx)+" = "+parent, write(cancel)+" = "+noopFunc)
+		l.update(call.Pos(), write(ctx)+" = "+made, write(cancel)+" = "+noopFunc)
 		l.setResults(call, ctx, cancel)
 	case "Cause":
 		l.asksTimeout(call)
@@ -179,12 +214,22 @@ func (l *lowerer) contextFunction(call *ast.CallExpr, name string) bool {
 	return true
 }
 
+// noDeadline reports a parent written as context.Background() or context.TODO().
+func (l *lowerer) noDeadline(parent ast.Expr) bool {
+	call, ok := ast.Unparen(parent).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	fn := l.functionOf(call.Fun)
+	return fn != nil && packagePath(fn.Pkg()) == "context" && (fn.Name() == "Background" || fn.Name() == "TODO") && l.stubFor(fn) == nil
+}
+
 // parent reads the parent context of a call of context, which Go stops the
 // program on where it is nil, and which must be one the library made.
 func (l *lowerer) parent(call *ast.CallExpr) string {
 	p := l.value(call.Args[0], l.info.TypeOf(call.Args[0]))
 	l.panics(call.Pos(), boxedType(p)+` = ""`, "panic: cannot create context from nil parent")
-	l.halts(call.Pos(), boxedType(p)+" # "+quote(contextType), "the parent context is of a type the check does not read,")
+	l.halts(call.Pos(), boxedType(p)+" \\notin "+contextTypes, "the parent context is of a type the check does not read,")
 	return p
 }
 
@@ -193,7 +238,7 @@ func (l *lowerer) parent(call *ast.CallExpr) string {
 var contextValue = `RECURSIVE GoContextValue(_, _)
 GoContextValue(items, k) ==
   IF items = <<>> THEN [c |-> GoDifferent, v |-> ` + nilBox + `]
-  ELSE IF GoTypeOf(Head(items).key) = "" THEN [c |-> GoDifferent, v |-> Head(items).value]
+  ELSE IF GoTag(Head(items).key) = "" THEN [c |-> GoDifferent, v |-> Head(items).value]
   ELSE LET item == Head(items)
            c == GoBoxCompare(item.key, k)
        IN IF c.blind \/ c.bad # "" \/ c.eq THEN [c |-> c, v |-> item.value]
@@ -255,7 +300,7 @@ func (l *lowerer) asksCause(call *ast.CallExpr) {
 // library made: it is never done, and Value finds what WithValue added.
 func (l *lowerer) contextMethod(call *ast.CallExpr, fn *types.Func, box string) bool {
 	anyType := types.Universe.Lookup("any").Type()
-	l.halts(call.Pos(), boxedType(box)+" # "+quote(contextType), "the context is of a type the check does not read,")
+	l.halts(call.Pos(), boxedType(box)+" \\notin "+contextTypes, "the context is of a type the check does not read,")
 	if fn.Name() != "Value" {
 		l.asksTimeout(call)
 	}

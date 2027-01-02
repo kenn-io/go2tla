@@ -143,6 +143,10 @@ func checkScenario(ctx context.Context, r reader, contract string, opts []Option
 		if v.status == "error" && strings.Contains(v.message, extract.UnknownEntry) {
 			return unfinished("a rule reads a time or a duration under a key a map does not hold, and a call of another package gives such a map, whose other keys the check does not know: read it in the code as v, ok := m[k], and keep the answer for the rule, or give the call a stub.")
 		}
+		// A contract asked for the type of a context the check does not know.
+		if v.status == "error" && strings.Contains(v.message, extract.UnknownType) {
+			return unfinished("a rule asks GoTypeOf for the type of a context that the check does not know, which the code may get at " + strings.Join(p.UnknownContexts(), ", ") + ": leave its type out of the rule, or give the call a stub. To ask only whether it is nil, compare it with <<\"\", \"\">>.")
+		}
 		// A rule asked for a duration only the machine's clock knows.
 		if v.status == "error" && strings.Contains(v.message, extract.UnknownDuration) {
 			return unfinished("a rule reads a duration that depends on how much time passes between two readings of the clock, which the check does not know: compare it in the code, and keep the answer for the rule, or give time.Now a stub that returns a time of your own, as time.Unix(1000, 0).")

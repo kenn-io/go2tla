@@ -39,14 +39,41 @@ func boxValue(name, value string) string {
 }
 
 // boxedType and boxedValue read the two parts of an interface value.
-func boxedType(box string) string  { return "GoTypeOf(" + box + ")" }
+func boxedType(box string) string  { return "GoTag(" + box + ")" }
 func boxedValue(box string) string { return "GoValueOf(" + box + ")" }
 
-// boxParts gives a contract and the model the same names for the parts.
-const boxParts = `\* The type an interface holds, as Go prints it with %T, and its value.
-GoTypeOf(x) == x[1]
-GoValueOf(x) == x[2]
-`
+// boxTag reads the type of an interface for the model itself, which also asks for
+// one it does not know.
+const boxTag = "\\* The name the model has for the type an interface holds.\nGoTag(x) == x[1]\n"
+
+// boxParts gives a contract the parts of an interface. Where the program may hold
+// a context whose type the check does not know, asking for that type ends the
+// check: a rule that says it is not some type would hold for no reason.
+func (p *Program) boxParts() string {
+	of := "x[1]"
+	if len(p.UnknownContexts()) > 0 {
+		of = "IF x[1] = " + quote(outsideContext) + " THEN Assert(FALSE, " + quote(UnknownType) + ") ELSE x[1]"
+	}
+	return "\\* The type an interface holds, as Go prints it with %T, and its value.\nGoTypeOf(x) == " + of + "\nGoValueOf(x) == x[2]\n"
+}
+
+// UnknownType is what the checker says where a contract asks for such a type.
+const UnknownType = "GoTypeOf: a context whose type the check does not know"
+
+// UnknownContexts gives the places in the code that may get such a context.
+func (p *Program) UnknownContexts() []string {
+	// No text of the program holds this: its quotes are escaped.
+	made := strings.TrimSuffix(boxValue(outsideContext, ""), ">>")
+	var places []string
+	for _, r := range p.routines {
+		for _, in := range r.instrs {
+			if at := in.pos.String(); strings.Contains(in.body, made) && !slices.Contains(places, at) {
+				places = append(places, at)
+			}
+		}
+	}
+	return places
+}
 
 // nilBox is the nil interface.
 var nilBox = boxValue("", `""`)
@@ -412,19 +439,18 @@ RECURSIVE GoBoxCompare(_, _)
 	for i, t := range p.boxes {
 		name := "GoCompare" + strconv.Itoa(i+1)
 		fmt.Fprintf(&b, "%s(x, y) == [eq |-> %s, bad |-> %s, blind |-> %s]\n", name, t.eq, t.bad, t.blind)
-		cases = append(cases, "GoTypeOf(a) = "+quote(t.name)+" -> "+name+"(GoValueOf(a), GoValueOf(b))")
+		cases = append(cases, "GoTag(a) = "+quote(t.name)+" -> "+name+"(GoValueOf(a), GoValueOf(b))")
 	}
 	// A value the outside policy made up has no known identity, and neither has
-	// a context: the model holds one from context.TODO, from WithCancel or from
-	// a library as the one of context.Background. Each can still be compared
+	// a context: the model holds what it carries, and not which one it is. Each can still be compared
 	// with nil.
 	fmt.Fprintf(&b, `GoDifferent == [eq |-> FALSE, bad |-> "", blind |-> FALSE]
 GoBoxCompare(a, b) ==
-  IF GoTypeOf(a) = "" \/ GoTypeOf(b) = "" THEN [eq |-> GoTypeOf(a) = GoTypeOf(b), bad |-> "", blind |-> FALSE]
-  ELSE IF GoTypeOf(a) \in {%[1]s, %[2]s, %[3]s} \/ GoTypeOf(b) \in {%[1]s, %[2]s, %[3]s} THEN [eq |-> FALSE, bad |-> "", blind |-> TRUE]
-  ELSE IF GoTypeOf(a) # GoTypeOf(b) THEN GoDifferent
-  ELSE IF GoTypeOf(a) \in GoUncomparable THEN [eq |-> FALSE, bad |-> "panic: runtime error: comparing uncomparable type " \o GoTypeOf(a), blind |-> FALSE]
-`, quote(outsideError), quote(outsideValue), quote(contextType))
+  IF GoTag(a) = "" \/ GoTag(b) = "" THEN [eq |-> GoTag(a) = GoTag(b), bad |-> "", blind |-> FALSE]
+  ELSE IF GoTag(a) \in {%[1]s, %[2]s} \cup %[3]s \/ GoTag(b) \in {%[1]s, %[2]s} \cup %[3]s THEN [eq |-> FALSE, bad |-> "", blind |-> TRUE]
+  ELSE IF GoTag(a) # GoTag(b) THEN GoDifferent
+  ELSE IF GoTag(a) \in GoUncomparable THEN [eq |-> FALSE, bad |-> "panic: runtime error: comparing uncomparable type " \o GoTag(a), blind |-> FALSE]
+`, quote(outsideError), quote(outsideValue), contextTypes)
 	if len(cases) == 0 {
 		b.WriteString("  ELSE GoDifferent\n")
 	} else {

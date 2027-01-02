@@ -466,7 +466,7 @@ func (l *lowerer) anyValues(t types.Type) []string {
 		}
 		if isContext(t) {
 			// A context another package gives is one that is never done.
-			l.boxKind(contextType)
+			l.boxKind(outsideContext)
 			l.boxKind(outsideValue)
 			return []string{madeContext}
 		}
@@ -1380,7 +1380,7 @@ func (l *lowerer) fillOne(call *ast.CallExpr, e ast.Expr) {
 		}
 		halt := "GoHalt(s, " + quote("the "+types.TypeString(t, l.qualify)+" "+types.ExprString(e)+" holds a type other than "+strings.Join(names, " or ")+found+" at "+l.position(pos).String()) + ")"
 		var b strings.Builder
-		b.WriteString("LET filled == " + box + ` IN IF GoTypeOf(filled) = "" \/ GoValueOf(filled) = "" THEN {` + kept + "}")
+		b.WriteString("LET filled == " + box + ` IN IF GoTag(filled) = "" \/ GoValueOf(filled) = "" THEN {` + kept + "}")
 		for i, h := range held {
 			elem := h.Underlying().(*types.Pointer).Elem()
 			if l.madeMap(elem) {
@@ -1389,7 +1389,7 @@ func (l *lowerer) fillOne(call *ast.CallExpr, e ast.Expr) {
 				// other code may hold, and the check does not follow that.
 				cell := "s.h[GoValueOf(filled)]" + l.cellField(elem)
 				added := "GoHalt(s, " + quote(types.ExprString(call.Fun)+" adds entries to the "+types.TypeString(elem, l.qualify)+" that "+types.ExprString(e)+" points to, which is not nil, at "+l.position(pos).String()+", and the check does not follow what it adds") + ")"
-				b.WriteString(" ELSE IF GoTypeOf(filled) = " + quoted[i] + " THEN (IF " + cell + ` = "" THEN ` + l.agreeing(fresh[i:i+1], []outcome{{state: kept}, {after("!.h[GoValueOf(filled)]" + l.cellField(elem) + " = " + fresh[i]), fresh[i : i+1]}}) + " ELSE " + added + ")")
+				b.WriteString(" ELSE IF GoTag(filled) = " + quoted[i] + " THEN (IF " + cell + ` = "" THEN ` + l.agreeing(fresh[i:i+1], []outcome{{state: kept}, {after("!.h[GoValueOf(filled)]" + l.cellField(elem) + " = " + fresh[i]), fresh[i : i+1]}}) + " ELSE " + added + ")")
 				continue
 			}
 			if len(l.cellsOf(elem)) > 0 {
@@ -1397,7 +1397,7 @@ func (l *lowerer) fillOne(call *ast.CallExpr, e ast.Expr) {
 				return
 			}
 			full, _ := l.filled(elem)
-			b.WriteString(" ELSE IF GoTypeOf(filled) = " + quoted[i] + " THEN {" + kept + ", " + after("!.h[GoValueOf(filled)] = "+l.zero(elem)) + ", " + after("!.h[GoValueOf(filled)] = "+l.ownLengths(full)) + "}")
+			b.WriteString(" ELSE IF GoTag(filled) = " + quoted[i] + " THEN {" + kept + ", " + after("!.h[GoValueOf(filled)] = "+l.zero(elem)) + ", " + after("!.h[GoValueOf(filled)] = "+l.ownLengths(full)) + "}")
 		}
 		b.WriteString(" ELSE " + halt)
 		l.emit(pos, b.String())

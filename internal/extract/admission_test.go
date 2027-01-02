@@ -165,7 +165,7 @@ func TestExactErrorText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(model.Flow("X", ""), `[s |-> "the ring is full"]`) {
+	if !strings.Contains(model.Flow("X", ""), `[s |-> "the ring is full", k |-> TRUE]`) {
 		t.Fatal("the model lost the text of the error")
 	}
 	// An opened ring has no callback, and the model halts if one appears.

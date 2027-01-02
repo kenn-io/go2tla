@@ -188,8 +188,8 @@ func (l *lowerer) printed(arg ast.Expr, t types.Type, verb byte, stringer *types
 			// or Join made, where the model does not keep which of Go's
 			// types it is.
 			v := l.expr(arg)
-			l.halts(arg.Pos(), boxedType(v)+" = "+quote(contextType), "%T prints the type of a context, and the check does not know which call made it,")
-			unknown := boxedType(v) + " \\in {" + quote(wrapSite) + ", " + quote(joinSite) + ", " + quote(outsideError) + ", " + quote(outsideValue) + "}"
+			l.halts(arg.Pos(), boxedType(v)+" = "+quote(outsideContext), "%T prints the type of a context, and the check does not know which call made it,")
+			unknown := boxedType(v) + " \\in {" + quote(outsideError) + ", " + quote(outsideValue) + "}"
 			guess, ok := l.sample(arg, unknown)
 			if !ok {
 				return "", ""

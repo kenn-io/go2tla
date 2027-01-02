@@ -85,7 +85,7 @@ func TestAStubMakesAnEmptyContext(t *testing.T) {
 
 func made(f func() context.Context) context.Context { return f() }
 
-// The model holds every context as one value, so it cannot say whether two are the
+// The model holds what a context carries, so it cannot say whether two are the
 // same. A comparison that asks, a lookup by one, or the name of its type ends the
 // check, whatever the rule says of it. Go breaks the rule Same in each.
 func TestComparingContextsEndsTheCheck(t *testing.T) {
@@ -120,8 +120,8 @@ func TestComparingContextsEndsTheCheck(t *testing.T) {
 			ctx = context.WithValue(ctx, context.Background(), 2)
 			b.ok = ctx.Value(canceled(context.TODO())) == 1
 		}, "context.Value compares keys whose identity the check does not know"},
-		"by the name of its type": {func(b *box) {
-			b.ok = fmt.Sprintf("%T", context.TODO()) == "context.backgroundCtx"
+		"by the name of its type, from a library": {func(b *box) {
+			b.ok = fmt.Sprintf("%T", library.Give(context.TODO())) == "context.backgroundCtx"
 		}, "%T prints the type of a context"},
 	} {
 		t.Run(name, func(t *testing.T) {

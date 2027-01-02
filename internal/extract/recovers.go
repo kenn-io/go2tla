@@ -394,12 +394,12 @@ func (l *lowerer) judgeRecovered() {
 	}
 	says := []string{keptTest + "(x) -> " + quote("a value another package of the module made, which may keep a pointer it was given. "+who+" may run a method that writes through it, and the check does not know its type. Give the function that made it a stub, or give the function that panics one")}
 	for _, box := range l.p.boxes {
-		is := "GoTypeOf(x) = " + quote(box.name) + " -> "
+		is := "GoTag(x) = " + quote(box.name) + " -> "
 		spelled := "a value of type " + types.TypeString(box.typ, l.qualify)
 		switch {
 		case box.name == wrapSite:
 			says = append(says, is+"(LET w == "+recoveredTest+`(h, h[GoValueOf(x)].w) IN IF w = "" THEN "" ELSE `+quote("an error that wraps ")+" \\o w)")
-		case box.name == joinSite:
+		case box.name == joinSite || box.name == wrapsSite:
 			says = append(says, is+"(LET bad == {i \\in DOMAIN h[GoValueOf(x)].es : "+recoveredTest+`(h, h[GoValueOf(x)].es[i]) # ""} IN IF bad = {} THEN "" ELSE `+quote("an error that wraps ")+" \\o "+recoveredTest+"(h, h[GoValueOf(x)].es[CHOOSE i \\in bad : \\A j \\in bad : i <= j]))")
 		case box.library:
 		case writes[box] != "":
