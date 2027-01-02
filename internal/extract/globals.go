@@ -69,9 +69,9 @@ func (l *lowerer) packageValue(e ast.Expr, v *types.Var) string {
 				// asks for its identity or its type, as == or a type
 				// assertion, ends the check.
 				l.approximate(e)
-				l.boxKind(outsideError)
+				l.boxKind(outsideErrorTag)
 				l.madeError()
-				return boxValue(outsideError, quote(globalSite+" "+v.Pkg().Path()+"."+v.Name()))
+				return boxValue(outsideErrorTag, quote(globalSite+" "+v.Pkg().Path()+"."+v.Name()))
 			}
 			return found.box
 		}
@@ -86,7 +86,7 @@ func (l *lowerer) packageValue(e ast.Expr, v *types.Var) string {
 			return l.zero(v.Type())
 		}
 		id := globalSite + " " + known
-		return l.globalError(id, errorObject{kind: id})
+		return l.globalError(id, errorObject{tag: sentinelTag(known)})
 	}
 	if l.sharedVar(v) {
 		p, ok := l.sharedPlace(e, v)
@@ -372,8 +372,8 @@ func (l *lowerer) globalError(id string, e errorObject) string {
 	if e.fields != "" {
 		l.p.global(id, e.fields)
 	}
-	l.boxKind(e.kind)
-	return boxValue(e.kind, id)
+	l.boxKind(e.tag)
+	return boxValue(e.tag, id)
 }
 
 // initial gives the expression a package variable is declared with, or nil
@@ -429,13 +429,13 @@ func (l *lowerer) libraryValue(v *types.Var, id string) (string, bool) {
 	case k == pointer && l.handle(t):
 		return quote("{" + id + "}"), true
 	case k == boxed && types.Implements(t, errorInterface()):
-		l.boxKind(outsideError)
+		l.boxKind(outsideErrorTag)
 		l.mayHold(types.TypeString(t, nil), t)
-		return boxValue(outsideError, quote(id)), true
+		return boxValue(outsideErrorTag, quote(id)), true
 	case k == boxed && !isContext(t):
-		l.boxKind(outsideValue)
+		l.boxKind(outsideValueTag)
 		l.madeValue()
-		return boxValue(outsideValue, quote(id)), true
+		return boxValue(outsideValueTag, quote(id)), true
 	case k == opaque && !types.Comparable(t):
 		// A value held whole that Go cannot compare, as a diagnostics.Code
 		// a constructor of its package gives, is one of its own: no code
@@ -855,7 +855,7 @@ func declaredError(d errorDecl, depth int, store func(string, errorObject) strin
 			for path, name := range d.imports {
 				if known, ok := sentinels[path+"."+sel.Sel.Name]; ok && name == x.Name {
 					id := globalSite + " " + known
-					return readError{box: store(id, errorObject{kind: id})}
+					return readError{box: store(id, errorObject{tag: sentinelTag(known)})}
 				}
 			}
 		}

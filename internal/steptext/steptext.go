@@ -27,7 +27,8 @@ import (
 type Program interface {
 	Slots(actor string, pc int) []extract.Slot
 	Object(id string) (extract.Object, bool)
-	BoxedType(name string) types.Type
+	BoxedType(tag string) types.Type
+	TypeName(tag string) string
 	Caller(actor string) bool
 	FuncName(name string) string
 	StopAt(actor string, pc int) (extract.Stop, bool)

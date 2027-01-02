@@ -158,6 +158,8 @@ type Program struct {
 	// boxes lists the types the program puts in an interface, in the order
 	// the reader met them.
 	boxes []*boxType
+	// types names the types in an interface.
+	types *typeNames
 	// runs holds the operators that say, for a type an interface given to a
 	// library holds, which of its methods may write (see judgeRuns).
 	runs []string
@@ -354,7 +356,7 @@ func Compile(ctx context.Context, pkg Package, s Scenario) (*Program, error) {
 	// A later actor, loop iteration or stub may install a receiver for
 	// a call already lowered. Revisit a branch when we learn the Go
 	// type behind its tag. Each retry resolves at least one more tag.
-	receivers := &receiverSet{tags: make(map[string]types.Type), makers: make(map[string]bool), boxed: make(map[string]types.Type)}
+	receivers := &receiverSet{tags: make(map[typeKey]types.Type), makers: make(map[string]bool), boxed: make(map[string]types.Type)}
 	for _, rule := range s.Rules {
 		// A rule may compare any integer of the state with its constant.
 		receivers.wides = receivers.wides || namesLarge(pkg.Info, rule.Func)
@@ -365,6 +367,7 @@ func Compile(ctx context.Context, pkg Package, s Scenario) (*Program, error) {
 	}
 	span.SetAttributes(otelattribute.Int("go2tla.functions_lowered", l.p.lowered))
 	l.misnamedStubs()
+	l.refuseAlike()
 	l.checkOrigins()
 	l.judgeKept()
 	if err := l.refusal(); err != nil {
@@ -381,7 +384,7 @@ func Compile(ctx context.Context, pkg Package, s Scenario) (*Program, error) {
 }
 
 func lowerScenario(ctx context.Context, pkg Package, s Scenario, receivers *receiverSet) *lowerer {
-	l := newLowerer(pkg, &Program{named: pkg.structNames})
+	l := newLowerer(pkg, &Program{named: pkg.structNames, types: &receivers.types})
 	l.plan, l.contract = s.plan, len(s.Rules) == 0
 	if s.OneWay {
 		l.p.marks = &oneway.Marks{}

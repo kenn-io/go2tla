@@ -10,8 +10,8 @@ import (
 )
 
 // An interface value is a pair of the type it holds and its value, as in
-// <<"*fault", "fault@x.go:3#A.1">>. The type is named as Go prints it with
-// %T. A nil interface holds no type.
+// <<"*x.fault", "fault@x.go:3#A.1">>. The type has a name that no other
+// type has (see ownnames.go). A nil interface holds no type.
 //
 // The checker orders the states of a step, and stops where it has to order a
 // text against a number. It orders two tuples by their lengths, and then
@@ -32,10 +32,10 @@ import (
 // runs, so ==, errors.Is and context lookups use GoBoxCompare to select
 // the comparison for that type.
 
-// boxValue builds an interface from its Go type name and the TLA+
+// boxValue builds an interface from the tag of its Go type and the TLA+
 // expression for the value it holds.
-func boxValue(name, value string) string {
-	return "<<" + quote(name) + ", " + value + ">>"
+func boxValue(of typeTag, value string) string {
+	return "<<" + quote(of.tag) + ", " + value + ">>"
 }
 
 // boxedType and boxedValue read the two parts of an interface value.
@@ -49,14 +49,14 @@ GoValueOf(x) == x[2]
 `
 
 // nilBox is the nil interface.
-var nilBox = boxValue("", `""`)
+var nilBox = boxValue(typeTag{}, `""`)
 
 // boxType is a type the program puts in an interface.
 type boxType struct {
-	// name is the type as Go prints it with %T. typ is the type itself:
-	// two types Go holds identical are one, whatever their spelling.
-	name string
-	typ  types.Type
+	typeTag
+	// typ is the type itself: two types Go holds identical are one, whatever
+	// their spelling.
+	typ types.Type
 	comparison
 	// shares is set where a value of the type can reach what the scenario
 	// shares, so a method of another package called on it is no guess.
@@ -65,16 +65,18 @@ type boxType struct {
 	// which stands for a type of another package by its name and holds no
 	// Go type: no type the program boxes is it.
 	library bool
+	// pos is where the program first puts one in an interface.
+	pos token.Pos
 	// For errors.Is, the direct error field returned by a value receiver.
 	unwrap string
 }
 
 // boxKind lets two values of a type the library makes be compared in an
 // interface: they are equal where they are one object.
-func (l *lowerer) boxKind(name string) {
-	if !slices.ContainsFunc(l.p.boxes, func(b *boxType) bool { return b.name == name }) {
+func (l *lowerer) boxKind(of typeTag) {
+	if !slices.ContainsFunc(l.p.boxes, func(b *boxType) bool { return b.typeTag == of }) {
 		l.p.boxes = append(l.p.boxes, &boxType{
-			name: name, typ: types.NewPointer(types.NewStruct(nil, nil)), library: true,
+			typeTag: of, typ: types.NewPointer(types.NewStruct(nil, nil)), library: true,
 			comparison: comparison{eq: "(x = y)", bad: `""`, blind: "FALSE"},
 		})
 	}
@@ -101,21 +103,25 @@ func (l *lowerer) box(pos token.Pos, value string, from, to types.Type) string {
 	if !l.held(pos, from, what) || l.copies(pos, from, what) {
 		return nilBox
 	}
-	name, ok := l.boxName(pos, from, what)
+	of, ok := l.boxName(pos, from, what)
 	if !ok {
 		return nilBox
 	}
-	return boxValue(name, value)
+	return boxValue(of, value)
 }
 
-// boxName gives the name of a type the program puts in an interface, and
+// boxName gives the tag of a type the program puts in an interface, and
 // keeps how two values of it compare. Two types that are one type to Go
 // share it, as an alias and the type it names do.
-func (l *lowerer) boxName(pos token.Pos, t types.Type, what string) (string, bool) {
-	name, ok := spelled(t)
+func (l *lowerer) boxName(pos token.Pos, t types.Type, what string) (typeTag, bool) {
+	of, ok := l.tagType(t)
+	if _, prints := spelled(t); prints && !ok {
+		l.refuse(pos, "%s is a %s, which a generic function declares: Go has one such type for each instance, and a scenario check would take them for one. Declare it outside the function", what, types.TypeString(t, l.qualify))
+		return typeTag{}, false
+	}
 	if !ok {
 		l.refuse(pos, "%s is a %s, and a scenario check puts in an interface only named types, basic types, the empty interface, structs with no name of those, and pointers, slices and maps of those: give the type a name", what, types.TypeString(t, l.qualify))
-		return "", false
+		return typeTag{}, false
 	}
 	// A struct with no name that embeds a type of the package promotes its
 	// methods, and a call on the interface would run them; dispatch runs
@@ -126,7 +132,7 @@ func (l *lowerer) boxName(pos token.Pos, t types.Type, what string) (string, boo
 		for sel := range types.NewMethodSet(t).Methods() {
 			if fn := sel.Obj(); fn.Pkg() == l.home.Pkg {
 				l.refuse(pos, "%s is a %s, a struct with no name that promotes %s, a method of the package, which a call on the interface would run: give the type a name", what, types.TypeString(t, l.qualify), fn.Name())
-				return "", false
+				return typeTag{}, false
 			}
 		}
 	}
@@ -134,13 +140,13 @@ func (l *lowerer) boxName(pos token.Pos, t types.Type, what string) (string, boo
 		// A library placeholder holds no Go type, so none is identical to
 		// it, though one may print as it does.
 		if !b.library && types.Identical(b.typ, t) {
-			return b.name, true
+			return b.typeTag, true
 		}
-		// Two types Go tells apart, as structs with no name whose fields
-		// are unexported in two packages, may print the same.
-		if b.name == name {
-			l.refuse(pos, "%s is a %s, which prints as another type the program puts in an interface does, so a scenario check cannot tell them apart", what, types.TypeString(t, l.qualify))
-			return "", false
+		// Go's own type checks may give one type twice. The model reads it
+		// as the first gave it.
+		if b.typeTag == of {
+			l.refuse(pos, "%s is a %s, which the check has met as another type of that name, so it cannot tell whether they are one", what, types.TypeString(t, l.qualify))
+			return typeTag{}, false
 		}
 	}
 	// A struct the model holds in part would go in without the fields it
@@ -149,17 +155,22 @@ func (l *lowerer) boxName(pos token.Pos, t types.Type, what string) (string, boo
 	// rest.
 	if why := l.lacks(t); why != "" {
 		l.refuse(pos, "%s is a %s, which a scenario check holds in part and does not put in an interface, where == or errors.Is or a key of a map or a context would compare it: %s", what, types.TypeString(t, l.qualify), why)
-		return "", false
+		return typeTag{}, false
 	}
-	b := &boxType{name: name, typ: t, unwrap: l.unwrapField(t), shares: l.reaches(t, nil) != "", comparison: l.compareValues(t, "x", "y")}
-	l.p.boxes = append(l.p.boxes, b)
-	l.mayHold(name, t)
-	l.boxesTime(name, t)
-	if have, seen := l.receivers.tags[name]; seen && have == nil {
+	if l.p.types.add(&l.p.types.boxed, of.key()) {
 		l.retryDispatch = true
 	}
-	l.receivers.tags[name] = t
-	return name, true
+	b := &boxType{typeTag: of, typ: t, pos: pos, unwrap: l.unwrapField(t), shares: l.reaches(t, nil) != "", comparison: l.compareValues(t, "x", "y")}
+	l.p.boxes = append(l.p.boxes, b)
+	l.mayHold(of.identity, t)
+	l.boxesTime(of, t)
+	if l.receivers.tags[of.key()] == nil {
+		for asked, have := range l.receivers.tags {
+			l.retryDispatch = l.retryDispatch || have == nil && asked.printed == of.printed
+		}
+	}
+	l.receivers.tags[of.key()] = t
+	return of, true
 }
 
 // spelled writes a type as Go's runtime prints it, which is what %T
@@ -412,7 +423,7 @@ RECURSIVE GoBoxCompare(_, _)
 	for i, t := range p.boxes {
 		name := "GoCompare" + strconv.Itoa(i+1)
 		fmt.Fprintf(&b, "%s(x, y) == [eq |-> %s, bad |-> %s, blind |-> %s]\n", name, t.eq, t.bad, t.blind)
-		cases = append(cases, "GoTypeOf(a) = "+quote(t.name)+" -> "+name+"(GoValueOf(a), GoValueOf(b))")
+		cases = append(cases, "GoTypeOf(a) = "+quote(t.tag)+" -> "+name+"(GoValueOf(a), GoValueOf(b))")
 	}
 	// A value the outside policy made up has no known identity, and neither has
 	// a context: the model holds one from context.TODO, from WithCancel or from
@@ -423,8 +434,8 @@ GoBoxCompare(a, b) ==
   IF GoTypeOf(a) = "" \/ GoTypeOf(b) = "" THEN [eq |-> GoTypeOf(a) = GoTypeOf(b), bad |-> "", blind |-> FALSE]
   ELSE IF GoTypeOf(a) \in {%[1]s, %[2]s, %[3]s} \/ GoTypeOf(b) \in {%[1]s, %[2]s, %[3]s} THEN [eq |-> FALSE, bad |-> "", blind |-> TRUE]
   ELSE IF GoTypeOf(a) # GoTypeOf(b) THEN GoDifferent
-  ELSE IF GoTypeOf(a) \in GoUncomparable THEN [eq |-> FALSE, bad |-> "panic: runtime error: comparing uncomparable type " \o GoTypeOf(a), blind |-> FALSE]
-`, quote(outsideError), quote(outsideValue), quote(contextType))
+  ELSE IF GoTypeOf(a) \in GoUncomparable THEN [eq |-> FALSE, bad |-> "panic: runtime error: comparing uncomparable type " \o GoPrinted(a), blind |-> FALSE]
+`, quote(outsideErrorTag.tag), quote(outsideValueTag.tag), quote(contextTag.tag))
 	if len(cases) == 0 {
 		b.WriteString("  ELSE GoDifferent\n")
 	} else {

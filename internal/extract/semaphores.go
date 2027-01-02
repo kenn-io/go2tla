@@ -80,7 +80,7 @@ func (l *lowerer) semaphore(call *ast.CallExpr, method string, receiver ast.Expr
 	}
 	if method == "Acquire" {
 		ctx := l.value(call.Args[0], l.info.TypeOf(call.Args[0]))
-		l.halts(call.Pos(), boxedType(ctx)+" # "+quote(contextType), "the context is of a type the check does not read,")
+		l.halts(call.Pos(), boxedType(ctx)+" # "+quote(contextTag.tag), "the context is of a type the check does not read,")
 	}
 	// The semaphore and the weight are read before the call, as Go reads
 	// them; a deferred call has them from its defer statement. A nil

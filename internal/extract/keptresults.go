@@ -33,7 +33,7 @@ const keptTest = "GoKept"
 const givesTest = "GoGives"
 
 // madeUpBox gives an interface the policy makes up, of the type kind names.
-func (l *lowerer) madeUpBox(kind string) string {
+func (l *lowerer) madeUpBox(kind typeTag) string {
 	l.boxKind(kind)
 	switch l.keeping {
 	case "", "FALSE":
@@ -238,11 +238,11 @@ func (l *lowerer) judgeKeepers() {
 	var reaches []string
 	for _, box := range l.p.boxes {
 		if !box.library && (box.shares || l.moduleHandle(box.typ)) {
-			reaches = append(reaches, quote(box.name))
+			reaches = append(reaches, quote(box.tag))
 		}
 	}
 	l.p.runs = append(l.p.runs,
-		keptTest+"(x) == GoTypeOf(x) \\in {"+quote(outsideValue)+", "+quote(outsideError)+"} /\\ GoValueOf(x) = "+quote(keptValue),
+		keptTest+"(x) == GoTypeOf(x) \\in {"+quote(outsideValueTag.tag)+", "+quote(outsideErrorTag.tag)+"} /\\ GoValueOf(x) = "+quote(keptValue),
 		"GoReaches == {"+strings.Join(reaches, ", ")+"}",
 		givesTest+" == "+strings.ToUpper(strconv.FormatBool(len(l.runs) > 0 || l.recovers)))
 	for _, k := range l.keepers {
@@ -257,7 +257,7 @@ func (l *lowerer) judgeKeepers() {
 				continue
 			}
 			if !valueOnly(box.typ) && l.carriesOut(method, -1, k.index) || slices.ContainsFunc(k.given, func(n int) bool { return l.carriesOut(method, n, k.index) }) {
-				names = append(names, quote(box.name))
+				names = append(names, quote(box.tag))
 			}
 		}
 		l.p.runs = append(l.p.runs, k.name+" == {"+strings.Join(names, ", ")+"}")

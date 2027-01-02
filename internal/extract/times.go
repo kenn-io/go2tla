@@ -6,7 +6,6 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -284,9 +283,9 @@ func (r clockReading) broken() string {
 
 // replace gives the reading another origin, one no order is kept for.
 func (r clockReading) replace(origin string) {
-	r.in.body = strings.Replace(r.in.body, r.broken(), "FALSE", 1)
-	r.in.body = strings.Replace(r.in.body, r.write()+", ", "", 1)
-	r.in.body = strings.Replace(r.in.body, r.origin(), origin, 1)
+	r.in.body = tla.Replace(r.in.body, r.broken(), "FALSE", 1)
+	r.in.body = tla.Replace(r.in.body, r.write()+", ", "", 1)
+	r.in.body = tla.Replace(r.in.body, r.origin(), origin, 1)
 }
 
 // dropsClock marks the reading a call of UTC, Local or In is made on, where that
@@ -383,25 +382,22 @@ func (p *Program) settleClock() {
 	}
 	for _, r := range p.routines {
 		for _, in := range r.instrs {
-			if !strings.Contains(in.body, clockObject) {
+			if !tla.Uses(in.body, clockObject) {
 				continue
 			}
-			in.body = strings.ReplaceAll(in.body, clockFork+", ", "")
-			in.body = strings.ReplaceAll(in.body, "!.h["+clockObject+"] = o.c, ", "")
-			in.body = strings.ReplaceAll(in.body, clockRead, "<<>>")
+			in.body = tla.Replace(in.body, clockFork+", ", "", -1)
+			in.body = tla.Replace(in.body, "!.h["+clockObject+"] = o.c, ", "", -1)
+			in.body = tla.Replace(in.body, clockRead, "<<>>", -1)
 		}
 	}
 }
 
-// madeLength is a duration a call made up, with an origin of its own.
-var madeLength = regexp.MustCompile(`GoGapMade\(s\.me, \d+\)`)
-
 // ownLengths gives each duration in the value v, which the policy makes up, an
 // origin of its own.
 func (l *lowerer) ownLengths(v string) string {
-	for strings.Contains(v, "GoGapAny") {
+	for tla.Uses(v, "GoGapAny") {
 		l.p.clock.made++
-		v = strings.Replace(v, "GoGapAny", "GoGapMade(s.me, "+strconv.Itoa(l.p.clock.made)+")", 1)
+		v = tla.Replace(v, "GoGapAny", "GoGapMade(s.me, "+strconv.Itoa(l.p.clock.made)+")", 1)
 	}
 	return v
 }
@@ -414,7 +410,7 @@ func (p *Program) settleMade() bool {
 	for _, r := range p.routines {
 		var cyclic []bool
 		for i, in := range r.instrs {
-			if !strings.Contains(in.body, "GoGapMade(") {
+			if !tla.Uses(in.body, "GoGapMade(") {
 				continue
 			}
 			if cyclic == nil {
@@ -424,7 +420,10 @@ func (p *Program) settleMade() bool {
 				made = true
 				continue
 			}
-			in.body = madeLength.ReplaceAllString(in.body, "GoGapAny")
+			for at := tla.Index(in.body, "GoGapMade("); at >= 0; at = tla.Index(in.body, "GoGapMade(") {
+				end := tla.Closing(in.body, at+len("GoGapMade"))
+				in.body = in.body[:at] + "GoGapAny" + in.body[end+1:]
+			}
 		}
 	}
 	return made

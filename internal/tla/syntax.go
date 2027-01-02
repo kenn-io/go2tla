@@ -29,6 +29,54 @@ func Index(text, syntax string) int {
 	return -1
 }
 
+// Uses reports generated syntax anywhere outside the strings of text.
+func Uses(text, syntax string) bool { return Index(text, syntax) >= 0 }
+
+// Replace puts with in the place of generated syntax, the first n times or
+// everywhere where n is negative. A string keeps what it says: it may be a text
+// of the Go program that only looks like the syntax.
+func Replace(text, syntax, with string, n int) string {
+	var out strings.Builder
+	for ; n != 0; n-- {
+		at := Index(text, syntax)
+		if at < 0 {
+			break
+		}
+		out.WriteString(text[:at])
+		out.WriteString(with)
+		text = text[at+len(syntax):]
+	}
+	if out.Len() == 0 {
+		return text
+	}
+	return out.String() + text
+}
+
+// Code empties each string of a module's text and leaves its comments out, for
+// a reader that only asks which operators it uses. A comment may hold a name
+// with a quote in it, which starts no string.
+func Code(text string) string {
+	var out strings.Builder
+	out.Grow(len(text))
+	for i := 0; i < len(text); i++ {
+		switch {
+		case text[i] == '"':
+			out.WriteString(`""`)
+			i = SkipString(text, i)
+		case strings.HasPrefix(text[i:], `\*`):
+			end := strings.IndexByte(text[i:], '\n')
+			if end < 0 {
+				return out.String()
+			}
+			i += end
+			out.WriteByte('\n')
+		default:
+			out.WriteByte(text[i])
+		}
+	}
+	return out.String()
+}
+
 // TopLevel yields byte positions outside quoted strings and balanced
 // brackets, of which the << and >> of a tuple are a pair. An unmatched
 // closing bracket can end an EXCEPT clause.

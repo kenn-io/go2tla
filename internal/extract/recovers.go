@@ -138,7 +138,7 @@ func (l *lowerer) recovered(call *ast.CallExpr) {
 	d.recovers = true
 	l.approximate(call)
 	p := l.panicSlot(d.frame)
-	l.boxKind(outsideValue)
+	l.boxKind(outsideValueTag)
 	l.madeValue()
 	l.update(call.Pos(),
 		write(result)+" = IF "+read(p)+` # "" THEN `+outsideValueBox+" ELSE "+nilBox,
@@ -394,12 +394,12 @@ func (l *lowerer) judgeRecovered() {
 	}
 	says := []string{keptTest + "(x) -> " + quote("a value another package of the module made, which may keep a pointer it was given. "+who+" may run a method that writes through it, and the check does not know its type. Give the function that made it a stub, or give the function that panics one")}
 	for _, box := range l.p.boxes {
-		is := "GoTypeOf(x) = " + quote(box.name) + " -> "
+		is := "GoTypeOf(x) = " + quote(box.tag) + " -> "
 		spelled := "a value of type " + types.TypeString(box.typ, l.qualify)
 		switch {
-		case box.name == wrapSite:
+		case box.typeTag == wrapTag:
 			says = append(says, is+"(LET w == "+recoveredTest+`(h, h[GoValueOf(x)].w) IN IF w = "" THEN "" ELSE `+quote("an error that wraps ")+" \\o w)")
-		case box.name == joinSite:
+		case box.typeTag == joinTag:
 			says = append(says, is+"(LET bad == {i \\in DOMAIN h[GoValueOf(x)].es : "+recoveredTest+`(h, h[GoValueOf(x)].es[i]) # ""} IN IF bad = {} THEN "" ELSE `+quote("an error that wraps ")+" \\o "+recoveredTest+"(h, h[GoValueOf(x)].es[CHOOSE i \\in bad : \\A j \\in bad : i <= j]))")
 		case box.library:
 		case writes[box] != "":

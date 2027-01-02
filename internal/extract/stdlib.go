@@ -188,13 +188,13 @@ func (l *lowerer) printed(arg ast.Expr, t types.Type, verb byte, stringer *types
 			// or Join made, where the model does not keep which of Go's
 			// types it is.
 			v := l.expr(arg)
-			l.halts(arg.Pos(), boxedType(v)+" = "+quote(contextType), "%T prints the type of a context, and the check does not know which call made it,")
-			unknown := boxedType(v) + " \\in {" + quote(wrapSite) + ", " + quote(joinSite) + ", " + quote(outsideError) + ", " + quote(outsideValue) + "}"
+			l.halts(arg.Pos(), boxedType(v)+" = "+quote(contextTag.tag), "%T prints the type of a context, and the check does not know which call made it,")
+			unknown := boxedType(v) + " \\in {" + quote(wrapTag.tag) + ", " + quote(joinTag.tag) + ", " + quote(outsideErrorTag.tag) + ", " + quote(outsideValueTag.tag) + "}"
 			guess, ok := l.sample(arg, unknown)
 			if !ok {
 				return "", ""
 			}
-			return `(IF ` + boxedType(v) + ` = "" THEN "<nil>" ELSE IF ` + unknown + ` THEN ` + guess + ` ELSE ` + boxedType(v) + `)`, ""
+			return `(IF ` + boxedType(v) + ` = "" THEN "<nil>" ELSE IF ` + unknown + ` THEN ` + guess + ` ELSE GoPrinted(` + v + `))`, ""
 		}
 		// Go prints the type as the runtime names it: uint8 for byte, and
 		// the type an alias names.

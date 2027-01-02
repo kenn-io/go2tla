@@ -103,12 +103,12 @@ func (l *lowerer) switchedOn(sw *typeSwitch) {
 		if len(cc.List) == 1 && !l.info.value(cc.List[0]).IsNil() && !isInterface(v.Type()) {
 			// One type: the value the interface holds, where it holds that
 			// type, which is the only place the clause runs.
-			name, ok := spelled(v.Type())
+			of, ok := l.tagType(v.Type())
 			if !ok {
 				// Refused where the case is tested.
 				continue
 			}
-			value = "(IF " + boxedType(read(sw.tag)) + " = " + quote(name) + " THEN " + boxedValue(read(sw.tag)) + " ELSE " + l.zero(v.Type()) + ")"
+			value = "(IF " + boxedType(read(sw.tag)) + " = " + quote(of.tag) + " THEN " + boxedValue(read(sw.tag)) + " ELSE " + l.zero(v.Type()) + ")"
 		}
 		clauses = append(clauses, write(key)+" = "+l.box(cc.Pos(), value, v.Type(), v.Type()))
 	}
@@ -136,7 +136,7 @@ func (l *lowerer) typeCase(t typeTest, yes, no int) {
 		l.branch(pos, l.implementer(pos, tag, typ, "this type switch asks"), yes, no)
 		return
 	}
-	name, ok := spelled(typ)
+	of, ok := l.tagType(typ)
 	if !ok || !l.held(pos, typ, "case "+types.ExprString(t.typ)) {
 		l.refuse(pos, "case %s is a %s, which a scenario check does not read in a type switch", types.ExprString(t.typ), types.TypeString(typ, l.qualify))
 		l.jump(pos, yes)
@@ -144,8 +144,8 @@ func (l *lowerer) typeCase(t typeTest, yes, no int) {
 	}
 	// What a call outside the package returned holds a type the check does
 	// not know: it may be this one.
-	for _, made := range []string{outsideError, outsideValue} {
-		l.halts(pos, boxedType(tag)+" = "+quote(made), "this type switch asks what a call outside the package returned, whose type the check does not know: give the call a stub,")
+	for _, made := range []typeTag{outsideErrorTag, outsideValueTag} {
+		l.halts(pos, boxedType(tag)+" = "+quote(made.tag), "this type switch asks what a call outside the package returned, whose type the check does not know: give the call a stub,")
 	}
-	l.branch(pos, boxedType(tag)+" = "+quote(name), yes, no)
+	l.branch(pos, boxedType(tag)+" = "+quote(of.tag), yes, no)
 }

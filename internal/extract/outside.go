@@ -462,17 +462,17 @@ func (l *lowerer) anyValues(t types.Type) []string {
 		// An interface that is an error, as one declared with Error()
 		// string, holds an error of another package.
 		if isError(t) || types.Implements(t, errorInterface()) {
-			return []string{nilBox, l.madeUpBox(outsideError)}
+			return []string{nilBox, l.madeUpBox(outsideErrorTag)}
 		}
 		if isContext(t) {
 			// A context another package gives is one that is never done.
-			l.boxKind(contextType)
-			l.boxKind(outsideValue)
+			l.boxKind(contextTag)
+			l.boxKind(outsideValueTag)
 			return []string{madeContext}
 		}
 		// An interface holds nil, or a value of another package whose
 		// methods follow the policy, as an error of another package does.
-		return []string{nilBox, l.madeUpBox(outsideValue)}
+		return []string{nilBox, l.madeUpBox(outsideValueTag)}
 	case callable:
 		// A function that returns nothing does nothing.
 		if l.noop(t) {
@@ -539,13 +539,13 @@ func (l *lowerer) freshPointer(t types.Type) bool {
 }
 
 // outsideErrorBox is an interface that holds an error of another package.
-var outsideErrorBox = boxValue(outsideError, `""`)
+var outsideErrorBox = boxValue(outsideErrorTag, `""`)
 
 // outsideValue is the type an interface holds for a value of another
 // package the policy makes up, as an os.FileInfo; outsideValueBox holds one.
 const outsideValue = "value of another package"
 
-var outsideValueBox = boxValue(outsideValue, `""`)
+var outsideValueBox = boxValue(outsideValueTag, `""`)
 
 // guess lowers a call the policy stands in for: Go evaluates what the call
 // is given, and the call returns any of the values anyValues allows, in
@@ -800,7 +800,7 @@ func (l *lowerer) mapEntry(m *types.Map) (string, bool) {
 // up an any a decoder fills.
 func (l *lowerer) entryValue(t types.Type) (string, bool) {
 	if iface, ok := t.Underlying().(*types.Interface); ok && iface.Empty() {
-		l.boxKind(outsideValue)
+		l.boxKind(outsideValueTag)
 		return outsideValueBox, true
 	}
 	return l.other(t)
@@ -1314,7 +1314,7 @@ func (l *lowerer) readFrom(call *ast.CallExpr, fn *types.Func, e ast.Expr) {
 	box := l.expr(e)
 	var names []string
 	for _, impl := range l.implementers(iface, "Read") {
-		names = append(names, quote(impl.name))
+		names = append(names, quote(l.nameOf(impl.typeKey)))
 	}
 	if len(names) > 0 {
 		l.halts(call.Pos(), boxedType(box)+" \\in {"+strings.Join(names, ", ")+"}", "the reader "+types.ExprString(e)+" holds a type of the package, whose Read the check does not run here,")
@@ -1340,13 +1340,13 @@ func (l *lowerer) fillOne(call *ast.CallExpr, e ast.Expr) {
 		for _, h := range held {
 			l.makesNumbers(call, h.Underlying().(*types.Pointer).Elem())
 		}
-		names := make([]string, len(held))
+		names, quoted := make([]string, len(held)), make([]string, len(held))
 		for i, h := range held {
-			name, ok := l.boxName(e.Pos(), h, types.ExprString(e))
+			of, ok := l.boxName(e.Pos(), h, types.ExprString(e))
 			if !ok {
 				return
 			}
-			names[i] = name
+			names[i], quoted[i] = of.printed, quote(of.tag)
 		}
 		box := l.expr(e)
 		fresh := make([]string, len(held))
@@ -1355,7 +1355,7 @@ func (l *lowerer) fillOne(call *ast.CallExpr, e ast.Expr) {
 				// A decoder makes a map only for the pointer the interface
 				// holds, so the other types have no choice to make: one for
 				// each would double the states of the step.
-				fresh[i] = l.freshHeld(call, elem, boxedType(box)+" = "+quote(names[i])+` /\ `+boxedValue(box)+` # ""`)
+				fresh[i] = l.freshHeld(call, elem, boxedType(box)+" = "+quoted[i]+` /\ `+boxedValue(box)+` # ""`)
 			}
 		}
 		next, settled := l.next(), l.settled()
@@ -1370,10 +1370,6 @@ func (l *lowerer) fillOne(call *ast.CallExpr, e ast.Expr) {
 		// Where the interface holds another type after all, as one the
 		// check found no caller give, the check ends: it fills only the
 		// types it found.
-		quoted := make([]string, len(names))
-		for i, name := range names {
-			quoted[i] = quote(name)
-		}
 		found := ", the one every call the check found gives it,"
 		if len(names) > 1 {
 			found = ", the types the calls the check found give it,"

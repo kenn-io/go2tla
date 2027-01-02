@@ -108,6 +108,8 @@ func (p *program) Object(id string) (extract.Object, bool) {
 	return o, ok
 }
 
+func (p *program) TypeName(tag string) string { return tag }
+
 func (p *program) BoxedType(name string) types.Type {
 	return map[string]types.Type{"int": types.Typ[types.Int], "string": types.Typ[types.String], "*p.job": types.NewPointer(p.named("job"))}[name]
 }

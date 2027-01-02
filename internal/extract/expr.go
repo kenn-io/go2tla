@@ -1320,15 +1320,15 @@ func (l *lowerer) equal(pos token.Pos, t types.Type, k kind, a, b string) string
 	if k == boxed {
 		// An error a call outside the package returned has no identity the
 		// check knows: it may be io.EOF, or another error of its own.
-		o := quote(outsideError)
+		o := quote(outsideErrorTag.tag)
 		l.halts(pos, "(("+boxedType(a)+" = "+o+" /\\ "+boxedType(b)+` # "") \/ (`+boxedType(b)+" = "+o+" /\\ "+boxedType(a)+` # ""))`, "this == or != compares an error a call outside the package returned, whose identity the check does not know: compare it with errors.Is, or give the call a stub,")
 		// A value of another package the policy made up has no identity
 		// the check knows either: every one is held as one value.
-		v := quote(outsideValue)
+		v := quote(outsideValueTag.tag)
 		l.halts(pos, "(("+boxedType(a)+" = "+v+" /\\ "+boxedType(b)+` # "") \/ (`+boxedType(b)+" = "+v+" /\\ "+boxedType(a)+` # ""))`, "this == or != compares a value a call outside the package returned in an interface, whose identity the check does not know: give the call a stub,")
 		if empty := t.Underlying().(*types.Interface).Empty(); empty || isContext(t) {
 			// The model holds every context of a library as one value.
-			ctx := quote(contextType)
+			ctx := quote(contextTag.tag)
 			l.halts(pos, "(("+boxedType(a)+" = "+ctx+" /\\ "+boxedType(b)+` # "") \/ (`+boxedType(b)+" = "+ctx+" /\\ "+boxedType(a)+` # ""))`, "this == or != compares a context with another value, and the check does not know which call made it: compare it with nil, or keep what tells the two apart in a variable,")
 		}
 		// Two structs in interfaces compare their interface fields too.
