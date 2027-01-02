@@ -25,7 +25,7 @@ This TLA+ contract and `everystate conform` check cover **only the Request chang
 
 ## Run the check
 
-From this directory, replay the shortest recorded counterexample with Everystate 0.4.14. It matches the first two observations and rejects the refresh at line 3 with exit status `20`. The `everystate` commands below need a shell where [mise is activated](https://mise.jdx.dev/getting-started.html#activate-mise), because `mise install` alone does not change `PATH`.
+From this directory, in a shell with [mise activated](https://mise.jdx.dev/getting-started.html#activate-mise), replay the shortest recorded counterexample with Everystate 0.4.14. It matches the first two observations and rejects the refresh at line 3 with exit status `20`:
 
 ```sh
 mise install
