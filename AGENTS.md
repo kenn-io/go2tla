@@ -6,7 +6,8 @@
 
 ## Tools and tests
 
-- `mise install` puts the pinned Go and `everystate` on `PATH`. `go run ./cmd/go2tla doctor` says which checker a check runs. Without the pinned release on `PATH`, go2tla fetches its own copy into your cache directory, as it does for a user.
+- `mise install` installs the pinned Go and `everystate`, and a shell with [mise activated](https://mise.jdx.dev/getting-started.html#activate-mise) has them on `PATH`. `go run ./cmd/go2tla doctor` says which checker a check runs. Without the pinned release on `PATH`, go2tla fetches its own copy into your cache directory, as it does for a user.
+- A tool in your global mise config that no lockfile covers makes `mise install` fail here, even if it is installed. Run `mise settings set locked_scopes project` once to exempt your own tools.
 - Use the inherited `PATH` for Go and Everystate, including in scratch copies. If a tool is missing, tell the user which command needs it. Do not locate another executable, change `PATH`, or override `EVERYSTATE_BIN` to run the check.
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml) defines the checks a pull request must pass. Run the same commands before you push.
 - A test that needs the checker skips when there is none and it cannot be fetched. With `CI` set it fails instead. To confirm that your change ran the checker, run `CI=true go test -count=1 -v ./...` and read the output for `--- SKIP`.
